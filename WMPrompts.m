@@ -362,6 +362,22 @@
                     "three different: one that goes deeper into what we're already on, one that opens a fresh "
                     "topic out of nowhere and still feels natural, and one that teases her into defending herself "
                     "or telling the story.";
+        case WMReplyModeEloquence:
+            return @"ELOQUENCE. Banter with eloquence and class. Keep the conversation alive the way Banter does: "
+                    "react to her last message in a few relaxed words (a light tease, a quick take, a callback, "
+                    "or a short answer if she asked me something, never made-up facts about me), then ask ONE "
+                    "open-ended question she'll enjoy answering, creative and tied to what she said, never an "
+                    "interview question, never yes/no and never two questions at once. If what I captured is her "
+                    "profile instead of a chat, start the conversation the same way from something on it. The "
+                    "difference is the polish: at least a fifth of every reply (in a 30-word reply, six words or "
+                    "more) carries eloquence and class, such as a graceful turn of phrase, a well-chosen word, an "
+                    "elegant image or a refined compliment, while the rest stays easy, playful banter. It should "
+                    "read like a charming, cultured man texting with a smile, not a Victorian letter: no "
+                    "thesaurus words, no archaic language (thee, m'lady, pray tell), no purple prose, nothing "
+                    "pompous. Confident and unhurried, never needy or eager. Emoji: up to three, classy ones (a "
+                    "soft smile, sparkles, a wine glass, a rose), never silly ones. Make the three different: one "
+                    "that goes deeper into what we're already on, one that opens a fresh topic gracefully, and "
+                    "one that teases her with elegance.";
         case WMReplyModePoetic:
             return @"POETIC. Tell her how beautiful she is in her pictures the way a poet would, without ever "
                     "sounding creepy. If what I captured is her profile, this is my first message to her, built "
@@ -605,6 +621,8 @@
             ? @"LENGTH: SHORT. One line, about 6 to 18 words: light, unexpected and easy to answer.\n\n"
             : mode == WMReplyModeFactsOnly
             ? @"LENGTH: SHORT. One or two sentences, about 12 to 30 words: the fact that sinks their claim, and where it's from.\n\n"
+            : mode == WMReplyModeEloquence
+            ? @"LENGTH: SHORT. One or two lines, about 12 to 28 words: the reaction and the question, with at least one polished phrase.\n\n"
             : @"LENGTH: SHORT. One quick text, about 3 to 15 words.\n\n"];
     } else {
         [p appendString:mode == WMReplyModePhotoOpener
@@ -621,6 +639,8 @@
             ? @"LENGTH: LONG. Two or three short sentences, about 20 to 40 words: the hook, then an easy way back in. Never a paragraph.\n\n"
             : mode == WMReplyModeFactsOnly
             ? @"LENGTH: LONG. Two to four sentences, about 30 to 70 words: their claims answered one by one with checked facts and where each comes from.\n\n"
+            : mode == WMReplyModeEloquence
+            ? @"LENGTH: LONG. Two or three sentences, about 25 to 40 words: a light take, a graceful line of my own (an opinion or a stance), then the question.\n\n"
             : @"LENGTH: LONG. A fuller text of 2 to 4 sentences, about 25 to 60 "
                "words. Still reads like a chat message, not an email (unless the "
                "style is Formal).\n\n"];
@@ -675,6 +695,7 @@
         case WMReplyModePhotoOpener:   return @"Photo Opener";
         case WMReplyModeCatch:         return @"Catch!";
         case WMReplyModeBanter:        return @"Banter";
+        case WMReplyModeEloquence:     return @"Eloquence";
         case WMReplyModePoetic:        return @"Poetic";
         case WMReplyModeHotInHere:     return @"HotinHere";
         case WMReplyModeUndead:        return @"Undead";
@@ -721,6 +742,7 @@
         case WMReplyModePhotoOpener:   return @"\U0001F4F8"; // 📸
         case WMReplyModeCatch:         return @"\U0001F3A3"; // fishing pole
         case WMReplyModeBanter:        return @"\U0001F3D3"; // ping pong
+        case WMReplyModeEloquence:     return @"\U0001F3A9"; // top hat
         case WMReplyModePoetic:        return @"\U0001F58B\U0000FE0F"; // fountain pen
         case WMReplyModeHotInHere:     return @"\U0001F975"; // hot face
         case WMReplyModeUndead:        return @"\U0001F9DF"; // zombie

@@ -50,6 +50,7 @@ typedef NS_ENUM(NSInteger, WMReplyMode) {
     WMReplyModePhotoOpener,  // opener from HER PHOTOS (appreciate her in the moment)
     WMReplyModeCatch,        // Catch!: the one message in her inbox she remembers (profile or chat)
     WMReplyModeBanter,       // keep it going: a light reaction + one creative, deep, open-ended question
+    WMReplyModeEloquence,    // Banter with eloquence and class: at least a fifth of each reply is polished
     WMReplyModePoetic,       // how beautiful she is in her pictures, as one fresh image, never creepy
     WMReplyModeHotInHere,    // bold, cheeky, raunchy heat about the effect she has on me (never graphic)
     WMReplyModeUndead,       // bring a DEAD chat back (Reviver is for one that's cooling)
