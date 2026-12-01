@@ -70,7 +70,7 @@ typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNot
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         trailTime = [NSRegularExpression regularExpressionWithPattern:
-            @"\\s*(edited\\s*)?\\d{1,2}:\\d{2}\\s*(am|pm)?\\s*[\\u2713\\u2714vV/]*\\s*$"
+            @"\\s*(edited\\s*)?(\\d{1,2}:\\d{2}\\s*(am|pm)?|\\d{1,2}['.]\\d{2}\\s*(am|pm))\\s*[\\u2713\\u2714vVJ/]*\\s*$"
                                                               options:NSRegularExpressionCaseInsensitive error:nil];
         media = [NSRegularExpression regularExpressionWithPattern:
             @"\\(\\s*\\d+(\\.\\d+)?\\s*(kb|mb|gb)\\s*\\)"
@@ -85,6 +85,33 @@ typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNot
 #pragma mark - per frame
 
 typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
+
+// A line that is nothing but a time stamp (WhatsApp prints one inside each bubble; ticks may be read as letters).
++ (BOOL)_isTimeOnly:(NSString *)s {
+    static NSRegularExpression *rx;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        rx = [NSRegularExpression regularExpressionWithPattern:@"^\\s*\\d{1,2}[:'.]\\d{2}\\s*(am|pm)?.{0,3}$"
+                                                       options:NSRegularExpressionCaseInsensitive error:nil];
+    });
+    return s.length && [rx firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil;
+}
+
+// One bubble, one speaker: its widest line shows which side the bubble hugs.
+static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NSNumber *> *who, NSArray *lines) {
+    if (bubble.count > 1) {
+        NSInteger widest = [bubble[0] integerValue];
+        CGFloat best = -1;
+        for (NSNumber *k in bubble) {
+            NSDictionary *ln = lines[(NSUInteger)k.integerValue];
+            CGFloat width = [ln[@"maxX"] doubleValue] - [ln[@"minX"] doubleValue];
+            if (width > best) { best = width; widest = k.integerValue; }
+        }
+        NSNumber *speaker = who[(NSUInteger)widest];
+        for (NSNumber *k in bubble) who[(NSUInteger)k.integerValue] = speaker;
+    }
+    [bubble removeAllObjects];
+}
 
 + (NSArray<NSDictionary *> *)_messagesInImage:(UIImage *)img fast:(BOOL)fast {
     CGImageRef cg = img.CGImage;
@@ -125,6 +152,8 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
     // A system banner is centred with equal margins both sides; chat bubbles
     // are anchored to one side, so even long messages are lopsided.
     NSInteger n = lines.count;
+    NSMutableArray<NSNumber *> *timeRows = [NSMutableArray array];   // rows with a time stamp on them: bubbles
+    for (NSDictionary *ln in lines) if ([self _isTimeOnly:ln[@"t"]]) [timeRows addObject:ln[@"top"]];
     NSMutableArray<NSNumber *> *who = [NSMutableArray arrayWithCapacity:n];
     NSMutableArray<NSString *> *texts = [NSMutableArray arrayWithCapacity:n];
     BOOL symmetric[n > 0 ? n : 1];
@@ -138,6 +167,10 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
         symmetric[i] = fabs(minX - (1.0 - maxX)) < 0.07 && minX > 0.06;
         NSString *lc = raw.lowercaseString;
         NSString *word = [lc stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        BOOL timeOnRow = NO;                                       // a time stamp beside this line: it is in a bubble
+        if (![self _isTimeOnly:raw])
+            for (NSNumber *row in timeRows)
+                if (fabs(row.doubleValue - [ln[@"top"] doubleValue]) < 0.012) { timeOnRow = YES; break; }
 
         WMSpeaker w;
         if ([self isSystemNotice:raw] || t.length == 0 || [self isSystemNotice:t])
@@ -150,14 +183,32 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
             w = WMSpeakerQuoteName;                                // the name above a quote: not a message
         else if (symmetric[i] && ([lc containsString:@"encrypt"] || [lc containsString:@"learn more"]))
             w = WMSpeakerNotice;                                   // banner, any wording
-        else if (fabs(c - 0.5) < 0.07 && maxX < 0.8)
-            w = WMSpeakerNotice;                                   // centred row (dates)
-        else if (minX < 0.15)
-            w = WMSpeakerThem;                                     // left bubble
+        else if (fabs(c - 0.5) < 0.02 && maxX < 0.8 && !timeOnRow)
+            w = WMSpeakerNotice;                                   // a row at dead centre (dates). 7% used to be
+                                                                   // allowed, which swallowed ordinary bubble lines
         else
-            w = WMSpeakerMe;                                       // right bubble
+            // The side whose edge the line is nearer to. ("Starts in the first 15%" called every message of hers
+            // MINE on Hinge, where her bubbles are indented to make room for her photo.)
+            w = ((1.0 - maxX) < minX) ? WMSpeakerMe : WMSpeakerThem;
         [who addObject:@(w)];
     }
+
+    // ── pass 1b: one bubble, one speaker ──────────────────
+    // A bubble's lines start at the same x, one under the other. A short last line of MY bubble sits nearer the
+    // left edge than the right and would read as theirs, so the bubble's widest line decides for all of them.
+    NSMutableArray<NSNumber *> *bubble = [NSMutableArray array];
+    for (NSInteger i = 0; i < n; i++) {
+        WMSpeaker w = (WMSpeaker)[who[i] integerValue];
+        if (w != WMSpeakerMe && w != WMSpeakerThem) continue;
+        if (bubble.count) {
+            NSDictionary *p = lines[(NSUInteger)[bubble.lastObject integerValue]];
+            BOOL same = fabs([lines[i][@"minX"] doubleValue] - [p[@"minX"] doubleValue]) < 0.025
+                     && [lines[i][@"top"] doubleValue] - [p[@"bottom"] doubleValue] < 0.016;
+            if (!same) WMSettleBubble(bubble, who, lines);
+        }
+        [bubble addObject:@(i)];
+    }
+    WMSettleBubble(bubble, who, lines);
 
     // ── pass 2: a banner is one block, drop all of it ─────
     // Any centred line touching a notice line (above or below) is part of the
