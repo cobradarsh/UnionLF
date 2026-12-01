@@ -7,7 +7,7 @@
     on an iPhone, 4 KB on Intel) by reading its own count around each way of writing.
 
     build: clang -O1 -o iocost tools/iocost.c        use: iocost [folder for the test files]
-    Takes about three minutes: some rows wait between writes to see when a page counts again.   */
+    Takes about six minutes: some rows wait between writes to see when a page counts again.     */
 
 #include <fcntl.h>
 #include <libproc.h>
@@ -127,6 +127,20 @@ int main(int argc, char **argv) {
     path_for(p, sizeof(p), "g"); make_big(p);
     begin(); for (int i = 0; i < 10; i++) append(p, gLine, sizeof(gLine), 1);
     end("10 lines, each followed by fsync", 10, sizeof(gLine));
+
+    // the same lines on a descriptor that stays open, as a logger that keeps its file open writes them
+    path_for(p, sizeof(p), "l"); make_big(p);
+    int keep = open(p, O_WRONLY | O_APPEND);
+    if (keep < 0) { perror(p); return 1; }
+    begin(); for (int i = 0; i < 100; i++) write_all(keep, gLine, sizeof(gLine));
+    end("100 lines one by one, descriptor kept open", 100, sizeof(gLine));
+    begin(); for (int i = 0; i < 10; i++) { write_all(keep, gLine, sizeof(gLine)); sleep(1); }
+    end("10 lines, one a second, descriptor kept open", 10, sizeof(gLine));
+    begin(); for (int i = 0; i < 6; i++) { write_all(keep, gLine, sizeof(gLine)); sleep(6); }
+    end("6 lines, one every 6 seconds, descriptor kept open", 6, sizeof(gLine));
+    begin(); for (int i = 0; i < 3; i++) { write_all(keep, gLine, sizeof(gLine)); sleep(35); }
+    end("3 lines, one every 35 seconds, descriptor kept open", 3, sizeof(gLine));
+    close(keep);
 
     path_for(p, sizeof(p), "h"); make_big(p);
     begin(); for (int i = 0; i < 10; i++) anew(p, 1);

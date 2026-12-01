@@ -241,7 +241,7 @@ jobs:
 
       - name: What the kernel charges for small writes (tools/iocost.c)
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
           clang -O1 -o "$RUNNER_TEMP/iocost" tools/iocost.c
           "$RUNNER_TEMP/iocost" "$RUNNER_TEMP" | tee iocost.txt

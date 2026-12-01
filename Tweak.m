@@ -48,7 +48,7 @@ static void ShaniSetBootCount(NSInteger n) {
     int length = snprintf(text, sizeof(text), "%ld\n", (long)n);
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return;
-    if (length > 0 && write(fd, text, (size_t)length) == (ssize_t)length) ShaniBudgetSpend(ShaniWriteGuard, (NSUInteger)length);
+    if (length > 0 && write(fd, text, (size_t)length) == (ssize_t)length) ShaniBudgetSpend(ShaniWriteGuard, (NSUInteger)length, ShaniPageCost((NSUInteger)length));
     close(fd);
 }
 

@@ -79,9 +79,10 @@ typedef NS_ENUM(NSInteger, ShaniWriteKind) {
     ShaniWriteGuard,                // Shani.boot
     ShaniWriteKindCount
 };
-NSUInteger ShaniPageCost(NSUInteger bytes);                     // what the kernel charges: whole memory pages
+NSUInteger ShaniPageCost(NSUInteger bytes);                     // what the kernel charges for a file written anew: whole memory pages
+NSUInteger ShaniAppendCost(unsigned long long fileSize, NSUInteger bytes);  // …and for bytes added to a file of that size: the pages they touch
 double ShaniBudgetWait(NSUInteger cost);                        // seconds until a write of that cost fits; 0 = now
-void ShaniBudgetSpend(ShaniWriteKind kind, NSUInteger bytes);   // a write was made
+void ShaniBudgetSpend(ShaniWriteKind kind, NSUInteger bytes, NSUInteger cost);   // a write was made
 void ShaniBudgetAsked(ShaniWriteKind kind);                     // counts the moments at which 1.0.0 wrote a whole file
 void ShaniBudgetDebugSet(double bytesLeft);                     // tests
 NSString *ShaniBudgetReport(void);

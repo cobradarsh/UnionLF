@@ -86,6 +86,9 @@ meter() {                                             # "<bytes of file pages di
 count() { local n; n=$(grep -c -F "$1" "$RUN/Shani.log" 2>/dev/null); echo "${n:-0}"; }
 last() { grep -F "$1" "$RUN/Shani.log" 2>/dev/null | tail -1 | cut -c21-; }
 note() { echo "$*" >> "$NUM"; echo "  [$*]"; }         # note <what> <numbers…>
+own() {                                               # "<bytes> <bytes charged in whole pages>" Shani itself wrote since SpringBoard started (1.0.1's "io"; 1.0.0 cannot say)
+  last '  io: lines=' | tr ' ' '\n' | grep '^total=' | sed 's/total=//; s:/: :'
+}
 start_sb() {                                          # start_sb <dylib>: SpringBoard restarted with that library in it
   local before now old i
   before=$(count "started:")
@@ -159,9 +162,10 @@ run_variant() {                                       # run_variant <before|afte
   echo "-- start with the phone's files, nothing held"
   start_sb "$dylib" || return 1
   sleep "$SETTLE"
-  cmd "sync" "state"
+  cmd "sync" "state" "io"
   sleep 3
   note start_nothing_held $(meter)
+  note own_start_nothing_held $(own)
   echo "  $(last 'state:' | cut -c1-160)"
 
   echo "-- 30 seconds of nothing"
@@ -174,9 +178,10 @@ run_variant() {                                       # run_variant <before|afte
   for i in $(seq 1 "$N_NEW"); do lines+=("notify $PROBE Offer $i | $TEXT"); done
   holds=$(count "hold $PROBE until")
   read -r l0 d0 <<< "$(meter)"
-  cmd "${lines[@]}" "sync"
+  cmd "${lines[@]}" "sync" "io"
   sleep 8
   delta new_notifications "$l0" "$d0"
+  note own_after_new $(own)
   note new_notifications_held $(( $(count "hold $PROBE until") - holds ))
 
   echo "-- $N_HELD real push notifications for it (these are stored by iOS, and held by Shani)"
@@ -184,9 +189,10 @@ run_variant() {                                       # run_variant <before|afte
   read -r l0 d0 <<< "$(meter)"
   for i in $(seq 1 "$N_HELD"); do push "Order $i" "$TEXT"; done
   sleep 3
-  cmd "sync" "state"
+  cmd "sync" "state" "io"
   sleep 5
   delta real_pushes "$l0" "$d0"
+  note own_after_pushes $(own)
   note real_pushes_held $(( $(count "hold $PROBE until") - holds ))
   echo "  $(last 'state:' | cut -c1-160)"
 
@@ -198,6 +204,7 @@ run_variant() {                                       # run_variant <before|afte
     cmd "sync" "state" "io"
     sleep 3
     note "start_with_held_$round" $(meter)
+    note "own_start_with_held_$round" $(own)
     note "handed_out_again_$round" $(( $(count "hold $PROBE until") - holds ))
     echo "  $(last 'state:' | cut -c1-160)"
     [ "$name" = "after" ] && echo "  $(last '  io: lines=')"
@@ -263,6 +270,18 @@ def minus(rows, key):
     return None if x is None or y is None else x - y
 for r in ("1", "2"):
     print("%-58s %s %s" % ("  of which for the held notifications (start %s)" % r, cell(minus(b, "start_with_held_" + r)), cell(minus(a, "start_with_held_" + r))))
+print()
+print("Of that, what Shani itself wrote, by its own count (this build only; 1.0.0 keeps none):")
+def own(key, base=None):
+    v, w = a.get(key), a.get(base) if base else [0, 0]
+    if not v or len(v) < 2 or w is None or len(w) < 2:
+        return "-"
+    return "%d bytes, charged as %d KB of pages" % (v[0] - w[0], (v[1] - w[1]) / 1024)
+print("  %-56s %s" % ("the start with nothing held", own("own_start_nothing_held")))
+print("  %-56s %s" % ("the %d notifications" % n_new, own("own_after_new", "own_start_nothing_held")))
+print("  %-56s %s" % ("the %d real pushes" % n_held, own("own_after_pushes", "own_after_new")))
+print("  %-56s %s" % ("the first start with them held", own("own_start_with_held_1")))
+print("  %-56s %s" % ("the second", own("own_start_with_held_2")))
 print()
 for label, key in (("notifications held of the %d sent inside SpringBoard" % n_new, "new_notifications_held"),
                    ("real pushes held of the %d sent" % n_held, "real_pushes_held"),

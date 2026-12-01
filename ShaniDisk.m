@@ -202,7 +202,7 @@ static void ShaniNoteFileShorten(ShaniNoteFile *f, BOOL whateverTheAllowance) {
         return;
     }
     [[NSFileManager defaultManager] removeItemAtPath:f->oldPath error:nil];
-    ShaniBudgetSpend(ShaniWriteNoteCompact, out.length);
+    ShaniBudgetSpend(ShaniWriteNoteCompact, out.length, ShaniPageCost(out.length));
     ShaniLog(@"log of %@ shortened to %lu line(s), %lu bytes%@", f->bid, (unsigned long)kept.count, (unsigned long)out.length,
              shape.hasOld ? @" (the file 1.0.0 kept is folded in)" : @"");
     ShaniNoteFileIndex(f, kept);
@@ -239,7 +239,7 @@ static BOOL ShaniNoteFileWrite(ShaniNoteFile *f, BOOL everything) {
     if (f->tornTail && !changed) { ok = ShaniWriteAll(fd, "\n", 1); wrote += 1; }       // after a line that was cut off
     if (ok) { ok = ShaniWriteAll(fd, out.bytes, out.length); wrote += out.length; }
     close(fd);
-    ShaniBudgetSpend(ShaniWriteNoteLines, wrote);
+    ShaniBudgetSpend(ShaniWriteNoteLines, wrote, ShaniAppendCost(there, wrote));
     if (!ok) ShaniLog(@"log of %@: writing failed (errno %d)", f->bid, errno);
     if (changed || !ok) {
         [gFiles removeObjectForKey:f->bid];               // read anew at its next use
@@ -259,7 +259,7 @@ static void ShaniDiskRun(BOOL everything) {
 
     if (gLinesDue > 0 && (everything || now >= gLinesDue || gPendingBytes > kPendingMost)) {
         NSUInteger cost = 0;
-        for (ShaniNoteFile *f in gFiles.allValues) cost += ShaniPageCost(f->pending.length);
+        for (ShaniNoteFile *f in gFiles.allValues) cost += ShaniAppendCost(f->bytes, f->pending.length);
         double wait = (everything || gPendingBytes > kPendingMost) ? 0 : ShaniBudgetWait(cost);
         if (wait > 0) {
             gLinesDue = now + wait;                       // they stay in memory until the allowance has room
@@ -289,7 +289,7 @@ static void ShaniDiskRun(BOOL everything) {
                 gStateDue = now + wait;
             } else {
                 if (data && [data writeToFile:ShaniStatePath() options:NSDataWritingAtomic error:nil]) {
-                    ShaniBudgetSpend(ShaniWriteState, data.length);
+                    ShaniBudgetSpend(ShaniWriteState, data.length, ShaniPageCost(data.length));
                     gStateOnDisk = gStateWaiting;
                     wrote = YES;
                 } else {

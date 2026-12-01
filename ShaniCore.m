@@ -51,6 +51,14 @@ NSUInteger ShaniPageCost(NSUInteger bytes) {
     return ((bytes + page - 1) / page) * page;
 }
 
+// Measured with tools/iocost.c: one line added to a file is charged the whole page it lands in,
+// and a write that runs over into the next pages is charged those as well.
+NSUInteger ShaniAppendCost(unsigned long long fileSize, NSUInteger bytes) {
+    if (bytes == 0) return 0;
+    unsigned long long page = (unsigned long long)getpagesize();
+    return (NSUInteger)(((fileSize + bytes - 1) / page - fileSize / page + 1) * page);
+}
+
 static void ShaniBudgetTopUpLocked(void) {
     double now = ShaniUptime();
     if (gBudgetAt > 0 && now > gBudgetAt) gBudgetLeft = MIN(kShaniBudgetCap, gBudgetLeft + (now - gBudgetAt) * kShaniBudgetRate);
@@ -66,9 +74,8 @@ double ShaniBudgetWait(NSUInteger cost) {
     return wait;
 }
 
-void ShaniBudgetSpend(ShaniWriteKind kind, NSUInteger bytes) {
+void ShaniBudgetSpend(ShaniWriteKind kind, NSUInteger bytes, NSUInteger cost) {
     if (kind < 0 || kind >= ShaniWriteKindCount) return;
-    NSUInteger cost = ShaniPageCost(bytes);
     os_unfair_lock_lock(&gBudgetLock);
     ShaniBudgetTopUpLocked();
     gBudgetLeft = MAX(gBudgetLeft - (double)cost, -kShaniBudgetCap);
@@ -139,6 +146,7 @@ static const off_t kShaniLogFileMost = 384 * 1024;
 static NSString *gLogPath;                                // everything here: log queue only
 static NSMutableData *gLogPending;
 static NSUInteger gLogDropped;
+static unsigned long long gLogSize;                       // of the file, as last seen
 static dispatch_source_t gLogTimer;
 static BOOL gLogArmed;
 static int gLogFD = -1;
@@ -186,7 +194,7 @@ static BOOL ShaniLogWriteAll(int fd, const void *bytes, size_t length) {
 static void ShaniLogWrite(BOOL now) {
     if (gLogPending.length == 0 || !gLogPath) return;
     if (!now) {
-        double wait = ShaniBudgetWait(ShaniPageCost(gLogPending.length));
+        double wait = ShaniBudgetWait(ShaniAppendCost(gLogSize, gLogPending.length));
         if (wait > 0) {
             if (gLogPending.length > kShaniLogMost) {     // leave out the older half, from a line's start
                 const char *b = gLogPending.bytes;
@@ -217,7 +225,7 @@ static void ShaniLogWrite(BOOL now) {
         if (nl) from = (NSUInteger)(nl - b) + 1;
         NSData *tail = all.length ? [all subdataWithRange:NSMakeRange(from, all.length - from)] : nil;
         if (tail && [tail writeToFile:gLogPath atomically:YES]) {
-            ShaniBudgetSpend(ShaniWriteDebugLog, tail.length);
+            ShaniBudgetSpend(ShaniWriteDebugLog, tail.length, ShaniPageCost(tail.length));
             close(gLogFD);
             gLogFD = open(path, O_WRONLY | O_APPEND | O_CREAT, 0644);
         }
@@ -230,7 +238,11 @@ static void ShaniLogWrite(BOOL now) {
             out = [[note dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
             [out appendData:gLogPending];
         }
-        if (ShaniLogWriteAll(gLogFD, out.bytes, out.length)) ShaniBudgetSpend(ShaniWriteDebugLog, out.length);
+        gLogSize = fstat(gLogFD, &mine) == 0 ? (unsigned long long)mine.st_size : 0;
+        if (ShaniLogWriteAll(gLogFD, out.bytes, out.length)) {
+            ShaniBudgetSpend(ShaniWriteDebugLog, out.length, ShaniAppendCost(gLogSize, out.length));
+            gLogSize += out.length;
+        }
     }
     gLogPending = nil;                                    // written, or there is nowhere to write: either way it does not pile up
     gLogDropped = 0;
