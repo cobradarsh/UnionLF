@@ -625,8 +625,9 @@
                              "(prompts, captions, what's in her photos).\n\n"];
     } else {
         if (transcript.length > 0) {
-            [p appendFormat:@"CHAT TRANSCRIPT (read on my phone by position, oldest first, system "
-                             "notices removed):\n%@\n\n", transcript];
+            [p appendFormat:@"TEXT READ OFF THE SCREEN (by my phone, by position, top to bottom, system notices "
+                             "removed; in a chat ME: is the right side and THEM: the left, on a profile these "
+                             "labels mean nothing):\n%@\n\n", transcript];
         }
         // The same reading order for EVERY vibe: what is on screen, who is who, what is still open.
         if (hasImages) {
