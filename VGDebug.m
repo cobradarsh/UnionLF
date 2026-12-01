@@ -15,6 +15,8 @@
 //   pictap [n]            what a tap on the button of the n-th picture with a button does (default the first)
 //   pichold [n]           the same for a hold on that button (the menu)
 //   scan                  everything on screen drawn as a large image, known to VidGrab or not
+//   buttons               how many download buttons are drawn, and how many of them where none belongs
+//                         (the keyboard's window, GIF Stash's panel); which windows hold players
 //   recognizers [where]   every recognizer (iOS's own too) and interaction on the views under that point
 //   finger <where> <s>    a real touch (through UIKit, see VGFinger.m) held for s seconds, then what VidGrab
 //                         did: save, menu, share, nothing. where: button (the first video's button), video
@@ -283,6 +285,33 @@ static void VGRunLine(NSString *line) {
             });
             return;
         }
+    } else if ([command isEqualToString:@"buttons"]) {
+        // every download button drawn, in whatever window: none belongs in the keyboard's window or in GIF Stash's panel
+        NSUInteger onVideos = 0, onPictures = 0, outside = 0, inPanel = 0, ready = 0;
+        NSCountedSet<NSString *> *homes = [NSCountedSet new];
+        for (AVPlayerLayer *layer in VGKnownPlayerLayers()) {
+            UIView *host = VGHostView(layer);
+            if (host.window) [homes addObject:NSStringFromClass(host.window.class)];
+            if (layer.isReadyForDisplay && host.window) ready++;
+            if (!VGBadgeShowing(layer)) continue;
+            onVideos++;
+            if (!VGWindowIsWatched(host.window)) outside++;
+            if (VGInGifStashPanel(host)) inPanel++;
+        }
+        for (CALayer *layer in VGKnownPictureLayers()) {
+            if (!VGBadgeShowing(layer)) continue;
+            UIView *host = VGHostView(layer);
+            onPictures++;
+            if (!VGWindowIsWatched(host.window)) outside++;
+            if (VGInGifStashPanel(host)) inPanel++;
+        }
+        NSMutableArray<NSString *> *where = [NSMutableArray new];
+        for (NSString *name in [homes.allObjects sortedArrayUsingSelector:@selector(compare:)]) {
+            [where addObject:[NSString stringWithFormat:@"%@ %lu", name, (unsigned long)[homes countForObject:name]]];
+        }
+        VGLog(@"buttons: %lu on videos, %lu on pictures; %lu outside the app's own windows, %lu in GIF Stash's panel; players in windows: %@; %lu ready",
+              (unsigned long)onVideos, (unsigned long)onPictures, (unsigned long)outside, (unsigned long)inPanel,
+              where.count ? [where componentsJoinedByString:@", "] : @"none", (unsigned long)ready);
     } else if ([command isEqualToString:@"scan"]) {
         VGLogPictureScan(VGAppWindows().firstObject);
     } else if ([command isEqualToString:@"menu"]) {

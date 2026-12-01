@@ -939,6 +939,14 @@ BOOL VGWindowIsWatched(UIWindow *window) {
     return window && objc_getAssociatedObject(window, &kAttachedKey) != nil;
 }
 
+BOOL VGWatchWindow(UIWindow *window) {
+    if (!window || !NSThread.isMainThread) return NO;
+    // a window of the app's that came up without a notice gets its recognizers now; the keyboard's
+    // windows, the status bar's and VidGrab's own never do (see attachTo:)
+    if (!objc_getAssociatedObject(window, &kAttachedKey)) [[VGGestureCenter shared] attachTo:window];
+    return objc_getAssociatedObject(window, &kAttachedKey) != nil;
+}
+
 NSArray<UIWindow *> *VGAppWindows(void) {
     NSMutableArray<UIWindow *> *windows = [NSMutableArray new];
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {

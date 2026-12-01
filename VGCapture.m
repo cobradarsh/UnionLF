@@ -193,7 +193,24 @@ static BOOL VGLayerWantsBadge(AVPlayerLayer *layer) {
     CGRect bounds = layer.bounds;
     if (bounds.size.width < 120 || bounds.size.height < 90) return NO;
     if (!layer.isReadyForDisplay) return NO;
+    // Only in the app's own windows, where a tap on the button can be taken: not in the keyboard's
+    // window (GIF Stash's panel plays the saved clips there), not in picture-in-picture.
+    UIView *host = VGHostView(layer);
+    if (!VGWatchWindow(host.window) || VGInGifStashPanel(host)) return NO;
     return VGSourceForPlayerLayer(layer) != nil;
+}
+
+BOOL VGInGifStashPanel(UIView *view) {
+    // the GIF Stash Button's panel and tiles (GifStashKeyPanel, GifStashKeyTile, …): clips already saved
+    for (UIView *up = view; up; up = up.superview) {
+        if ([NSStringFromClass(up.class) hasPrefix:@"GifStashKey"]) return YES;
+    }
+    return NO;
+}
+
+BOOL VGBadgeShowing(CALayer *layer) {
+    CALayer *badge = objc_getAssociatedObject(layer, &kBadgeKey);
+    return badge && !badge.isHidden && badge.superlayer == layer;
 }
 
 static void VGLayoutBadge(AVPlayerLayer *layer) {

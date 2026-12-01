@@ -111,6 +111,13 @@ NSString *VGLastDownloadResult(void);
 NSArray<UIWindow *> *VGAppWindows(void);
 /// A window of the app's that VidGrab watches (not its own, not the keyboard's).
 BOOL VGWindowIsWatched(UIWindow *_Nullable window);
+/// The same, after giving a window of the app's its recognizers if it has none yet. Buttons are only
+/// drawn where this says YES: never in the keyboard's window, where a tap on one could not be taken.
+BOOL VGWatchWindow(UIWindow *_Nullable window);
+/// YES for a view inside the GIF Stash Button's panel (its tiles show clips that are saved already).
+BOOL VGInGifStashPanel(UIView *_Nullable view);
+/// YES while a download button is drawn on the layer, in whatever window (tests count these).
+BOOL VGBadgeShowing(CALayer *layer);
 NSString *VGDescribeTouchAt(UIWindow *window, CGPoint point);
 /// What VidGrab was asked to do since the last call (0 menu, 1 save, 2 share, 3 GIF Stash), oldest first.
 NSArray<NSNumber *> *VGTakeTriggers(void);

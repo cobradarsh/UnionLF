@@ -7,6 +7,7 @@
 //
 // Environment:  VG_PLAY_URL   the stream or file to play (default: Apple's sample stream)
 //               VG_HOST_MODE  "cover": a solid panel of the app lies over the video's right half
+//                             "keyboard": a keyboard-like window and a GIF Stash-like tile, each with a clip and a still
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -57,7 +58,22 @@ static void HostLog(NSString *text) {
     [handle closeFile];
 }
 
+/// For VG_HOST_MODE "keyboard": a window named like iOS's keyboard window, and a tile named like the
+/// GIF Stash Button's. Both hold a clip that plays and a still, as that panel does in the keyboard's
+/// window; neither may get a VidGrab button.
+@interface HostKeyboardWindow : UIWindow
+@end
+@implementation HostKeyboardWindow
+@end
+
+@interface GifStashKeyTile : UIView
+@end
+@implementation GifStashKeyTile
+@end
+
 @interface FeedController : UIViewController <UIContextMenuInteractionDelegate>
+@property (nonatomic, strong) NSMutableArray<AVPlayer *> *morePlayers;
+@property (nonatomic, strong) UIWindow *keyboardWindow;
 @property (nonatomic, strong) AVPlayer *player;
 @property (nonatomic, strong) UILabel *status;
 @property (nonatomic) NSInteger taps, holds;
@@ -187,6 +203,46 @@ static void HostLog(NSString *text) {
     ((AVPlayerLayer *)video.layer).player = self.player;
     ((AVPlayerLayer *)video.layer).videoGravity = AVLayerVideoGravityResizeAspect;
     [self.player play];
+
+    if ([NSProcessInfo.processInfo.environment[@"VG_HOST_MODE"] isEqualToString:@"keyboard"]) {
+        self.morePlayers = [NSMutableArray new];
+        // in the feed, a tile of the GIF Stash panel's kind: a saved clip that plays, and a still of one
+        body.hidden = YES;
+        GifStashKeyTile *inFeed = [[GifStashKeyTile alloc] initWithFrame:CGRectMake(20, CGRectGetMinY(body.frame), width - 40, 116)];
+        [scroll addSubview:inFeed];
+        [self addClip:address to:inFeed at:CGRectMake(0, 0, 170, 116)];
+        UIImageView *still = [[UIImageView alloc] initWithFrame:CGRectMake(182, 0, 150, 116)];
+        still.contentMode = UIViewContentModeScaleAspectFill;
+        still.clipsToBounds = YES;
+        still.image = TestPicture(CGSizeMake(450, 348), UIColor.systemGreenColor, UIColor.systemBlueColor, @"Saved");
+        [inFeed addSubview:still];
+        // and at the bottom a window of the keyboard's kind, holding the same two things
+        CGRect screen = UIScreen.mainScreen.bounds;
+        HostKeyboardWindow *keyboard = [[HostKeyboardWindow alloc] initWithFrame:CGRectMake(0, screen.size.height - 250, screen.size.width, 250)];
+        keyboard.windowLevel = UIWindowLevelNormal + 5;
+        keyboard.rootViewController = [UIViewController new];
+        UIView *content = keyboard.rootViewController.view;
+        content.backgroundColor = [UIColor colorWithWhite:0.1 alpha:1];
+        [self addClip:address to:content at:CGRectMake(16, 16, 170, 120)];
+        UIImageView *second = [[UIImageView alloc] initWithFrame:CGRectMake(200, 16, 150, 120)];
+        second.contentMode = UIViewContentModeScaleAspectFill;
+        second.clipsToBounds = YES;
+        second.image = TestPicture(CGSizeMake(450, 360), UIColor.systemYellowColor, UIColor.systemOrangeColor, @"Keys");
+        [content addSubview:second];
+        keyboard.hidden = NO;
+        self.keyboardWindow = keyboard;
+    }
+}
+
+- (void)addClip:(NSString *)address to:(UIView *)parent at:(CGRect)frame {
+    PlayerView *view = [[PlayerView alloc] initWithFrame:frame];
+    [parent addSubview:view];
+    AVPlayer *player = [AVPlayer playerWithURL:[NSURL URLWithString:address]];
+    player.muted = YES;
+    ((AVPlayerLayer *)view.layer).player = player;
+    ((AVPlayerLayer *)view.layer).videoGravity = AVLayerVideoGravityResizeAspectFill;
+    [player play];
+    [self.morePlayers addObject:player];
 }
 
 - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction configurationForMenuAtLocation:(CGPoint)location {

@@ -15,7 +15,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-#define VG_VERSION @"2.2.6"
+#define VG_VERSION @"2.2.7"
 
 #pragma mark - core (VGCore.m)
 

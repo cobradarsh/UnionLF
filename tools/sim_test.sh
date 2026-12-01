@@ -308,6 +308,18 @@ shot 11-covered
 echo "  $(last '    0:')"; echo "  $(last 'hit ')"; echo "  $(last 'tap ')"; echo "  $(last 'press ')"; echo "  $(last 'menu:')"
 cmd "dismiss" "state"
 
+echo "== 9. clips playing in a keyboard-like window and in a GIF Stash-like tile get no button"
+launch "keyboard" 3 || echo "the app did not start again"
+for i in 1 2 3 4 5 6 7 8 9 10; do                     # three players have to start
+  sleep 4
+  cmd "layers" "pictures" "buttons"
+  last "buttons:" | grep -q "; 3 ready" && last "buttons:" | grep -q -v "buttons: 0 on videos" && break
+done
+cmd "wait 2" "layers" "pictures" "buttons"
+shot 12-keyboard-window
+BUTTONS=$(last "buttons:")
+echo "  $BUTTONS"
+
 echo "== checks"
 check "three hooks are in"                               "3 of 3 hooks"
 check "a button is on the playing video"                 "button {{"
@@ -323,6 +335,8 @@ check "the same download twice is not queued twice"      "queue: Already in the 
 check "the queue starts the next one by itself"          "queue: starting the next one, 0 left"
 if [ "$(grep -c 'download ok: Fetched' "$LOG" 2>/dev/null || true)" -ge 3 ]; then echo "PASS  all three queued downloads finished"; else echo "FAIL  all three queued downloads finished ($(grep -c 'download ok: Fetched' "$LOG" 2>/dev/null) of 3)"; FAILED=$((FAILED + 1)); fi
 check "under a solid panel the button takes no tap"      "no download button there"
+if echo "$BUTTONS" | grep -q "HostKeyboardWindow 1" && echo "$BUTTONS" | grep -q "; 3 ready"; then echo "PASS  clips play in the keyboard-like window and the GIF Stash-like tile"; else echo "FAIL  clips play in the keyboard-like window and the GIF Stash-like tile ($BUTTONS)"; FAILED=$((FAILED + 1)); fi
+if echo "$BUTTONS" | grep -q "buttons: 1 on videos, 2 on pictures; 0 outside the app's own windows, 0 in GIF Stash's panel"; then echo "PASS  only the app's own video and pictures have a button there"; else echo "FAIL  only the app's own video and pictures have a button there ($BUTTONS)"; FAILED=$((FAILED + 1)); fi
 check "the picture hooks are in"                         "pictures: 2 hooks"
 check_re "a real tap on a video's button saves at once"     "finger button 0\.10 s at .*: sent → save;"
 check_re "a 0.6 s hold on it opens the menu (Hold For 0.8)" "finger button 0\.60 s at .*: sent → menu;"

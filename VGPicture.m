@@ -150,8 +150,8 @@ void VGLayoutPictures(void) {
     for (CALayer *layer in layers) {
         UIWindow *window = VGHostView(layer).window;
         CGRect drawn = CGRectNull;
-        BOOL ok = window && layer.bounds.size.width >= kMinSide && layer.bounds.size.height >= kMinSide && VGWindowIsWatched(window)
-                  && VGPictureOf(layer, &drawn, NULL) != nil;
+        BOOL ok = window && layer.bounds.size.width >= kMinSide && layer.bounds.size.height >= kMinSide && VGWatchWindow(window)
+                  && !VGInGifStashPanel(VGHostView(layer)) && VGPictureOf(layer, &drawn, NULL) != nil;
         CGRect frame = ok ? VGLayerFrameInWindow(layer, window) : CGRectNull;
         if (ok && CGRectIsNull(frame)) ok = NO;
         for (NSArray *video in ok ? videos : @[]) {
