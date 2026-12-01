@@ -13,7 +13,11 @@
 // QuoteName: the contact's name (or 'You') that WhatsApp-style apps print above a quoted message.
 typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNotice, WMSpeakerQuoteName };
 
+static NSMutableString *gWMDebug;     // see setDebugSink:
+
 @implementation WMOCR
+
++ (void)setDebugSink:(NSMutableString *)sink { gWMDebug = sink; }
 
 #pragma mark - ignore ruleset
 
@@ -139,7 +143,11 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         if (top >= 0.05 && top < 0.115 && txt.length <= 40)      // the app bar: the contact's name lives here
             [titles addObject:[txt.lowercaseString stringByTrimmingCharactersInSet:
                                [NSCharacterSet whitespaceAndNewlineCharacterSet]]];
-        if (top < 0.115 || bottom > 0.915) continue;   // header / pinned bar / input bar
+        if (top < 0.115 || bottom > 0.915) {           // header / pinned bar / input bar
+            if (gWMDebug) [gWMDebug appendFormat:@"  y%.3f-%.3f x%.3f-%.3f EDGE   | %@\n", top, bottom,
+                           CGRectGetMinX(b), CGRectGetMaxX(b), txt];
+            continue;
+        }
         [lines addObject:@{ @"t": txt,
                             @"minX": @(CGRectGetMinX(b)), @"maxX": @(CGRectGetMaxX(b)),
                             @"top": @(top), @"bottom": @(bottom) }];
@@ -203,7 +211,8 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         if (bubble.count) {
             NSDictionary *p = lines[(NSUInteger)[bubble.lastObject integerValue]];
             BOOL same = fabs([lines[i][@"minX"] doubleValue] - [p[@"minX"] doubleValue]) < 0.025
-                     && [lines[i][@"top"] doubleValue] - [p[@"bottom"] doubleValue] < 0.016;
+                     && [lines[i][@"top"] doubleValue] - [p[@"bottom"] doubleValue]
+                        < MAX(0.016, 0.8 * ([p[@"bottom"] doubleValue] - [p[@"top"] doubleValue]));
             if (!same) WMSettleBubble(bubble, who, lines);
         }
         [bubble addObject:@(i)];
@@ -228,7 +237,17 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         }
     }
 
+    if (gWMDebug) {
+        NSArray *names = @[@"THEM", @"ME", @"NOTICE", @"QNAME"];
+        for (NSInteger i = 0; i < n; i++)
+            [gWMDebug appendFormat:@"  y%.3f-%.3f x%.3f-%.3f %-6s | %@\n", [lines[i][@"top"] doubleValue],
+             [lines[i][@"bottom"] doubleValue], [lines[i][@"minX"] doubleValue], [lines[i][@"maxX"] doubleValue],
+             [names[MIN((NSUInteger)[who[i] integerValue], (NSUInteger)3)] UTF8String], lines[i][@"t"]];
+    }
+
     // ── pass 3: merge wrapped lines into bubbles ──────────
+    // Lines of one bubble sit less than a line apart; the gap allowed scales with the text size (a fixed 1.1% of
+    // the screen split Hinge's larger text into two messages).
     NSMutableArray *msgs = [NSMutableArray array];
     NSMutableDictionary *cur = nil;
     for (NSInteger i = 0; i < n; i++) {
@@ -237,7 +256,7 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         NSDictionary *ln = lines[i];
         CGFloat top = [ln[@"top"] doubleValue];
         BOOL sameBubble = cur && [cur[@"who"] integerValue] == w &&
-                          top - [cur[@"bottom"] doubleValue] < 0.011;
+                          top - [cur[@"bottom"] doubleValue] < MAX(0.011, 0.8 * [cur[@"h"] doubleValue]);
         if (sameBubble) {
             cur[@"t"] = [cur[@"t"] stringByAppendingFormat:@" %@", texts[i]];
             cur[@"bottom"] = ln[@"bottom"];
@@ -245,6 +264,7 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
             cur = [@{ @"who": @(w), @"t": texts[i], @"bottom": ln[@"bottom"] } mutableCopy];
             [msgs addObject:cur];
         }
+        cur[@"h"] = @([ln[@"bottom"] doubleValue] - top);
     }
     return msgs;
 }
@@ -308,15 +328,35 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
             if (!v) break;
             NSString *vn = [self _norm:v];
             if (vn.length < 14) continue;
-            for (NSDictionary *e in kept.reverseObjectEnumerator) {
+            for (NSInteger k = (NSInteger)kept.count - 1; k >= 0 && !quoted; k--) {
+                NSDictionary *e = kept[(NSUInteger)k];
                 if ([e[@"who"] isEqual:who]) continue;               // a quote shows the OTHER side's words here
-                NSString *en = e[@"n"];
-                if (en.length < 10) continue;
-                NSUInteger cp = WMCommonPrefix(vn, en);
-                if (cp < 14) continue;
-                if (cp * 100 >= vn.length * 85) { quoted = e; whole = YES; break; }           // nothing but the quote
-                if ((cp * 100 >= en.length * 90 || cp >= 40) && vn.length - cp >= 3) {        // the quote, then the reply
-                    quoted = e; reply = WMAfterAlnum(v, cp); break;
+                // One long message can be read as two or three pieces: try it joined with what follows it.
+                NSMutableString *en = [e[@"n"] mutableCopy], *et = [e[@"t"] mutableCopy];
+                for (NSInteger more = 0; more <= 2 && !quoted; more++) {
+                    if (more > 0) {
+                        NSInteger kk = k + more;
+                        if (kk >= (NSInteger)kept.count || ![kept[(NSUInteger)kk][@"who"] isEqual:e[@"who"]]) break;
+                        [en appendString:kept[(NSUInteger)kk][@"n"]];
+                        [et appendFormat:@" %@", kept[(NSUInteger)kk][@"t"]];
+                    }
+                    NSUInteger cp = WMCommonPrefix(vn, en);
+                    if (en.length >= 10 && cp >= 14 && cp * 100 >= vn.length * 85) {          // nothing but the quote
+                        quoted = @{ @"who": e[@"who"], @"t": [et copy] }; whole = YES;
+                    }
+                }
+                if (quoted) break;
+                NSString *one = e[@"n"];
+                NSUInteger cp = WMCommonPrefix(vn, one);
+                if (one.length >= 10 && cp >= 14 && (cp * 100 >= one.length * 90 || cp >= 40) && vn.length - cp >= 3) {
+                    NSString *rest = WMAfterAlnum(v, cp);                                     // the quote, then the reply
+                    // ...unless the "reply" is just more of their message (the next piece of it): then it's all quote
+                    NSString *rn = [self _norm:rest];
+                    BOOL more = NO;
+                    if (k + 1 < (NSInteger)kept.count && [kept[(NSUInteger)(k + 1)][@"who"] isEqual:e[@"who"]] && rn.length >= 6)
+                        more = WMCommonPrefix(rn, kept[(NSUInteger)(k + 1)][@"n"]) * 100 >= rn.length * 85;
+                    if (more) { quoted = e; whole = YES; }
+                    else { quoted = e; reply = rest; }
                 }
             }
         }

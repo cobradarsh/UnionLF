@@ -177,8 +177,12 @@ static dispatch_source_t gWatch;
             if (!img.CGImage) continue;
             read++;
             dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            NSMutableString *raw = [NSMutableString string];
+            [WMOCR setDebugSink:raw];
             [WMOCR transcriptFromFrames:@[img] fast:YES completion:^(NSString *t, NSInteger count) {
-                [report appendFormat:@"=== %@ (%ld messages)\n%@\n\n", name, (long)count, t ?: @"(nothing read)"];
+                [WMOCR setDebugSink:nil];
+                [report appendFormat:@"=== %@ (%ld messages)\n%@\n--- every line read (box, taken for)\n%@\n",
+                 name, (long)count, t ?: @"(nothing read)", raw];
                 dispatch_semaphore_signal(done);
             }];
             dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
