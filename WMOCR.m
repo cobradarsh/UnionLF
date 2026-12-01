@@ -174,8 +174,8 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         [hs sortUsingSelector:@selector(compare:)];
         lineH = MAX(0.008, [hs[(NSUInteger)n / 2] doubleValue]);
     }
-    NSMutableArray<NSNumber *> *timeRows = [NSMutableArray array];   // rows with a time stamp on them: bubbles
-    for (NSDictionary *ln in lines) if ([self _isTimeOnly:ln[@"t"]]) [timeRows addObject:ln[@"top"]];
+    NSMutableArray<NSDictionary *> *timeRows = [NSMutableArray array];   // time stamps: the rows they sit on are bubbles
+    for (NSDictionary *ln in lines) if ([self _isTimeOnly:ln[@"t"]]) [timeRows addObject:ln];
     NSMutableArray<NSNumber *> *who = [NSMutableArray arrayWithCapacity:n];
     NSMutableArray<NSString *> *texts = [NSMutableArray arrayWithCapacity:n];
     BOOL symmetric[n > 0 ? n : 1];
@@ -190,9 +190,13 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         NSString *lc = raw.lowercaseString;
         NSString *word = [lc stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         BOOL timeOnRow = NO;                                       // a time stamp beside this line: it is in a bubble
+        CGFloat reach = maxX;                                      // ...and the bubble reaches as far as the stamp
         if (![self _isTimeOnly:raw])
-            for (NSNumber *row in timeRows)
-                if (fabs(row.doubleValue - [ln[@"top"] doubleValue]) < 0.012) { timeOnRow = YES; break; }
+            for (NSDictionary *row in timeRows)
+                if (fabs([row[@"top"] doubleValue] - [ln[@"top"] doubleValue]) < 0.015) {
+                    timeOnRow = YES;
+                    reach = MAX(reach, [row[@"maxX"] doubleValue]);
+                }
 
         WMSpeaker w;
         if ([self isSystemNotice:raw] || t.length == 0 || [self isSystemNotice:t])
@@ -212,7 +216,7 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         else
             // The side whose edge the line is nearer to. ("Starts in the first 15%" called every message of hers
             // MINE on Hinge, where her bubbles are indented to make room for her photo.)
-            w = ((1.0 - maxX) < minX) ? WMSpeakerMe : WMSpeakerThem;
+            w = ((1.0 - reach) < minX) ? WMSpeakerMe : WMSpeakerThem;
         [who addObject:@(w)];
     }
 
@@ -232,6 +236,30 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         [bubble addObject:@(i)];
     }
     WMSettleBubble(bubble, who, lines);
+
+    // ── pass 1c: their bubbles all start at the same x ────
+    // Left bubbles are anchored to the left, so every line of theirs starts in one column (my bubbles are anchored
+    // to the right and start further in, at varying x). Once that column is found, it decides: a one-line message of
+    // mine can be nearer the left edge than the right and still isn't theirs.
+    NSMutableArray<NSNumber *> *lefts = [NSMutableArray array];
+    for (NSInteger i = 0; i < n; i++) {
+        if ([who[i] integerValue] != WMSpeakerThem) continue;
+        CGFloat x0 = [lines[i][@"minX"] doubleValue], x1 = [lines[i][@"maxX"] doubleValue];
+        if ((1.0 - x1) - x0 > 0.05) [lefts addObject:@(x0)];        // plainly nearer the left edge
+    }
+    if (lefts.count >= 2) {
+        [lefts sortUsingSelector:@selector(compare:)];
+        CGFloat column = [lefts[lefts.count / 2] doubleValue];
+        NSUInteger near = 0;
+        for (NSNumber *x in lefts) if (fabs(x.doubleValue - column) < 0.02) near++;
+        if (near >= 2 && near * 2 > lefts.count) {
+            for (NSInteger i = 0; i < n; i++) {
+                WMSpeaker w = (WMSpeaker)[who[i] integerValue];
+                if (w != WMSpeakerMe && w != WMSpeakerThem) continue;
+                who[i] = @([lines[i][@"minX"] doubleValue] <= column + 0.04 ? WMSpeakerThem : WMSpeakerMe);
+            }
+        }
+    }
 
     // ── pass 2: a banner is one block, drop all of it ─────
     // Any centred line touching a notice line (above or below) is part of the
