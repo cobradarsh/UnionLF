@@ -10,7 +10,8 @@
 #import "Wingman.h"
 #import <Vision/Vision.h>
 
-typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNotice };
+// QuoteName: the contact's name (or 'You') that WhatsApp-style apps print above a quoted message.
+typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNotice, WMSpeakerQuoteName };
 
 @implementation WMOCR
 
@@ -102,11 +103,15 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
 
     // collect lines (Vision boxes are normalized, origin bottom-left)
     NSMutableArray *lines = [NSMutableArray array];
+    NSMutableSet<NSString *> *titles = [NSMutableSet setWithObject:@"you"];   // what a quote is headed with
     for (VNRecognizedTextObservation *o in req.results) {
         NSString *txt = [o topCandidates:1].firstObject.string;
         if (txt.length == 0) continue;
         CGRect b = o.boundingBox;
         CGFloat top = 1.0 - CGRectGetMaxY(b), bottom = 1.0 - CGRectGetMinY(b);
+        if (top >= 0.05 && top < 0.115 && txt.length <= 40)      // the app bar: the contact's name lives here
+            [titles addObject:[txt.lowercaseString stringByTrimmingCharactersInSet:
+                               [NSCharacterSet whitespaceAndNewlineCharacterSet]]];
         if (top < 0.115 || bottom > 0.915) continue;   // header / pinned bar / input bar
         [lines addObject:@{ @"t": txt,
                             @"minX": @(CGRectGetMinX(b)), @"maxX": @(CGRectGetMaxX(b)),
@@ -132,10 +137,17 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
         CGFloat c = (minX + maxX) / 2;
         symmetric[i] = fabs(minX - (1.0 - maxX)) < 0.07 && minX > 0.06;
         NSString *lc = raw.lowercaseString;
+        NSString *word = [lc stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 
         WMSpeaker w;
         if ([self isSystemNotice:raw] || t.length == 0 || [self isSystemNotice:t])
             w = WMSpeakerNotice;
+        else if (minX > 0.6 && [@[@"sent", @"delivered", @"read", @"seen"] containsObject:word])
+            w = WMSpeakerNotice;                                   // the delivery label under my last bubble
+        else if ([ln[@"top"] doubleValue] < 0.18 && ([word isEqualToString:@"chat"] || [word isEqualToString:@"profile"]))
+            w = WMSpeakerNotice;                                   // Hinge's Chat / Profile tabs
+        else if ([titles containsObject:word])
+            w = WMSpeakerQuoteName;                                // the name above a quote: not a message
         else if (symmetric[i] && ([lc containsString:@"encrypt"] || [lc containsString:@"learn more"]))
             w = WMSpeakerNotice;                                   // banner, any wording
         else if (fabs(c - 0.5) < 0.07 && maxX < 0.8)
@@ -170,7 +182,7 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
     NSMutableDictionary *cur = nil;
     for (NSInteger i = 0; i < n; i++) {
         WMSpeaker w = (WMSpeaker)[who[i] integerValue];
-        if (w == WMSpeakerNotice) { cur = nil; continue; }
+        if (w != WMSpeakerMe && w != WMSpeakerThem) { cur = nil; continue; }
         NSDictionary *ln = lines[i];
         CGFloat top = [ln[@"top"] doubleValue];
         BOOL sameBubble = cur && [cur[@"who"] integerValue] == w &&
@@ -184,6 +196,94 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
         }
     }
     return msgs;
+}
+
+#pragma mark - quoted replies
+
+// The transcript is labelled by position, and a quoted reply breaks that: on Hinge THEIR quoted words sit as plain
+// text above MY bubble, on WhatsApp inside it, so both read as ME:. A quote repeats an earlier message, though. So a
+// line that repeats (the start of) an earlier line from the OTHER side is taken out and handed to the bubble that
+// answers it:   ME (replying to THEM's "Would love to have a dolphin, though. :)"): I will look into that.
+
+// Letters and digits only, lower case: what two readings of the same sentence have in common.
++ (NSString *)_norm:(NSString *)s {
+    NSCharacterSet *keep = [NSCharacterSet alphanumericCharacterSet];
+    NSString *l = s.lowercaseString;
+    NSMutableString *o = [NSMutableString stringWithCapacity:l.length];
+    for (NSUInteger i = 0; i < l.length; i++) {
+        unichar ch = [l characterAtIndex:i];
+        if ([keep characterIsMember:ch]) [o appendFormat:@"%C", ch];
+    }
+    return o;
+}
+
+static NSUInteger WMCommonPrefix(NSString *a, NSString *b) {
+    NSUInteger n = MIN(a.length, b.length), i = 0;
+    while (i < n && [a characterAtIndex:i] == [b characterAtIndex:i]) i++;
+    return i;
+}
+
+// `s` without its first `words` words (a name read together with the quote under it), or nil if that isn't plausible.
+static NSString *WMDropWords(NSString *s, NSUInteger words) {
+    NSArray<NSString *> *parts = [s componentsSeparatedByString:@" "];
+    if (parts.count <= words) return nil;
+    NSString *head = [[parts subarrayWithRange:NSMakeRange(0, words)] componentsJoinedByString:@" "];
+    if (head.length > 24) return nil;
+    return [[parts subarrayWithRange:NSMakeRange(words, parts.count - words)] componentsJoinedByString:@" "];
+}
+
+// What is left of `s` after its first `count` letters and digits.
+static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
+    NSCharacterSet *keep = [NSCharacterSet alphanumericCharacterSet];
+    NSUInteger seen = 0, i = 0;
+    for (; i < s.length && seen < count; i++) if ([keep characterIsMember:[s characterAtIndex:i]]) seen++;
+    NSMutableCharacterSet *junk = [NSMutableCharacterSet whitespaceAndNewlineCharacterSet];
+    [junk addCharactersInString:@".,:;…"];
+    return [[s substringFromIndex:i] stringByTrimmingCharactersInSet:junk];
+}
+
++ (NSArray<NSString *> *)_linesFoldingQuotes:(NSArray<NSDictionary *> *)msgs {
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    NSMutableArray<NSDictionary *> *kept = [NSMutableArray array];   // who, t, n (normalized): messages in their own right
+    NSDictionary *pending = nil;                                      // the message a quote pointed at, for the next bubble
+    for (NSDictionary *m in msgs) {
+        NSNumber *who = m[@"who"];
+        NSString *t = m[@"t"];
+        NSDictionary *quoted = nil;
+        NSString *reply = nil;
+        BOOL whole = NO;
+        for (NSUInteger drop = 0; drop <= 2 && !quoted; drop++) {
+            NSString *v = drop ? WMDropWords(t, drop) : t;
+            if (!v) break;
+            NSString *vn = [self _norm:v];
+            if (vn.length < 14) continue;
+            for (NSDictionary *e in kept.reverseObjectEnumerator) {
+                if ([e[@"who"] isEqual:who]) continue;               // a quote shows the OTHER side's words here
+                NSString *en = e[@"n"];
+                if (en.length < 10) continue;
+                NSUInteger cp = WMCommonPrefix(vn, en);
+                if (cp < 14) continue;
+                if (cp * 100 >= vn.length * 85) { quoted = e; whole = YES; break; }           // nothing but the quote
+                if ((cp * 100 >= en.length * 90 || cp >= 40) && vn.length - cp >= 3) {        // the quote, then the reply
+                    quoted = e; reply = WMAfterAlnum(v, cp); break;
+                }
+            }
+        }
+        if (quoted && whole) { pending = quoted; continue; }
+        if (quoted && reply.length) { pending = quoted; t = reply; }
+        NSString *name = who.integerValue == WMSpeakerMe ? @"ME" : @"THEM";
+        if (pending) {
+            NSString *q = pending[@"t"];
+            if (q.length > 80) q = [[q substringToIndex:80] stringByAppendingString:@"…"];
+            [out addObject:[NSString stringWithFormat:@"%@ (replying to %@'s \"%@\"): %@", name,
+                            [pending[@"who"] integerValue] == WMSpeakerMe ? @"ME" : @"THEM", q, t]];
+            pending = nil;
+        } else {
+            [out addObject:[NSString stringWithFormat:@"%@: %@", name, t]];
+        }
+        [kept addObject:@{ @"who": who, @"t": t, @"n": [self _norm:t] }];
+    }
+    return out;
 }
 
 #pragma mark - public
@@ -219,18 +319,17 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
             });
         }
         dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
-        NSMutableArray<NSString *> *out = [NSMutableArray array];
+        NSMutableArray<NSDictionary *> *all = [NSMutableArray array];
         for (NSArray *msgs in perFrame) {                   // oldest first
             for (NSDictionary *m in msgs) {
-                NSString *line = [NSString stringWithFormat:@"%@: %@",
-                                  [m[@"who"] integerValue] == WMSpeakerMe ? @"ME" : @"THEM", m[@"t"]];
                 // frames overlap a little when scrolling: skip recent duplicates
-                NSRange recent = NSMakeRange(MAX(0, (NSInteger)out.count - 8),
-                                             MIN((NSInteger)out.count, 8));
-                if ([[out subarrayWithRange:recent] containsObject:line]) continue;
-                [out addObject:line];
+                BOOL dup = NO;
+                for (NSUInteger k = all.count > 8 ? all.count - 8 : 0; k < all.count && !dup; k++)
+                    dup = [all[k][@"who"] isEqual:m[@"who"]] && [all[k][@"t"] isEqualToString:m[@"t"]];
+                if (!dup) [all addObject:m];
             }
         }
+        NSArray<NSString *> *out = [self _linesFoldingQuotes:all];
         // keep the latest 40 messages to bound cost
         NSArray *tail = out.count > 40 ? [out subarrayWithRange:NSMakeRange(out.count - 40, 40)] : out;
         NSString *t = tail.count ? [tail componentsJoinedByString:@"\n"] : nil;

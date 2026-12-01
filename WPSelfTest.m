@@ -8,6 +8,8 @@
                while Settings is in front, so a test swipe can never land in someone's chat
       autocapture  one whole auto-scroll capture (swipe, keep, repeat, stop at the end); logs how many
                screens and swipes and why it ended; Settings only, and no sheet opens
+      ocrfile  read the images YOU put in .../WingmanPlus/test/ and write the transcript Wingman makes of each
+               to log/ocrfile.txt. That file holds text from those images: delete both after checking.
       hid      list the touch digitizers and the sender ID auto-scroll will use                              */
 
 #import "WPlus.h"
@@ -25,6 +27,7 @@ static dispatch_source_t gWatch;
 + (void)_ocr;
 + (void)_scroll;
 + (void)_autocapture;
++ (void)_ocrFiles;
 + (void)_log:(NSString *)line;
 @end
 
@@ -84,8 +87,9 @@ static dispatch_source_t gWatch;
         if ([cmd isEqualToString:@"ocr"]) [self _ocr];
         else if ([cmd isEqualToString:@"scroll"]) [self _scroll];
         else if ([cmd isEqualToString:@"autocapture"]) [self _autocapture];
+        else if ([cmd isEqualToString:@"ocrfile"]) [self _ocrFiles];
         else if ([cmd isEqualToString:@"hid"]) [self _log:[@"hid: " stringByAppendingString:[WPScroll diagnostics]]];
-        else [self _log:@"unknown command (use ocr, scroll, autocapture or hid)"];
+        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture or hid)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -158,6 +162,30 @@ static dispatch_source_t gWatch;
         [WPSelfTest _log:[NSString stringWithFormat:@"autocapture: %lu screens, %ld swipes, ended by: %@, in %.1f s",
                           (unsigned long)frames, (long)swipes, ended, CFAbsoluteTimeGetCurrent() - t0]];
     }];
+}
+
++ (void)_ocrFiles {
+    NSString *dir = [kWPTestDir stringByAppendingPathComponent:@"test"];
+    NSArray<NSString *> *names = [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil]
+                                  sortedArrayUsingSelector:@selector(compare:)];
+    NSString *outPath = [kWPTestDir stringByAppendingPathComponent:@"log/ocrfile.txt"];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableString *report = [NSMutableString string];
+        NSUInteger read = 0;
+        for (NSString *name in names) {
+            UIImage *img = [UIImage imageWithContentsOfFile:[dir stringByAppendingPathComponent:name]];
+            if (!img.CGImage) continue;
+            read++;
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            [WMOCR transcriptFromFrames:@[img] fast:YES completion:^(NSString *t, NSInteger count) {
+                [report appendFormat:@"=== %@ (%ld messages)\n%@\n\n", name, (long)count, t ?: @"(nothing read)"];
+                dispatch_semaphore_signal(done);
+            }];
+            dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
+        }
+        [report writeToFile:outPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        [self _log:[NSString stringWithFormat:@"ocrfile: %lu images read, transcripts written", (unsigned long)read]];
+    });
 }
 
 @end
