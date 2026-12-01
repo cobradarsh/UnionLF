@@ -128,7 +128,7 @@ items = [
           "/var/mobile/Library/Logs/Shani.log, and lets test commands be sent to it over SSH.\n\n"
           "If SpringBoard restarts right after Shani starts, three times in a row, Shani "
           "stays out of the way. Flip any switch on this page and respring to start it again.\n\n"
-          "Shani 1.0.0"),
+          "Shani 1.0.1"),
     switch("debugLog", "Debug Log", True),
 ]
 

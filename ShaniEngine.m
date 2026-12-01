@@ -17,6 +17,10 @@
     The requests that are held live in memory only. After a respring SpringBoard posts them
     again and they are held again, because `until` is on disk.
 
+    Nothing here writes a file. The engine says what state.plist should hold (_saveLocked:) and
+    what happened to which notification (ShaniDiskLog, ShaniDiskUpdate); ShaniDisk.m decides
+    what of that is news to the files and when it goes there.
+
     State is guarded by @synchronized(self): the dispatcher's methods have always been seen on
     the main thread, but nothing here relies on it. Posting to the system happens outside the lock. */
 
@@ -61,22 +65,14 @@ static BOOL ShaniSame(id a, id b) {
     return [ShaniBundleOf(a) isEqualToString:ShaniBundleOf(b)] && [ShaniIdentifierOf(a) isEqualToString:ShaniIdentifierOf(b)];
 }
 
-#pragma mark - the notification log (files)
-
-static dispatch_queue_t ShaniStoreQueue(void) {
-    static dispatch_queue_t q;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ q = dispatch_queue_create("com.adarsh.shani.store", DISPATCH_QUEUE_SERIAL); });
-    return q;
-}
-
-static void ShaniTellSettings(void) {                   // after the files are written
-    dispatch_async(ShaniStoreQueue(), ^{ notify_post(SHANI_NOTE_CHANGED); });
-}
+#pragma mark - the notification log (what a line holds; ShaniDisk.m writes it)
 
 static NSString *ShaniClip(NSString *text, NSUInteger max) {
     if (![text isKindOfClass:NSString.class]) return @"";
-    return text.length > max ? [[text substringToIndex:max] stringByAppendingString:@"…"] : text;
+    if (text.length <= max) return text;
+    // never through the middle of an emoji or an accented letter: half of one cannot be written to a file
+    NSRange whole = [text rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, max)];
+    return [[text substringWithRange:whole] stringByAppendingString:@"…"];
 }
 
 static NSMutableDictionary *ShaniEntryFor(id request, ShaniFate fate, double due) {
@@ -90,59 +86,6 @@ static NSMutableDictionary *ShaniEntryFor(id request, ShaniFate fate, double due
     e[@"st"] = @(fate);
     if (due > 0) e[@"due"] = @(due);
     return e;
-}
-
-static void ShaniNoteAppend(NSString *bundleID, NSDictionary *entry) {
-    NSInteger limit = [ShaniSettings shared].logLimit;
-    dispatch_async(ShaniStoreQueue(), ^{
-        NSMutableArray *all = [ShaniReadNoteLog(bundleID) mutableCopy];
-        // SpringBoard hands a held notification out again after a respring: that is the same
-        // line in the log, with the time it first came. Anything else about a notification that
-        // is already in the log (a tap on Shani after it came up) is a line of its own.
-        NSUInteger again = NSNotFound;
-        if ([entry[@"st"] integerValue] == ShaniFateHeld) {
-            for (NSUInteger i = all.count; i-- > 0 && all.count - i <= 400;) {
-                if (![all[i][@"id"] isEqual:entry[@"id"]]) continue;
-                if ([all[i][@"st"] integerValue] == ShaniFateHeld) again = i;
-                break;
-            }
-        }
-        if (again != NSNotFound) {
-            NSMutableDictionary *m = [entry mutableCopy];
-            if (all[again][@"t"]) m[@"t"] = all[again][@"t"];
-            all[again] = m;
-        } else {
-            [all addObject:entry];
-        }
-        if ((NSInteger)all.count > limit) [all removeObjectsInRange:NSMakeRange(0, all.count - (NSUInteger)limit)];
-        [all writeToFile:ShaniNoteLogPath(bundleID) atomically:YES];
-    });
-    ShaniTellSettings();
-}
-
-// Entries with these identifiers get new fields; with `onlyHeld`, only those still marked as held.
-static void ShaniNoteUpdate(NSString *bundleID, NSArray<NSString *> *identifiers, NSDictionary *fields, BOOL onlyHeld) {
-    if (identifiers.count == 0) return;
-    NSSet<NSString *> *ids = [NSSet setWithArray:identifiers];
-    dispatch_async(ShaniStoreQueue(), ^{
-        NSArray<NSDictionary *> *all = ShaniReadNoteLog(bundleID);
-        NSMutableArray *next = [NSMutableArray arrayWithCapacity:all.count];
-        BOOL changed = NO;
-        for (NSDictionary *e in all) {
-            BOOL hit = [e[@"id"] isKindOfClass:NSString.class] && [ids containsObject:e[@"id"]];
-            if (hit && onlyHeld && [e[@"st"] integerValue] != ShaniFateHeld) hit = NO;
-            if (!hit) { [next addObject:e]; continue; }
-            NSMutableDictionary *m = [e mutableCopy];
-            [m addEntriesFromDictionary:fields];
-            [m removeObjectForKey:@"due"];
-            [next addObject:m];
-            changed = YES;
-        }
-        if (changed) {
-            [next writeToFile:ShaniNoteLogPath(bundleID) atomically:YES];
-            notify_post(SHANI_NOTE_CHANGED);
-        }
-    });
 }
 
 #pragma mark - a quiet copy
@@ -226,21 +169,21 @@ static NSMutableDictionary *ShaniFreshApp(double now) {
     for (NSString *bid in _apps.allKeys) if (![listed containsObject:bid]) [_apps removeObjectForKey:bid];
 }
 
-- (void)_saveLocked {
+// What state.plist should say now. ShaniDisk.m writes it if the file says something else:
+// soon when `urgent` (a hold opened or ended, a tap, the list changed: what a respring must not
+// lose), within five minutes otherwise (only the number of held notifications that Settings
+// shows moved, or a notification that passed was noted).
+- (void)_saveLocked:(BOOL)urgent {
     NSMutableDictionary *apps = [NSMutableDictionary dictionary];
     for (NSString *bid in _apps) {
-        NSMutableDictionary *d = [NSMutableDictionary dictionary];
         NSDictionary *st = _apps[bid];
-        d[@"since"] = st[@"since"] ?: @0.0;
-        d[@"passedTo"] = st[@"passedTo"] ?: @0.0;
-        d[@"until"] = st[@"until"] ?: @0.0;
-        d[@"seen"] = [st[@"seen"] copy] ?: @[];
-        d[@"held"] = @([_held[bid] count]);
-        apps[bid] = d;
+        apps[bid] = @{ @"since": st[@"since"] ?: @0.0,
+                       @"passedTo": st[@"passedTo"] ?: @0.0,
+                       @"until": st[@"until"] ?: @0.0,
+                       @"seen": [st[@"seen"] copy] ?: @[],
+                       @"held": @([_held[bid] count]) };
     }
-    NSDictionary *state = @{ @"v": @1, @"saved": @(ShaniNow()), @"apps": apps };
-    dispatch_async(ShaniStoreQueue(), ^{ [state writeToFile:ShaniStatePath() atomically:YES]; });
-    ShaniTellSettings();
+    ShaniDiskSaveState([apps copy], urgent);
 }
 
 static void ShaniRemember(NSMutableDictionary *st, NSString *identifier) {
@@ -252,7 +195,9 @@ static void ShaniRemember(NSMutableDictionary *st, NSString *identifier) {
 }
 
 - (void)start {
-    @synchronized (self) { [self _loadLocked]; [self _saveLocked]; }
+    // nothing is written here unless the list changed while SpringBoard was down: iOS is about to hand
+    // the held notifications out again, and once they are held again the state is what the file says
+    @synchronized (self) { [self _loadLocked]; [self _saveLocked:NO]; }
     ShaniSettings *s = [ShaniSettings shared];
     ShaniLog(@"engine: %lu app(s) on the list, %@ per hold, %@, release style %ld", (unsigned long)s.apps.count, ShaniPeriodText(s.minutes),
              s.mode == ShaniModeEveryTime ? @"every time" : @"once per tap", (long)s.releaseStyle);
@@ -279,7 +224,7 @@ static void ShaniRemember(NSMutableDictionary *st, NSString *identifier) {
         ShaniLog(@"list: - %@", bid);
     }
     if (!s.enabled) [self releaseEverything:@"Shani switched off"];
-    @synchronized (self) { [self _saveLocked]; }
+    @synchronized (self) { [self _saveLocked:YES]; }
     [self _schedule];
 }
 
@@ -333,14 +278,14 @@ static void ShaniRemember(NSMutableDictionary *st, NSString *identifier) {
                 ShaniRemember(st, nid);
             }
         }
-        if (!stale) [self _saveLocked];
+        if (!stale) [self _saveLocked:opened];                  // a new hold has an end that must be on disk; the rest can wait
     }
     if (stale) {
         // one that was held when SpringBoard restarted after its time was up: it is shown now
-        ShaniNoteUpdate(bid, @[ nid ], @{ @"st": @(ShaniFateReleased), @"rel": @(now) }, YES);
+        ShaniDiskUpdate(bid, @[ nid ], @{ @"st": @(ShaniFateReleased), @"rel": @(now) }, YES);
         return NO;
     }
-    ShaniNoteAppend(bid, ShaniEntryFor(request, critical ? ShaniFateCritical : (hold ? ShaniFateHeld : ShaniFateShown), hold ? until : 0));
+    ShaniDiskLog(bid, ShaniEntryFor(request, critical ? ShaniFateCritical : (hold ? ShaniFateHeld : ShaniFateShown), hold ? until : 0));
     if (hold) {
         ShaniLog(@"hold %@ until %@%@", bid, ShaniClockText(until), opened ? @" (new hold)" : @"");
         if (opened) [self _schedule];
@@ -378,11 +323,11 @@ static void ShaniRemember(NSMutableDictionary *st, NSString *identifier) {
         }
         if (was) {
             ShaniRemember(_apps[bid], ShaniIdentifierOf(request));
-            [self _saveLocked];
+            [self _saveLocked:NO];
         }
     }
     if (was) {
-        ShaniNoteUpdate(bid, @[ ShaniIdentifierOf(request) ], @{ @"st": @(ShaniFateWithdrawn) }, YES);
+        ShaniDiskUpdate(bid, @[ ShaniIdentifierOf(request) ], @{ @"st": @(ShaniFateWithdrawn) }, YES);
         ShaniLog(@"held one of %@ was taken back by the app", bid);
     }
 }
@@ -442,10 +387,10 @@ static void ShaniHapticDone(void) {
         if (!st) { st = ShaniFreshApp(now); _apps[bid] = st; }
         if (s.mode == ShaniModeOncePerTap) { until = now + s.minutes * 60.0; st[@"until"] = @(until); }
         ShaniRemember(st, ShaniIdentifierOf(request));
-        [self _saveLocked];
+        [self _saveLocked:YES];
     }
     if (![s.apps containsObject:bid]) [s setApps:[s.apps arrayByAddingObject:bid]];
-    ShaniNoteAppend(bid, ShaniEntryFor(request, ShaniFateTapped, 0));
+    ShaniDiskLog(bid, ShaniEntryFor(request, ShaniFateTapped, 0));
     ShaniLog(@"tap (%@): %@ on%@", where, bid, until > 0 ? [@", silent until " stringByAppendingString:ShaniClockText(until)] : @"");
     if (!systemClears && s.clearOnTap) [self clearRequests:@[ request ]];
     [self _schedule];
@@ -479,7 +424,7 @@ static void ShaniHapticDone(void) {
         st[@"until"] = @0.0;
         st[@"passedTo"] = @(MAX(passedTo, [st[@"passedTo"] doubleValue]));
         for (id r in held) ShaniRemember(st, ShaniIdentifierOf(r));
-        [self _saveLocked];
+        [self _saveLocked:YES];
     }
     ShaniReleaseStyle style = s.enabled ? s.releaseStyle : ShaniReleaseQuiet;
     NSMutableArray<NSString *> *ids = [NSMutableArray array];
@@ -489,7 +434,7 @@ static void ShaniHapticDone(void) {
         ShaniLog(@"release %@: nothing was held (%@)", bid, why);
     } else if (style == ShaniReleaseLogOnly) {
         [self clearRequests:held];
-        ShaniNoteUpdate(bid, ids, @{ @"st": @(ShaniFateLogOnly), @"rel": @(now) }, YES);
+        ShaniDiskUpdate(bid, ids, @{ @"st": @(ShaniFateLogOnly), @"rel": @(now) }, YES);
         ShaniLog(@"release %@: %lu kept in the log only (%@)", bid, (unsigned long)held.count, why);
     } else {
         id dispatcher = [self _liveDispatcher];
@@ -501,7 +446,7 @@ static void ShaniHapticDone(void) {
             if (!dispatcher || !post) break;
             @try { post(dispatcher, r); shown++; } @catch (NSException *e) { ShaniLog(@"posting a held notification threw %@", e.reason); }
         }
-        ShaniNoteUpdate(bid, ids, @{ @"st": @(ShaniFateReleased), @"rel": @(now) }, YES);
+        ShaniDiskUpdate(bid, ids, @{ @"st": @(ShaniFateReleased), @"rel": @(now) }, YES);
         ShaniLog(@"release %@: %lu of %lu shown (%@, style %ld)%@", bid, (unsigned long)shown, (unsigned long)held.count, why, (long)style,
                  (dispatcher && post) ? @"" : @" NO DISPATCHER");
     }
@@ -591,6 +536,20 @@ static void ShaniHapticDone(void) {
 
 - (id)lastRequestFor:(NSString *)bundleID {
     @synchronized (self) { return _last[bundleID]; }
+}
+
+// What a respring does to an app's held notifications, without the respring: they are forgotten
+// (they live in memory only) and handed to the dispatcher again, through the hook, as iOS does
+// with every stored notification when SpringBoard starts.
+- (NSUInteger)debugRepost:(NSString *)bundleID {
+    NSArray *held = nil;
+    @synchronized (self) {
+        held = [_held[bundleID] copy];
+        [_held removeObjectForKey:bundleID];
+    }
+    id dispatcher = [self _liveDispatcher];
+    for (id request in held) ShaniSendObj(dispatcher, @"postNotificationWithRequest:", request);
+    return held.count;
 }
 
 - (NSString *)debugState {

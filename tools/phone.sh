@@ -8,6 +8,8 @@
 #   run <line> [<line>…] run test command lines in order (see the top of ShaniDebug.m);
 #                        they work while Settings → Shani → Debug Log is on (it is by default)
 #   state                what is on the list and what is held (state.plist, no notification text)
+#   io                   what Shani wrote to disk since SpringBoard started, by kind of file, what is left
+#                        of its write allowance, and the kernel's count for SpringBoard as a whole
 #   settings             start Settings in the background and show the helper's self-test:
 #                        are the Apps & Log screens there, can they read Shani's files
 #   fetch <name> <dir>   copy the screenshot made by "shot <name>" into <dir>, then delete it on the phone
@@ -51,6 +53,10 @@ case "${1:-}" in
     $SSH ": > $LOGS/Shani.log; chown mobile:mobile $LOGS/Shani.log" ;;
   state)
     $SSH "plutil -p $DATA/state.plist 2>/dev/null || cat $DATA/state.plist 2>/dev/null || echo 'no state file yet'; ls -la $DATA/log 2>/dev/null" ;;
+  io)
+    send_lines "io"
+    sleep 2
+    $SSH "grep -a 'io after the start' $LOGS/Shani.log | tail -n 1; grep -a '  io: lines=' $LOGS/Shani.log | tail -n 1" ;;
   run)
     shift
     [ $# -gt 0 ] || { echo "usage: phone.sh run <line> [<line>…]"; exit 1; }
@@ -61,5 +67,5 @@ case "${1:-}" in
     $SSH "cat $LOGS/shani_$name.jpg" > "$dir/shani_$name.jpg" && $SSH "rm -f $LOGS/shani_$name.jpg"
     ls -la "$dir/shani_$name.jpg" ;;
   *)
-    sed -n '2,17p' "$0" ;;
+    sed -n '2,19p' "$0" ;;
 esac

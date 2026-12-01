@@ -1,12 +1,147 @@
-/*  ShaniCore.m — debug log, careful messaging, settings, the hook helper.  */
+/*  ShaniCore.m — the write allowance, the debug log, careful messaging, settings, the hook helper.  */
 
 #import "Shani.h"
 #import <stdatomic.h>
+#import <errno.h>
+#import <fcntl.h>
+#import <os/lock.h>
+#import <sys/resource.h>
+#import <sys/stat.h>
+#import <time.h>
+#import <unistd.h>
+
+extern int proc_pid_rusage(int pid, int flavor, rusage_info_t *buffer);     // libproc; the iOS SDK has no header for it
 
 static _Atomic(bool) gShaniDebugLog = true;
 static _Atomic(long long) gShaniClockShift = 0;          // milliseconds; tests only
 
+#pragma mark - the write allowance
+
+/*  iOS keeps count of the file pages a process dirties, and files a report on SpringBoard (with
+    everything loaded into it) at 1 GB in 24 hours of being awake. It counts whole memory pages:
+    one more line in a file can cost 16 KB on an iPhone, and a file written anew costs all of it
+    again. Shani 1.0.0 wrote its whole state file and an app's whole log for every notification:
+    about 200 KB each time on the phone it was made for, and 120 times over after every respring.
+
+    So everything Shani writes is counted here, in whole pages, against an allowance:
+    kShaniBudgetRate bytes an hour, saved up to kShaniBudgetCap. A write that does not fit waits
+    in memory until it does (ShaniDisk.m, the debug log below). The few that may not wait
+    (Settings is showing the log, a test asks, 256 KB of log lines are waiting) are made at once
+    and paid back afterwards. Without those that is 4 MB + 2 MB an hour at the very most, 52 MB
+    a day, however many notifications come and however often SpringBoard restarts.            */
+
+#define kShaniBudgetCap   (4.0 * 1024 * 1024)
+#define kShaniBudgetStart (1.0 * 1024 * 1024)                           // what a fresh SpringBoard starts with
+#define kShaniBudgetRate  (2.0 * 1024 * 1024 / 3600.0)                  // bytes a second
+
+typedef struct { unsigned long long writes, bytes, cost, asked; } ShaniTally;
+static os_unfair_lock gBudgetLock = OS_UNFAIR_LOCK_INIT;
+static double gBudgetLeft = kShaniBudgetStart;
+static double gBudgetAt;                                  // when it was last topped up
+static ShaniTally gTally[ShaniWriteKindCount];
+
+// Awake time: the clock the kernel's own count runs on.
+double ShaniUptime(void) {
+    return (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9;
+}
+
+NSUInteger ShaniPageCost(NSUInteger bytes) {
+    if (bytes == 0) return 0;
+    NSUInteger page = (NSUInteger)getpagesize();
+    return ((bytes + page - 1) / page) * page;
+}
+
+static void ShaniBudgetTopUpLocked(void) {
+    double now = ShaniUptime();
+    if (gBudgetAt > 0 && now > gBudgetAt) gBudgetLeft = MIN(kShaniBudgetCap, gBudgetLeft + (now - gBudgetAt) * kShaniBudgetRate);
+    gBudgetAt = now;
+}
+
+double ShaniBudgetWait(NSUInteger cost) {
+    os_unfair_lock_lock(&gBudgetLock);
+    ShaniBudgetTopUpLocked();
+    double need = MIN((double)cost, kShaniBudgetCap);     // more than the whole allowance goes when the allowance is full
+    double wait = gBudgetLeft >= need ? 0 : (need - gBudgetLeft) / kShaniBudgetRate;
+    os_unfair_lock_unlock(&gBudgetLock);
+    return wait;
+}
+
+void ShaniBudgetSpend(ShaniWriteKind kind, NSUInteger bytes) {
+    if (kind < 0 || kind >= ShaniWriteKindCount) return;
+    NSUInteger cost = ShaniPageCost(bytes);
+    os_unfair_lock_lock(&gBudgetLock);
+    ShaniBudgetTopUpLocked();
+    gBudgetLeft = MAX(gBudgetLeft - (double)cost, -kShaniBudgetCap);
+    gTally[kind].writes++;
+    gTally[kind].bytes += bytes;
+    gTally[kind].cost += cost;
+    os_unfair_lock_unlock(&gBudgetLock);
+}
+
+void ShaniBudgetAsked(ShaniWriteKind kind) {
+    if (kind < 0 || kind >= ShaniWriteKindCount) return;
+    os_unfair_lock_lock(&gBudgetLock);
+    gTally[kind].asked++;
+    os_unfair_lock_unlock(&gBudgetLock);
+}
+
+void ShaniBudgetDebugSet(double bytesLeft) {
+    os_unfair_lock_lock(&gBudgetLock);
+    gBudgetLeft = MAX(-kShaniBudgetCap, MIN(kShaniBudgetCap, bytesLeft));
+    gBudgetAt = ShaniUptime();
+    os_unfair_lock_unlock(&gBudgetLock);
+}
+
+// One line a test can take apart. For each kind of file: writes/bytes/bytes charged in whole pages.
+// Then how often 1.0.0 would have written a whole log file and the whole state file, the allowance
+// left, and the kernel's own count for the whole process (SpringBoard and every tweak in it) since
+// it started.
+NSString *ShaniBudgetReport(void) {
+    static const char *const names[ShaniWriteKindCount] = { "lines", "compact", "state", "debuglog", "guard" };
+    ShaniTally t[ShaniWriteKindCount];
+    os_unfair_lock_lock(&gBudgetLock);
+    ShaniBudgetTopUpLocked();
+    memcpy(t, gTally, sizeof(t));
+    double left = gBudgetLeft;
+    os_unfair_lock_unlock(&gBudgetLock);
+    NSMutableString *out = [NSMutableString string];
+    unsigned long long bytes = 0, cost = 0;
+    for (int i = 0; i < ShaniWriteKindCount; i++) {
+        [out appendFormat:@"%s=%llu/%llu/%llu ", names[i], t[i].writes, t[i].bytes, t[i].cost];
+        bytes += t[i].bytes;
+        cost += t[i].cost;
+    }
+    [out appendFormat:@"total=%llu/%llu asked=lines:%llu,state:%llu left=%.0f page=%d", bytes, cost,
+     t[ShaniWriteNoteLines].asked, t[ShaniWriteState].asked, left, getpagesize()];
+    struct rusage_info_v4 ri;
+    memset(&ri, 0, sizeof(ri));
+    if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&ri) == 0) {
+        [out appendFormat:@" kernel_logical=%llu kernel_disk=%llu", (unsigned long long)ri.ri_logical_writes, (unsigned long long)ri.ri_diskio_byteswritten];
+    }
+    return out;
+}
+
 #pragma mark - log
+
+/*  The debug log: what Shani did, to which app. Never notification text.
+
+    Lines wait in memory and go into the file together: when ShaniLogFlush is called (the start,
+    every test command, Settings showing a Shani page), when 16 KB are waiting, when a line
+    reports an exception, or five minutes after the first waiting line. If the allowance is
+    used up they wait longer, and beyond 64 KB the oldest are left out (the log then says how
+    many).                                                                                    */
+
+static const double kShaniLogWait = 300.0;
+static const NSUInteger kShaniLogEnough = 16 * 1024;
+static const NSUInteger kShaniLogMost = 64 * 1024;
+static const off_t kShaniLogFileMost = 384 * 1024;
+
+static NSString *gLogPath;                                // everything here: log queue only
+static NSMutableData *gLogPending;
+static NSUInteger gLogDropped;
+static dispatch_source_t gLogTimer;
+static BOOL gLogArmed;
+static int gLogFD = -1;
 
 static dispatch_queue_t ShaniLogQueue(void) {
     static dispatch_queue_t q;
@@ -15,8 +150,95 @@ static dispatch_queue_t ShaniLogQueue(void) {
     return q;
 }
 
+static void ShaniLogWrite(BOOL now);
+
+static void ShaniLogArm(double delay) {
+    if (gLogArmed) return;                                // the first waiting line set the time
+    if (!gLogTimer) {
+        gLogTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, ShaniLogQueue());
+        if (!gLogTimer) return;
+        dispatch_source_set_event_handler(gLogTimer, ^{ gLogArmed = NO; ShaniLogWrite(NO); });
+        dispatch_source_set_timer(gLogTimer, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
+        dispatch_resume(gLogTimer);
+    }
+    dispatch_source_set_timer(gLogTimer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), DISPATCH_TIME_FOREVER,
+                              (uint64_t)(MAX(0.2, delay * 0.1) * NSEC_PER_SEC));
+    gLogArmed = YES;
+}
+
+static void ShaniLogDisarm(void) {
+    if (!gLogArmed || !gLogTimer) return;
+    dispatch_source_set_timer(gLogTimer, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
+    gLogArmed = NO;
+}
+
+static BOOL ShaniLogWriteAll(int fd, const void *bytes, size_t length) {
+    const char *p = bytes;
+    while (length > 0) {
+        ssize_t n = write(fd, p, length);
+        if (n < 0) { if (errno == EINTR) continue; return NO; }
+        p += n;
+        length -= (size_t)n;
+    }
+    return YES;
+}
+
+static void ShaniLogWrite(BOOL now) {
+    if (gLogPending.length == 0 || !gLogPath) return;
+    if (!now) {
+        double wait = ShaniBudgetWait(ShaniPageCost(gLogPending.length));
+        if (wait > 0) {
+            if (gLogPending.length > kShaniLogMost) {     // leave out the older half, from a line's start
+                const char *b = gLogPending.bytes;
+                NSUInteger from = gLogPending.length / 2;
+                const char *nl = memchr(b + from, '\n', gLogPending.length - from);
+                if (nl) from = (NSUInteger)(nl - b) + 1;
+                for (NSUInteger i = 0; i < from; i++) if (b[i] == '\n') gLogDropped++;
+                [gLogPending replaceBytesInRange:NSMakeRange(0, from) withBytes:NULL length:0];
+            }
+            ShaniLogArm(MIN(wait + 1.0, 600.0));
+            return;
+        }
+    }
+    const char *path = gLogPath.fileSystemRepresentation;
+    struct stat there, mine;
+    // the file was removed, or the other process (SpringBoard / Settings) made it shorter: open the one that is there
+    if (gLogFD >= 0 && (stat(path, &there) != 0 || fstat(gLogFD, &mine) != 0 || there.st_ino != mine.st_ino || there.st_dev != mine.st_dev)) {
+        close(gLogFD);
+        gLogFD = -1;
+    }
+    if (gLogFD < 0) gLogFD = open(path, O_WRONLY | O_APPEND | O_CREAT, 0644);
+#if !TARGET_OS_SIMULATOR
+    if (gLogFD >= 0 && fstat(gLogFD, &mine) == 0 && mine.st_size > kShaniLogFileMost) {   // keep it small: drop the older half
+        NSData *all = [NSData dataWithContentsOfFile:gLogPath];
+        NSUInteger from = all.length / 2;
+        const char *b = all.bytes;
+        const char *nl = all.length ? memchr(b + from, '\n', all.length - from) : NULL;
+        if (nl) from = (NSUInteger)(nl - b) + 1;
+        NSData *tail = all.length ? [all subdataWithRange:NSMakeRange(from, all.length - from)] : nil;
+        if (tail && [tail writeToFile:gLogPath atomically:YES]) {
+            ShaniBudgetSpend(ShaniWriteDebugLog, tail.length);
+            close(gLogFD);
+            gLogFD = open(path, O_WRONLY | O_APPEND | O_CREAT, 0644);
+        }
+    }
+#endif
+    if (gLogFD >= 0) {
+        NSMutableData *out = gLogPending;
+        if (gLogDropped) {
+            NSString *note = [NSString stringWithFormat:@"                    (%lu older line(s) left out: Shani's write allowance was used up)\n", (unsigned long)gLogDropped];
+            out = [[note dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+            [out appendData:gLogPending];
+        }
+        if (ShaniLogWriteAll(gLogFD, out.bytes, out.length)) ShaniBudgetSpend(ShaniWriteDebugLog, out.length);
+    }
+    gLogPending = nil;                                    // written, or there is nowhere to write: either way it does not pile up
+    gLogDropped = 0;
+    ShaniLogDisarm();
+}
+
 void ShaniLogFlush(void) {
-    dispatch_sync(ShaniLogQueue(), ^{});
+    dispatch_sync(ShaniLogQueue(), ^{ ShaniLogWrite(YES); });
 }
 
 // Never notification text: only what Shani did, to which app.
@@ -27,31 +249,26 @@ void ShaniLog(NSString *fmt, ...) {
     va_end(ap);
     if (!atomic_load(&gShaniDebugLog)) return;
 
-    static NSDateFormatter *df;
-    static NSString *path, *who;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        df = [NSDateFormatter new];
-        df.dateFormat = @"MM-dd HH:mm:ss.SSS";
-        path = [ShaniLogDir() stringByAppendingPathComponent:@"Shani.log"];
-        // ShaniPrefs.dylib writes to the same file from the Settings app
-        who = [[[NSBundle mainBundle] bundleIdentifier] isEqualToString:@"com.apple.Preferences"] ? @"[Settings] " : @"";
-    });
     NSDate *now = [NSDate date];
+    BOOL atOnce = [msg rangeOfString:@"threw"].location != NSNotFound;      // an exception: in the file before anything else happens
     dispatch_async(ShaniLogQueue(), ^{
-        NSString *line = [NSString stringWithFormat:@"%@  %@%@\n", [df stringFromDate:now], who, msg.length > 1400 ? [msg substringToIndex:1400] : msg];
-        NSFileManager *fm = [NSFileManager defaultManager];
-        if (![fm fileExistsAtPath:path]) [fm createFileAtPath:path contents:nil attributes:nil];
-#if !TARGET_OS_SIMULATOR
-        if ([[fm attributesOfItemAtPath:path error:nil] fileSize] > 384 * 1024) {      // keep it small: drop the older half
-            NSData *all = [NSData dataWithContentsOfFile:path];
-            [[all subdataWithRange:NSMakeRange(all.length / 2, all.length - all.length / 2)] writeToFile:path atomically:YES];
+        static NSDateFormatter *df;
+        static NSString *who;
+        if (!df) {
+            df = [NSDateFormatter new];
+            df.dateFormat = @"MM-dd HH:mm:ss.SSS";
+            gLogPath = [ShaniLogDir() stringByAppendingPathComponent:@"Shani.log"];
+            // ShaniPrefs.dylib writes to the same file from the Settings app
+            who = [[[NSBundle mainBundle] bundleIdentifier] isEqualToString:@"com.apple.Preferences"] ? @"[Settings] " : @"";
         }
-#endif
-        NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:path];
-        [h seekToEndOfFile];
-        [h writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-        [h closeFile];
+        NSString *line = [NSString stringWithFormat:@"%@  %@%@\n", [df stringFromDate:now], who, msg.length > 1400 ? [msg substringToIndex:1400] : msg];
+        NSData *bytes = [line dataUsingEncoding:NSUTF8StringEncoding allowLossyConversion:YES];
+        if (!bytes.length) return;
+        if (!gLogPending) gLogPending = [NSMutableData data];
+        [gLogPending appendData:bytes];
+        if (atOnce) ShaniLogWrite(YES);
+        else if (gLogPending.length >= kShaniLogEnough) ShaniLogWrite(NO);
+        else ShaniLogArm(kShaniLogWait);
     });
 }
 

@@ -14,6 +14,13 @@
         clock <seconds>                 move Shani's clock forward; "tick" then releases what is due
         tick
         notelog <bundle id>             how many lines that app's log has, and each line's fate (no text)
+        sync                            write everything that is waiting to be written, now
+        io                              what Shani wrote since SpringBoard started, by kind of file, what is
+                                        left of its allowance, and the kernel's count for all of SpringBoard
+        budget <bytes>                  set what is left of the allowance (to see writes wait)
+        burst <bundle id> <n> [chars]   n test notifications at once, each with a text of so many characters
+        repost <bundle id>              forget that app's held notifications and hand them to the hook again,
+                                        as iOS does with every stored notification after a respring
         cells                           every notification on screen: its app and its swipe buttons
         reveal <n> | hide <n>           show / put away the swipe buttons of notification n
         swipetap <n>                    press Shani's swipe button on notification n
@@ -251,22 +258,45 @@ static NSUInteger gTestCount;
 
 // Made with the constructor UserNotificationsKit keeps for its own tests, and posted through the
 // dispatcher exactly as an app's notification is (so it passes Shani's hook too).
-static void ShaniPostTest(NSString *bid, NSString *title, NSString *message) {
+static BOOL ShaniPostTestQuietly(NSString *bid, NSString *title, NSString *message, BOOL say) {
     Class cls = NSClassFromString(@"NCNotificationRequest");
     SEL make = NSSelectorFromString(@"notificationRequestWithSectionId:notificationId:threadId:title:message:timestamp:destinations:");
     id dispatcher = [ShaniEngine shared].dispatcher ?: ShaniMsg(ShaniMsg(UIApplication.sharedApplication, @"notificationDispatcher"), @"dispatcher");
     if (!cls || ![cls respondsToSelector:make] || !dispatcher) {
         ShaniLog(@"notify: cannot (class %d, constructor %d, dispatcher %d)", cls != Nil, (int)[cls respondsToSelector:make], dispatcher != nil);
-        return;
+        return NO;
     }
     NSString *nid = [NSString stringWithFormat:@"shani-test-%lu-%.0f", (unsigned long)++gTestCount, [[NSDate date] timeIntervalSince1970]];
     NSSet *dest = [NSSet setWithObjects:@"BulletinDestinationBanner", @"BulletinDestinationCoverSheet", @"BulletinDestinationNotificationCenter",
                    @"BulletinDestinationLockScreen", nil];
     NSDate *stamp = [NSDate dateWithTimeIntervalSince1970:ShaniNow()];
     id request = ((id (*)(id, SEL, id, id, id, id, id, id, id))objc_msgSend)(cls, make, bid, nid, @"shani-test", title, message, stamp, dest);     // never a nil thread: the list's own code throws on one
-    if (!request) { ShaniLog(@"notify: no request was made"); return; }
-    ShaniLog(@"notify: %@ %@ -> %@", bid, nid, NSStringFromClass([request class]));
+    if (!request) { ShaniLog(@"notify: no request was made"); return NO; }
+    if (say) ShaniLog(@"notify: %@ %@ -> %@", bid, nid, NSStringFromClass([request class]));
     ShaniSendObj(dispatcher, @"postNotificationWithRequest:", request);
+    return YES;
+}
+
+static void ShaniPostTest(NSString *bid, NSString *title, NSString *message) {
+    ShaniPostTestQuietly(bid, title, message, YES);
+}
+
+// Many at once, the way a busy chat or a shop's offers arrive. The text has a rupee sign and an
+// emoji in it: a log line has to take those.
+static void ShaniPostBurst(NSString *bid, NSInteger count, NSInteger chars) {
+    count = MAX(1, MIN(5000, count));
+    chars = MAX(10, MIN(800, chars));
+    NSMutableString *text = [NSMutableString stringWithString:@"Flat ₹500 back 🎉 on your next order. "];
+    while ((NSInteger)text.length < chars) [text appendString:@"Pay with the wallet before midnight and the cashback is yours. "];
+    NSString *message = [text substringWithRange:[text rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, (NSUInteger)chars)]];
+    NSInteger made = 0;
+    for (NSInteger i = 0; i < count; i++) {
+        @autoreleasepool {
+            if (!ShaniPostTestQuietly(bid, [NSString stringWithFormat:@"Offer %ld of %ld", (long)(i + 1), (long)count], message, NO)) break;
+            made++;
+        }
+    }
+    ShaniLog(@"burst: %ld notification(s) for %@, %ld characters each", (long)made, bid, (long)message.length);
 }
 
 static void ShaniDumpDestinations(NSString *bid) {
@@ -281,11 +311,24 @@ static void ShaniDumpDestinations(NSString *bid) {
              ShaniMsg(request, @"bulletin") != nil, NSThread.isMainThread ? @"main" : @"background");
 }
 
+// As Settings reads it. With more than 40 lines the fates are counted instead of listed.
 static void ShaniDumpNoteLog(NSString *bid) {
+    ShaniDiskFlush();
     NSArray<NSDictionary *> *all = ShaniReadNoteLog(bid);
     NSMutableArray<NSString *> *fates = [NSMutableArray array];
-    for (NSDictionary *e in all) [fates addObject:[NSString stringWithFormat:@"%ld", (long)[e[@"st"] integerValue]]];
-    ShaniLog(@"notelog %@: %lu line(s), fates %@", bid, (unsigned long)all.count, [fates componentsJoinedByString:@","]);
+    if (all.count <= 40) {
+        for (NSDictionary *e in all) [fates addObject:[NSString stringWithFormat:@"%ld", (long)[e[@"st"] integerValue]]];
+    } else {
+        NSCountedSet *counts = [NSCountedSet set];
+        for (NSDictionary *e in all) [counts addObject:@([e[@"st"] integerValue])];
+        for (NSNumber *fate in [counts.allObjects sortedArrayUsingSelector:@selector(compare:)]) {
+            [fates addObject:[NSString stringWithFormat:@"%@x%lu", fate, (unsigned long)[counts countForObject:fate]]];
+        }
+    }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    ShaniLog(@"notelog %@: %lu line(s), fates %@ · file %llu bytes%@", bid, (unsigned long)all.count, [fates componentsJoinedByString:@","],
+             [[fm attributesOfItemAtPath:ShaniNoteLogPath(bid) error:nil] fileSize],
+             [fm fileExistsAtPath:ShaniOldNoteLogPath(bid)] ? @" + the file 1.0.0 kept" : @"");
 }
 
 #pragma mark - permission to notify (simulator only)
@@ -383,8 +426,20 @@ static double ShaniRunLine(NSString *raw) {
         } else if ([cmd isEqualToString:@"tick"]) {
             [engine releaseDue];
         } else if ([cmd isEqualToString:@"notelog"] && a1) {
-            ShaniLogFlush();
             ShaniDumpNoteLog(a1);
+        } else if ([cmd isEqualToString:@"sync"]) {
+            ShaniDiskFlush();
+            ShaniLog(@"sync: done");
+        } else if ([cmd isEqualToString:@"io"]) {
+            ShaniLog(@"io: %@", ShaniDiskReport());
+        } else if ([cmd isEqualToString:@"budget"] && a1) {
+            ShaniBudgetDebugSet(a1.doubleValue);
+            ShaniLog(@"budget: %@ bytes left", a1);
+        } else if ([cmd isEqualToString:@"burst"] && words.count >= 3) {
+            ShaniPostBurst(a1, words[2].integerValue, words.count > 3 ? words[3].integerValue : 160);
+        } else if ([cmd isEqualToString:@"repost"] && a1) {
+            NSUInteger n = [engine debugRepost:a1];
+            ShaniLog(@"repost %@: %lu held notification(s) handed out again", a1, (unsigned long)n);
         } else if ([cmd isEqualToString:@"cells"]) {
             ShaniDumpCells();
         } else if ([cmd isEqualToString:@"reveal"] && a1) {

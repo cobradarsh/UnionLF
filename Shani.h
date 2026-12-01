@@ -9,17 +9,20 @@
       Shani.dylib       in SpringBoard: the hooks, the holding, the log
       ShaniPrefs.dylib  in the Settings app: the Apps & Log pages (PrefsHelper.m)
 
-    ShaniStore.m is compiled into both: where the files are and how they are read.            */
+    ShaniStore.m is compiled into both: where the files are and how they are read.
+    ShaniDisk.m (SpringBoard) is the only place Shani's data files are written, and
+    ShaniCore.m holds the allowance all of Shani's writing has to fit.                        */
 
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-#define SHANI_VERSION        @"1.0.0"
+#define SHANI_VERSION        @"1.0.1"
 #define SHANI_DOMAIN         @"com.adarsh.shani"
 #define SHANI_NOTE_PREFS     "com.adarsh.shani/prefs"       // Settings → SpringBoard: a setting changed
 #define SHANI_NOTE_CHANGED   "com.adarsh.shani/changed"     // SpringBoard → Settings: the list, a log or what is held changed
 #define SHANI_NOTE_RELEASE   "com.adarsh.shani/release"     // Settings → SpringBoard: show what is held now
+#define SHANI_NOTE_SYNC      "com.adarsh.shani/sync"        // Settings → SpringBoard: a Shani page is on screen, write what is waiting
 #define SHANI_ACTION_ID      @"com.adarsh.shani.action"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -37,11 +40,24 @@ typedef NS_ENUM(NSInteger, ShaniFate) {
     ShaniFateCritical  = 6,     // a critical alert: never kept back
 };
 
+// What is in an app's log files, as far as the writer needs to know.
+typedef struct {
+    NSUInteger entries;             // lines that are notifications (the 1.0.0 file's included)
+    NSUInteger updates;             // lines that change earlier lines
+    unsigned long long bytes;       // size of the .jsonl
+    BOOL hasOld;                    // the file 1.0.0 wrote is still there
+    BOOL tornTail;                  // the .jsonl does not end with a line break
+} ShaniLogShape;
+
 NSString *ShaniDataDir(void);                                   // …/Library/Shani
 NSString *ShaniLogDir(void);                                    // …/Library/Logs (debug log, test command file)
 NSString *ShaniStatePath(void);
-NSString *ShaniNoteLogPath(NSString *bundleID);                 // the notification log of one app
-NSArray<NSDictionary *> *ShaniReadNoteLog(NSString *bundleID);  // oldest first
+NSString *ShaniNoteLogPath(NSString *bundleID);                 // the notification log of one app: …/log/<app>.jsonl
+NSString *ShaniOldNoteLogPath(NSString *bundleID);              // where 1.0.0 kept it: …/log/<app>.plist
+NSArray<NSDictionary *> *ShaniReadNoteLog(NSString *bundleID);  // oldest first, at most the log limit
+NSMutableArray<NSMutableDictionary *> *ShaniReplayNoteLog(NSString *bundleID, ShaniLogShape *_Nullable shape);  // every line there is
+NSData *_Nullable ShaniNoteLine(NSDictionary *record);          // one record as one line of the .jsonl
+void ShaniRemoveNoteLog(NSString *bundleID);
 NSArray<NSString *> *ShaniAppsWithNoteLogs(void);
 NSDictionary *ShaniReadState(void);
 NSString *ShaniFateText(NSDictionary *entry);                   // "Held · shown 4:32 PM"
@@ -51,8 +67,25 @@ NSArray<NSString *> *ShaniCleanList(id _Nullable raw);          // an array of n
 
 #pragma mark - ShaniCore.m (SpringBoard)
 
-void ShaniLog(NSString *fmt, ...) NS_FORMAT_FUNCTION(1, 2);
-void ShaniLogFlush(void);
+void ShaniLog(NSString *fmt, ...) NS_FORMAT_FUNCTION(1, 2);     // into memory; in the file within five minutes
+void ShaniLogFlush(void);                                       // …or now
+
+// The allowance for everything Shani writes in this process (see ShaniCore.m).
+typedef NS_ENUM(NSInteger, ShaniWriteKind) {
+    ShaniWriteNoteLines = 0,        // lines added to an app's notification log
+    ShaniWriteNoteCompact,          // an app's log written anew, shortened to the limit
+    ShaniWriteState,                // state.plist
+    ShaniWriteDebugLog,             // Shani.log
+    ShaniWriteGuard,                // Shani.boot
+    ShaniWriteKindCount
+};
+NSUInteger ShaniPageCost(NSUInteger bytes);                     // what the kernel charges: whole memory pages
+double ShaniBudgetWait(NSUInteger cost);                        // seconds until a write of that cost fits; 0 = now
+void ShaniBudgetSpend(ShaniWriteKind kind, NSUInteger bytes);   // a write was made
+void ShaniBudgetAsked(ShaniWriteKind kind);                     // counts the moments at which 1.0.0 wrote a whole file
+void ShaniBudgetDebugSet(double bytesLeft);                     // tests
+NSString *ShaniBudgetReport(void);
+double ShaniUptime(void);                                       // seconds the phone has been awake since boot
 void ShaniAfter(double seconds, dispatch_block_t block);
 double ShaniNow(void);                                          // epoch seconds (tests can move it forward)
 void ShaniDebugShiftClock(double seconds);
@@ -101,6 +134,15 @@ typedef NS_ENUM(NSInteger, ShaniReleaseStyle) {
 - (void)setApps:(NSArray<NSString *> *)apps;
 @end
 
+#pragma mark - ShaniDisk.m (SpringBoard)
+
+void ShaniDiskLog(NSString *bundleID, NSDictionary *entry);     // one more line in that app's log
+void ShaniDiskUpdate(NSString *bundleID, NSArray<NSString *> *identifiers, NSDictionary *fields, BOOL onlyHeld);
+void ShaniDiskSaveState(NSDictionary *apps, BOOL urgent);       // state.plist, if it differs from the file
+void ShaniDiskReaderLooking(void);                              // Settings shows a Shani page: write now, and promptly for a while
+void ShaniDiskFlush(void);                                      // everything waiting is in its file when this returns
+NSString *ShaniDiskReport(void);
+
 #pragma mark - ShaniEngine.m (SpringBoard)
 
 @interface ShaniEngine : NSObject
@@ -125,6 +167,7 @@ typedef NS_ENUM(NSInteger, ShaniReleaseStyle) {
 - (void)releaseEverything:(NSString *)why;
 - (void)clearRequests:(NSArray *)requests;
 - (nullable id)lastRequestFor:(NSString *)bundleID; // tests
+- (NSUInteger)debugRepost:(NSString *)bundleID;     // tests: what iOS does after a respring, without the respring
 - (NSString *)debugState;
 @end
 

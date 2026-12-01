@@ -35,7 +35,7 @@ echo "== build for the simulator ($ARCH, $SDK)"
   xcrun --sdk iphonesimulator clang $FLAGS -dynamiclib \
     -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
     -install_name /usr/lib/Shani.dylib -o "$OUT/Shani.dylib" \
-    Tweak.m ShaniCore.m ShaniStore.m ShaniEngine.m ShaniHooks.m ShaniUI.m ShaniDebug.m || exit 1
+    Tweak.m ShaniCore.m ShaniStore.m ShaniDisk.m ShaniEngine.m ShaniHooks.m ShaniUI.m ShaniDebug.m || exit 1
   codesign -f -s - "$OUT/Shani.dylib" || exit 1
   APP="$OUT/ShaniProbe.app"
   rm -rf "$APP"
@@ -301,6 +301,57 @@ shot 19-lock-screen-swipe
 echo "  on the Lock Screen: $(last 'cells:')"
 cmd "state"
 
+echo "== 10. the files: a log 1.0.0 left, lines added at its end, nothing written twice"
+OLDAPP=com.example.shani.old
+field() { printf '%s\n' "$1" | tr ' ' '\n' | grep "^$2=" | head -1; }             # field <io line> <name>: "name=…"
+python3 - "$RUN/Shani/log/$OLDAPP.plist" <<'EOF'
+import plistlib, sys, time
+now = time.time()
+rows = [{"t": now - 900 + i, "id": "old-%d" % i, "title": "Old line %d" % i, "sub": "", "msg": "Written by Shani 1.0.0.", "st": st}
+        for i, st in enumerate([0, 2, 2, 1, 1])]
+plistlib.dump(rows, open(sys.argv[1], "wb"))
+EOF
+cmd "set mode 0" "set minutes 600" "set release 0" "apps $SAFARI $OLDAPP" "notelog $OLDAPP"
+echo "  a log as 1.0.0 wrote it: $(last 'notelog ')"
+cmd "notify $OLDAPP Fresh | The first line this version adds." "notify $OLDAPP Fresh too | And the second, with a rupee sign ₹ and 🎉." "notelog $OLDAPP" "io"
+echo "  two more: $(last 'notelog ')"
+IO1=$(last '  io: lines=')
+cmd "repost $OLDAPP" "sync" "io" "notelog $OLDAPP"
+IO2=$(last '  io: lines=')
+echo "  $(last 'repost ')"
+echo "  before: $(field "$IO1" lines) $(field "$IO1" state)   after: $(field "$IO2" lines) $(field "$IO2" state)   ($(last 'notelog '))"
+if [ -n "$(field "$IO1" lines)" ] && [ "$(field "$IO1" lines)" = "$(field "$IO2" lines)" ] && [ "$(field "$IO1" state)" = "$(field "$IO2" state)" ]; then
+  echo "PASS  held notifications handed out again cost no write"
+else
+  echo "FAIL  held notifications handed out again were written down again"; FAILED=$((FAILED + 1))
+fi
+cmd "burst $OLDAPP 300 200" "sync" "io" "notelog $OLDAPP"
+IO3=$(last '  io: lines=')
+echo "  300 at once: $(field "$IO2" lines) -> $(field "$IO3" lines)   ($(last 'notelog '))"
+W2=$(field "$IO2" lines | sed 's/lines=//; s:/.*::'); W3=$(field "$IO3" lines | sed 's/lines=//; s:/.*::')
+if [ -n "$W2" ] && [ -n "$W3" ] && [ $((W3 - W2)) -ge 1 ] && [ $((W3 - W2)) -le 3 ]; then
+  echo "PASS  300 notifications at once went into the log in $((W3 - W2)) write(s)"
+else
+  echo "FAIL  300 notifications at once took '$W2' -> '$W3' writes"; FAILED=$((FAILED + 1))
+fi
+cmd "set logLimit 20" "burst $OLDAPP 60 100" "sync" "notelog $OLDAPP" "io"
+echo "  with a limit of 20: $(last 'log of ')"
+echo "  $(last 'notelog ')"
+[ -e "$RUN/Shani/log/$OLDAPP.plist" ] && { echo "FAIL  the 1.0.0 file is still there after the log was shortened"; FAILED=$((FAILED + 1)); }
+cmd "set release 3" "release $OLDAPP" "notelog $OLDAPP"
+echo "  kept in the log only: $(last 'release ') · $(last 'notelog ')"
+cmd "unset logLimit" "set release 0" "sync" "budget -2000000" "notify $OLDAPP Waits | Until the allowance has room again." "wait 4" "io"
+IO4=$(last '  io: lines=')
+cmd "budget 4000000" "sync" "io"
+IO5=$(last '  io: lines=')
+echo "  allowance used up: $(field "$IO4" waiting) $(field "$IO4" left)   topped up: $(field "$IO5" waiting) $(field "$IO5" left)"
+if [ -n "$(field "$IO4" waiting)" ] && [ "$(field "$IO4" waiting)" != "waiting=0" ] && [ "$(field "$IO5" waiting)" = "waiting=0" ]; then
+  echo "PASS  a line waits while the allowance is used up, and is written once there is room"
+else
+  echo "FAIL  the allowance did not hold a line back ('$(field "$IO4" waiting)' then '$(field "$IO5" waiting)')"; FAILED=$((FAILED + 1))
+fi
+echo "  io at the end: $IO5"
+
 echo "== checks"
 check "hooks are in"                                  "hooks: post 1, modify 1, withdraw 1, swipe buttons 1, long-press actions 1, action icon 1"
 check "iOS's swipe buttons were seen"                 "swipe buttons as iOS makes them"
@@ -311,20 +362,25 @@ check "held notifications came up when time was over" "release $PROBE: 2 of 2 sh
 check "Shani Off behind the swipe"                    "tap (swipe): $PROBE off"
 check "once per tap: silent from the tap"             "tap (swipe): $PROBE on, silent until"
 check "three of Safari's were shown"                  "release $SAFARI: 3 of 3 shown"
+check "the log has the tap and the two that were held" "notelog $PROBE: 3 line(s), fates 5,1,1"
+check "the log says they were shown when time was over" "notelog $PROBE: 3 line(s), fates 5,2,2"
+check "a log that 1.0.0 wrote is read"                "notelog $OLDAPP: 5 line(s), fates 0,2,2,1,1"
+check "new lines are added to it"                     "notelog $OLDAPP: 7 line(s), fates 0,2,2,1,1,1,1"
+check "two held ones were handed out again"           "repost $OLDAPP: 2 held notification(s) handed out again"
+if [ "$(count "notelog $OLDAPP: 7 line(s), fates 0,2,2,1,1,1,1")" = "2" ]; then echo "PASS  …and the log has the same 7 lines after that"
+else echo "FAIL  …the log did not read the same after the held ones were handed out again"; FAILED=$((FAILED + 1)); fi
+check "a burst of 300 is in the log"                  "notelog $OLDAPP: 300 line(s), fates 1x300"
+check "past the limit the log is written shorter"     "log of $OLDAPP shortened to 20 line(s)"
+check "…and the 1.0.0 file is folded into it"         "(the file 1.0.0 kept is folded in)"
+check "kept in the log only is noted on the lines"    "notelog $OLDAPP: 20 line(s), fates $(printf '3,%.0s' $(seq 1 20) | sed 's/,$//') "
 
 cp "$RUN/Shani.log" "$OUT/Shani.log" 2>/dev/null || true
 mkdir -p "$OUT/data" && cp -R "$RUN/Shani" "$OUT/data/" 2>/dev/null || true
 echo "== the probe app's notification log, as Settings would show it"
-python3 - "$RUN/Shani/log/$PROBE.plist" <<'EOF' || true
-import plistlib, sys, time
-try:
-    rows = plistlib.load(open(sys.argv[1], "rb"))
-except Exception as e:
-    print("  (no log file: %s)" % e); sys.exit(0)
-names = {0: "shown at once", 1: "HELD", 2: "held, then shown", 3: "held, log only", 4: "held, taken back", 5: "Shani tapped here", 6: "critical"}
-for r in rows:
-    print("  %s  %-18s %s" % (time.strftime("%H:%M:%S", time.localtime(r.get("t", 0))), names.get(r.get("st"), r.get("st")), r.get("title", "")))
-EOF
+python3 tools/notelog.py "$RUN/Shani/log" "$PROBE" || true
+echo "== the same two logs counted by tools/notelog.py (a second reader of the files)"
+echo "  $PROBE: $(python3 tools/notelog.py "$RUN/Shani/log" "$PROBE" --count)"
+echo "  $OLDAPP: $(python3 tools/notelog.py "$RUN/Shani/log" "$OLDAPP" --count)"
 echo "== Shani.log"
 cat "$OUT/Shani.log" 2>/dev/null
 collect_crashes

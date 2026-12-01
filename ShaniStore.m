@@ -2,9 +2,13 @@
 
     <Library>/Shani/state.plist         which apps are on the list, what is held, until when.
                                         Written by SpringBoard only; Settings reads it.
-    <Library>/Shani/log/<app>.plist     the notification log of one app: an array, oldest first.
+    <Library>/Shani/log/<app>.jsonl     the notification log of one app: a line per notification,
+                                        oldest first, each new one added at the end.
                                         Written by SpringBoard; Settings reads it and may delete it.
+    <Library>/Shani/log/<app>.plist     the same log as Shani 1.0.0 kept it; read, never written.
     <Library>/Logs/Shani.log            the debug log (what Shani did, no notification text)
+
+    Nothing in this file writes: ShaniDisk.m does, in SpringBoard.
 
     On the phone <Library> is /var/mobile/Library. In the simulator it is the folder named by
     SHANI_DIR, so a test can read everything.                                                  */
@@ -61,24 +65,132 @@ static NSString *ShaniFileName(NSString *bundleID) {
     return name;
 }
 
-NSString *ShaniNoteLogPath(NSString *bundleID) {
-    NSString *file = [ShaniFileName(bundleID ?: @"") stringByAppendingPathExtension:@"plist"];
+static NSString *ShaniNotePath(NSString *bundleID, NSString *extension) {
+    NSString *file = [ShaniFileName(bundleID ?: @"") stringByAppendingPathExtension:extension];
     return [[ShaniDataDir() stringByAppendingPathComponent:@"log"] stringByAppendingPathComponent:file];
 }
 
-NSArray<NSDictionary *> *ShaniReadNoteLog(NSString *bundleID) {
-    NSArray *raw = [NSArray arrayWithContentsOfFile:ShaniNoteLogPath(bundleID)];
-    if (![raw isKindOfClass:NSArray.class]) return @[];
-    NSMutableArray<NSDictionary *> *out = [NSMutableArray arrayWithCapacity:raw.count];
-    for (id item in raw) if ([item isKindOfClass:NSDictionary.class]) [out addObject:item];
+NSString *ShaniNoteLogPath(NSString *bundleID) { return ShaniNotePath(bundleID, @"jsonl"); }
+NSString *ShaniOldNoteLogPath(NSString *bundleID) { return ShaniNotePath(bundleID, @"plist"); }
+
+#pragma mark - an app's notification log
+
+/*  One JSON object per line, added at the end of the file and never changed in place:
+
+      {"t":…,"id":"…","title":"…","sub":"…","msg":"…","st":1,"due":…}     a notification
+      {"u":["id",…],"f":{"st":2,"rel":…},"h":true}                        the lines with these ids
+                                                                          get these fields ("h": only
+                                                                          those still marked as held)
+
+    Reading plays the lines back in order. A line that changes others takes their "due" away
+    unless it sets one. The file 1.0.0 kept (a property list, written anew for every
+    notification) is read first when it is still there; ShaniDisk.m folds it into the .jsonl the
+    next time it shortens the log.                                                              */
+
+// Text and numbers only, so a line can always be written as JSON.
+static NSMutableDictionary *ShaniPlainFields(NSDictionary *raw) {
+    NSMutableDictionary *out = [NSMutableDictionary dictionaryWithCapacity:raw.count];
+    for (id key in raw) {
+        id value = raw[key];
+        if (![key isKindOfClass:NSString.class]) continue;
+        if ([value isKindOfClass:NSString.class] || [value isKindOfClass:NSNumber.class]) out[key] = value;
+    }
     return out;
+}
+
+NSData *ShaniNoteLine(NSDictionary *record) {
+    @try {
+        if (![NSJSONSerialization isValidJSONObject:record]) return nil;
+        NSData *json = [NSJSONSerialization dataWithJSONObject:record options:0 error:nil];
+        if (json.length == 0 || memchr(json.bytes, '\n', json.length)) return nil;
+        NSMutableData *line = [json mutableCopy];
+        [line appendBytes:"\n" length:1];
+        return line;
+    } @catch (__unused id e) {}
+    return nil;
+}
+
+NSMutableArray<NSMutableDictionary *> *ShaniReplayNoteLog(NSString *bundleID, ShaniLogShape *shape) {
+    NSMutableArray<NSMutableDictionary *> *all = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSMutableArray<NSMutableDictionary *> *> *byID = [NSMutableDictionary dictionary];
+    ShaniLogShape s;
+    memset(&s, 0, sizeof(s));
+    void (^add)(NSDictionary *) = ^(NSDictionary *raw) {
+        NSMutableDictionary *e = ShaniPlainFields(raw);
+        [all addObject:e];
+        NSString *nid = e[@"id"];
+        if (![nid isKindOfClass:NSString.class]) return;
+        NSMutableArray *same = byID[nid];
+        if (!same) { same = [NSMutableArray array]; byID[nid] = same; }
+        [same addObject:e];
+    };
+
+    NSString *oldPath = ShaniOldNoteLogPath(bundleID);
+    if ([[NSFileManager defaultManager] fileExistsAtPath:oldPath]) {
+        s.hasOld = YES;
+        NSArray *old = [NSArray arrayWithContentsOfFile:oldPath];
+        if ([old isKindOfClass:NSArray.class]) {
+            for (id item in old) if ([item isKindOfClass:NSDictionary.class]) { add(item); s.entries++; }
+        }
+    }
+
+    NSData *data = [NSData dataWithContentsOfFile:ShaniNoteLogPath(bundleID)];
+    s.bytes = data.length;
+    const char *p = data.bytes, *end = p + data.length;
+    while (p && p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        if (!nl) { s.tornTail = YES; nl = end; }          // cut off in the middle of a line (power lost): it will not parse
+        if (nl > p) {
+            id obj = nil;
+            @try {
+                obj = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytesNoCopy:(void *)p length:(NSUInteger)(nl - p) freeWhenDone:NO]
+                                                      options:0 error:nil];
+            } @catch (__unused id e) {}
+            if ([obj isKindOfClass:NSDictionary.class]) {
+                NSDictionary *d = obj;
+                if ([d[@"u"] isKindOfClass:NSArray.class]) {
+                    NSDictionary *fields = [d[@"f"] isKindOfClass:NSDictionary.class] ? ShaniPlainFields(d[@"f"]) : @{};
+                    BOOL onlyHeld = [d[@"h"] respondsToSelector:@selector(boolValue)] && [d[@"h"] boolValue];
+                    for (id nid in (NSArray *)d[@"u"]) {
+                        if (![nid isKindOfClass:NSString.class]) continue;
+                        for (NSMutableDictionary *e in byID[nid]) {
+                            if (onlyHeld && [e[@"st"] integerValue] != ShaniFateHeld) continue;
+                            [e addEntriesFromDictionary:fields];
+                            if (!fields[@"due"]) [e removeObjectForKey:@"due"];
+                        }
+                    }
+                    s.updates++;
+                } else if ([d[@"id"] isKindOfClass:NSString.class]) {
+                    add(d);
+                    s.entries++;
+                }
+            }
+        }
+        p = nl + 1;
+    }
+    if (shape) *shape = s;
+    return all;
+}
+
+NSArray<NSDictionary *> *ShaniReadNoteLog(NSString *bundleID) {
+    NSMutableArray<NSMutableDictionary *> *all = ShaniReplayNoteLog(bundleID, NULL);
+    NSUInteger limit = (NSUInteger)[ShaniSettings shared].logLimit;
+    if (all.count > limit) [all removeObjectsInRange:NSMakeRange(0, all.count - limit)];
+    return all;
+}
+
+void ShaniRemoveNoteLog(NSString *bundleID) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm removeItemAtPath:ShaniNoteLogPath(bundleID) error:nil];
+    [fm removeItemAtPath:ShaniOldNoteLogPath(bundleID) error:nil];
 }
 
 NSArray<NSString *> *ShaniAppsWithNoteLogs(void) {
     NSString *dir = [ShaniDataDir() stringByAppendingPathComponent:@"log"];
     NSMutableArray<NSString *> *out = [NSMutableArray array];
     for (NSString *file in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil] ?: @[]) {
-        if ([file.pathExtension isEqualToString:@"plist"]) [out addObject:file.stringByDeletingPathExtension];
+        NSString *ext = file.pathExtension, *name = file.stringByDeletingPathExtension;
+        if (([ext isEqualToString:@"jsonl"] || [ext isEqualToString:@"plist"]) && ![out containsObject:name]) [out addObject:name];
     }
     [out sortUsingSelector:@selector(caseInsensitiveCompare:)];
     return out;

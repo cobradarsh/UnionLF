@@ -12,7 +12,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = Shani ShaniPrefs
 
-Shani_FILES = Tweak.m ShaniCore.m ShaniStore.m ShaniEngine.m ShaniHooks.m ShaniUI.m ShaniDebug.m
+Shani_FILES = Tweak.m ShaniCore.m ShaniStore.m ShaniDisk.m ShaniEngine.m ShaniHooks.m ShaniUI.m ShaniDebug.m
 Shani_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable
 Shani_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore
 # Nothing is hooked through a hooking library (ShaniHook in ShaniCore.m uses the runtime),

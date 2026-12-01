@@ -130,6 +130,14 @@ static void ShaniPrefsSaveApps(NSArray<NSString *> *apps) {
     notify_post(SHANI_NOTE_PREFS);
 }
 
+// SpringBoard keeps what it has to write in memory for a while (ShaniDisk.m). A page that is
+// about to show the files asks it to write now; it answers with SHANI_NOTE_CHANGED when it
+// wrote anything, and the page reads again. Asked only when a page appears, never from the
+// reading itself, so the two cannot keep each other going.
+static void ShaniPrefsAskForSync(void) {
+    notify_post(SHANI_NOTE_SYNC);
+}
+
 static void ShaniPrefsReleaseNow(NSString *bid) {
     CFStringRef dom = (__bridge CFStringRef)SHANI_DOMAIN;
     CFPreferencesSetAppValue(CFSTR("releaseApp"), (__bridge CFStringRef)(bid ?: @""), dom);
@@ -191,6 +199,7 @@ static NSString *ShaniPrefsStatus(NSDictionary *st, NSUInteger logged) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    ShaniPrefsAskForSync();
     [self _reload];
 }
 
@@ -313,7 +322,7 @@ static UIColor *ShaniFateColour(NSInteger fate) {
                                                               preferredStyle:UIAlertControllerStyleActionSheet];
         __weak typeof(self) weak = self;
         [ask addAction:[UIAlertAction actionWithTitle:@"Clear Log" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
-            [[NSFileManager defaultManager] removeItemAtPath:ShaniNoteLogPath(bid) error:nil];
+            ShaniRemoveNoteLog(bid);
             [weak _reload];
         }]];
         [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
@@ -435,6 +444,7 @@ static UIColor *ShaniFateColour(NSInteger fate) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    ShaniPrefsAskForSync();
     [self _reload];
 }
 
@@ -547,7 +557,7 @@ static UIColor *ShaniFateColour(NSInteger fate) {
             [list removeObject:bid];
             ShaniPrefsSaveApps(list);
         } else {
-            [[NSFileManager defaultManager] removeItemAtPath:ShaniNoteLogPath(bid) error:nil];
+            ShaniRemoveNoteLog(bid);
         }
         done(YES);
         [weak _reload];

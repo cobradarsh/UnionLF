@@ -319,7 +319,7 @@ A log is kept only for apps on Shani's list, from the moment they are put on it.
 
 If SpringBoard restarts right after Shani starts, three times in a row, Shani stays out of the way. Flip any switch on this page and respring to start it again.
 
-Shani 1.0.0</string>
+Shani 1.0.1</string>
 			<key>label</key>
 			<string>Troubleshooting</string>
 		</dict>

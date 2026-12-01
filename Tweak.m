@@ -15,6 +15,7 @@
       a notification is posted, changed, taken back         ShaniHooks.m → ShaniEngine
       com.adarsh.shani/prefs       a setting changed in Settings → Shani (also the list of apps)
       com.adarsh.shani/release     "Show Held Notifications Now" in Settings
+      com.adarsh.shani/sync        Settings shows one of Shani's pages: what is waiting to be written is written
       a timer at the end of the nearest hold                (one timer; none when nothing is held)
       com.apple.springboard.hasBlankedScreen                the screen came on: anything overdue comes up
 
@@ -24,6 +25,7 @@
     hook in and holds nothing until one of its settings is changed.                            */
 
 #import "Shani.h"
+#import <fcntl.h>
 #import <notify.h>
 #import <unistd.h>
 
@@ -38,8 +40,16 @@ static NSInteger ShaniBootCount(void) {
     return MAX(0, s.integerValue);
 }
 
+// No file means "none": clearing the count removes the file and writes nothing.
 static void ShaniSetBootCount(NSInteger n) {
-    [[NSString stringWithFormat:@"%ld\n", (long)n] writeToFile:ShaniBootPath() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    const char *path = ShaniBootPath().fileSystemRepresentation;
+    if (n <= 0) { unlink(path); return; }
+    char text[32];
+    int length = snprintf(text, sizeof(text), "%ld\n", (long)n);
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    if (length > 0 && write(fd, text, (size_t)length) == (ssize_t)length) ShaniBudgetSpend(ShaniWriteGuard, (NSUInteger)length);
+    close(fd);
 }
 
 static BOOL ShaniGuardOn(void) {
@@ -119,12 +129,15 @@ __attribute__((constructor)) static void ShaniInit(void) {
         ShaniLogFlush();
 
         ShaniListen(SHANI_NOTE_RELEASE, ^{ ShaniReleaseAsked(); });
+        ShaniListen(SHANI_NOTE_SYNC, ^{ if (gHooked) ShaniDiskReaderLooking(); });
         ShaniListen("com.apple.springboard.hasBlankedScreen", ^{ if (gHooked) [[ShaniEngine shared] releaseDue]; });
         ShaniListen("com.apple.springboard.finishedstartup", ^{
             ShaniLog(@"SpringBoard finished starting");
             ShaniAfter(25.0, ^{
                 if (ShaniGuardOn()) ShaniSetBootCount(0);
                 ShaniLog(@"up for 25 s: start-up guard cleared · %@", [[ShaniEngine shared] debugState]);
+                // what this start cost on disk: by then iOS has handed out every stored notification again
+                ShaniLog(@"io after the start: %@", ShaniDiskReport());
             });
         });
         // the test command file is looked at once SpringBoard has a run loop going

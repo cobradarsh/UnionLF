@@ -50,6 +50,14 @@ jobs:
           echo "== scripts"
           python3 -m py_compile tools/*.py || fail=1
           for f in tools/*.sh; do bash -n "$f" || fail=1; done
+          echo "== the log format: what tools/notelog.py reads from lines as ShaniDisk.m writes them"
+          mkdir -p "$RUNNER_TEMP/notelog"
+          printf '%s\n' '{"t":1,"id":"a","title":"First","st":1,"due":9}' '{"t":2,"id":"b","title":"Second","st":0}' \
+            '{"u":["a","zz"],"f":{"st":2,"rel":3},"h":true}' '{"t":4,"id":"a","title":"Tapped","st":5}' 'cut off in the mid' \
+            > "$RUNNER_TEMP/notelog/x.jsonl"
+          got=$(python3 tools/notelog.py "$RUNNER_TEMP/notelog" x --count)
+          echo "$got"
+          [ "$got" = "3 line(s), fates 0x1,2x1,5x1" ] || { echo "the reader does not play the lines back as expected"; fail=1; }
           exit $fail
 
       - name: Check the Settings page is the one the generator makes
@@ -207,4 +215,60 @@ jobs:
             !sim-out/Shani.dylib.dSYM
             !sim-out/ShaniProbe.app
             !sim-out/run
+          if-no-files-found: ignore
+
+  # What Shani writes to disk: 1.0.0 as it is installed on the phone against this build, in the
+  # same simulator, for the same notifications and the same restarts (tools/io_bench.sh). The
+  # numbers are the kernel's own count for the SpringBoard process. On the arm64 runner memory
+  # pages are 16 KB as on the phone; the Intel runner (4 KB pages) is the spare.
+  iobench:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Shani 1.0.0 as installed on the phone (commit 2b9a174)
+        run: |
+          mkdir -p "$RUNNER_TEMP/shani-1.0.0"
+          git archive 2b9a174 | tar -x -C "$RUNNER_TEMP/shani-1.0.0"
+          grep -n "define SHANI_VERSION" "$RUNNER_TEMP/shani-1.0.0/Shani.h" Shani.h
+
+      - name: What the kernel charges for small writes (tools/iocost.c)
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          clang -O1 -o "$RUNNER_TEMP/iocost" tools/iocost.c
+          "$RUNNER_TEMP/iocost" "$RUNNER_TEMP" | tee iocost.txt
+
+      - name: Get an iOS 16.4 simulator (the nearest to the phone's 16.5)
+        continue-on-error: true
+        timeout-minutes: 35
+        run: |
+          if xcrun simctl list runtimes | grep -q "iOS 16\.4"; then echo "already there"; exit 0; fi
+          xcodebuild -downloadPlatform iOS -buildVersion 16.4 || xcodebuild -downloadPlatform iOS -buildVersion 20E247 || true
+          xcrun simctl list runtimes || true
+
+      - name: Measure 1.0.0 and this build
+        run: bash tools/io_bench.sh "$PWD/bench-out" 16.4 "$RUNNER_TEMP/shani-1.0.0"
+
+      - name: Upload numbers and logs (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shani-iobench-${{ matrix.runner }}
+          path: |
+            iocost.txt
+            bench-out
+            !bench-out/**/Shani.dylib
+            !bench-out/**/Shani.dylib.dSYM
+            !bench-out/ShaniProbe.app
+            !bench-out/**/run
+            !bench-out/iometer
+            !bench-out/iometer.dSYM
           if-no-files-found: ignore
