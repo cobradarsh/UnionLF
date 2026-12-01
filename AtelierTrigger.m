@@ -28,6 +28,7 @@
     none unless it is the swipe. It is not verified on the phone.                              */
 
 #import "Atelier.h"
+#import <QuartzCore/QuartzCore.h>
 
 @interface AtelierTrigger () <UIGestureRecognizerDelegate>
 - (void)_strip:(AtelierTouchPhase)phase track:(AtelierTrack *)track;
@@ -85,7 +86,9 @@
 @implementation AtelierTrigger {
     AtelierWindow *_window;
     AtelierStripView *_strip;
-    UIView *_handle;                         // the faint pill on the very edge
+    UIView *_handle;                         // the tab on the very edge
+    CAGradientLayer *_handleRim, *_handleGrip;   // Noir Gold: the hairline gold bezel and the gold line in it
+    CALayer *_handleFill;                        // ... and the black between them
     UIPanGestureRecognizer *_systemPan;
     BOOL _systemInstalled;
     BOOL _fired;
@@ -119,6 +122,71 @@
     return CGRectMake(right ? screen.width - w : 0, bottom - h, w, h);
 }
 
+// The tab as the phone's icon theme draws things (Miso Noir, which the user runs: an OLED-black
+// tile with a hairline gold bezel and a razor gold line; the gold is noir.py's own ramp), or as
+// the plain faint pill it was before. The tab is rounded on the side that faces the screen and
+// square where it meets the edge, so it reads as part of the bezel.
+- (void)_dressHandle:(BOOL)right {
+    BOOL noir = [AtelierSettings shared].handleStyle == 0;
+    CGRect b = _handle.bounds;
+    CALayer *layer = _handle.layer;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (!noir) {
+        _handleRim.hidden = _handleFill.hidden = _handleGrip.hidden = YES;
+        _handle.backgroundColor = [UIColor colorWithWhite:1 alpha:0.34];
+        layer.borderColor = [UIColor colorWithWhite:0 alpha:0.28].CGColor;
+        layer.borderWidth = 0.5;
+        layer.cornerRadius = 2;
+        layer.shadowOpacity = 0;
+    } else {
+        if (!_handleRim) {
+            _handleRim = [CAGradientLayer layer];
+            _handleFill = [CALayer layer];
+            _handleGrip = [CAGradientLayer layer];
+            [layer addSublayer:_handleRim];
+            [layer addSublayer:_handleFill];
+            [layer addSublayer:_handleGrip];
+        }
+        NSArray *gold = @[ (id)[UIColor colorWithRed:1.000 green:0.973 blue:0.902 alpha:1].CGColor,      // #FFF8E6
+                           (id)[UIColor colorWithRed:0.937 green:0.831 blue:0.604 alpha:1].CGColor,      // #EFD49A
+                           (id)[UIColor colorWithRed:0.804 green:0.647 blue:0.376 alpha:1].CGColor,      // #CDA560
+                           (id)[UIColor colorWithRed:0.635 green:0.478 blue:0.227 alpha:1].CGColor ];    // #A27A3A
+        NSArray *stops = @[ @0.0, @0.30, @0.62, @1.0 ];
+        CACornerMask inner = right ? (kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner) : (kCALayerMaxXMinYCorner | kCALayerMaxXMaxYCorner);
+        CGFloat radius = MIN(5, b.size.width - 1), hair = 0.75;
+        _handle.backgroundColor = UIColor.clearColor;
+        layer.borderWidth = 0;
+        layer.cornerRadius = 0;
+        // a soft dark halo, so the tab also reads on a light wallpaper or a white app
+        layer.shadowColor = UIColor.blackColor.CGColor;
+        layer.shadowOpacity = 0.45;
+        layer.shadowRadius = 2.5;
+        layer.shadowOffset = CGSizeZero;
+        _handleRim.frame = b;
+        _handleRim.colors = gold;
+        _handleRim.locations = stops;
+        _handleRim.startPoint = CGPointMake(0.5, 0);
+        _handleRim.endPoint = CGPointMake(0.5, 1);
+        _handleRim.cornerRadius = radius;
+        _handleRim.maskedCorners = inner;
+        // the black leaves the bezel showing on the three free sides; where the tab meets the edge there is none
+        _handleFill.frame = CGRectMake(right ? hair : 0, hair, MAX(0, b.size.width - hair), MAX(0, b.size.height - 2 * hair));
+        _handleFill.backgroundColor = UIColor.blackColor.CGColor;
+        _handleFill.cornerRadius = MAX(0, radius - hair);
+        _handleFill.maskedCorners = inner;
+        CGFloat line = 1.5, lineTall = MIN(28, b.size.height * 0.38);
+        _handleGrip.frame = CGRectMake((b.size.width - line) / 2.0 + (right ? 0.4 : -0.4), (b.size.height - lineTall) / 2.0, line, lineTall);
+        _handleGrip.colors = gold;
+        _handleGrip.locations = stops;
+        _handleGrip.startPoint = CGPointMake(0.5, 0);
+        _handleGrip.endPoint = CGPointMake(0.5, 1);
+        _handleGrip.cornerRadius = line / 2.0;
+        _handleRim.hidden = _handleFill.hidden = _handleGrip.hidden = NO;
+    }
+    [CATransaction commit];
+}
+
 - (CGPoint)_onScreen:(CGPoint)p {
     return CGPointMake(p.x + _window.frame.origin.x, p.y + _window.frame.origin.y);
 }
@@ -140,10 +208,6 @@
             [v addSubview:_strip];
             _handle = [[UIView alloc] initWithFrame:CGRectZero];
             _handle.userInteractionEnabled = NO;
-            _handle.backgroundColor = [UIColor colorWithWhite:1 alpha:0.34];
-            _handle.layer.borderColor = [UIColor colorWithWhite:0 alpha:0.28].CGColor;
-            _handle.layer.borderWidth = 0.5;
-            _handle.layer.cornerRadius = 2;
             [v addSubview:_handle];
         }
         _window.windowLevel = MAX(1003, (UIWindowLevel)[s tune:@"windowLevel" fallback:999] + 4);
@@ -156,7 +220,10 @@
         // the handle: a thin pill against the screen's edge, a little shorter than the strip
         BOOL right = s.triggerSide != 0;
         CGFloat inset = MIN(18, zone.size.height * 0.16);
-        _handle.frame = CGRectMake(right ? zone.size.width - 4 - 2.5 : 2.5, inset, 4, MAX(8, zone.size.height - 2 * inset));
+        CGFloat tall = MAX(8, zone.size.height - 2 * inset);
+        if (s.handleStyle == 0) _handle.frame = CGRectMake(right ? zone.size.width - 7 : 0, inset, 7, tall);   // a tab, flush with the edge
+        else _handle.frame = CGRectMake(right ? zone.size.width - 4 - 2.5 : 2.5, inset, 4, tall);
+        [self _dressHandle:right];
         _handle.hidden = !s.showHandle;
         _window.hidden = NO;
     } else {

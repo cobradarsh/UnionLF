@@ -35,7 +35,7 @@
 #import <objc/message.h>
 #import <notify.h>
 
-#define ATELIER_VERSION   @"1.2.3"
+#define ATELIER_VERSION   @"1.2.4"
 #define ATELIER_NAME      @"HyperTrade"                     // what the user reads
 #define ATELIER_DOMAIN    @"com.adarsh.atelier"
 #define ATELIER_N_PREFS   "com.adarsh.atelier/prefs"        // Settings -> SpringBoard (PostNotification)
@@ -116,7 +116,8 @@ void AtelierHapticPlay(AtelierHaptic kind);
 @property (nonatomic, readonly) NSInteger triggerSide;       // 0 left, 1 right
 @property (nonatomic, readonly) CGFloat triggerSize;         // its height in points
 @property (nonatomic, readonly) NSInteger triggerMode;       // 0 a strip window, 1 a system gesture (takes no taps)
-@property (nonatomic, readonly) BOOL showHandle;             // the faint pill that marks the edge strip
+@property (nonatomic, readonly) BOOL showHandle;             // the tab that marks the edge strip
+@property (nonatomic, readonly) NSInteger handleStyle;       // 0 Noir Gold (black, hairline gold bezel), 1 the plain faint pill
 @property (nonatomic, readonly) BOOL addFront;               // the app in front joins the bench when it opens
 @property (nonatomic, readonly) BOOL makeRoom;               // a full bench closes its oldest social app for one more app
 @property (nonatomic, readonly) BOOL resizeApps;             // beta: give apps the size of their tile

@@ -324,6 +324,7 @@ static NSInteger AtelierClampInt(double v, NSInteger lo, NSInteger hi, NSInteger
 - (CGFloat)triggerSize                 { return MAX(60, MIN(220, [self _d:@"triggerSize" def:110])); }
 - (NSInteger)triggerMode               { return AtelierClampInt([self _d:@"triggerMode" def:0], 0, 1, 0); }
 - (BOOL)showHandle                     { return [self _b:@"showHandle" def:YES]; }
+- (NSInteger)handleStyle               { return AtelierClampInt([self _d:@"handleStyle" def:0], 0, 1, 0); }
 - (BOOL)addFront                       { return [self _b:@"addFront" def:YES]; }
 - (BOOL)makeRoom                       { return [self _b:@"makeRoom" def:YES]; }
 - (BOOL)resizeApps                     { return [self _b:@"resizeApps" def:NO]; }

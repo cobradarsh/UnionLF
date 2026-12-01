@@ -21,7 +21,17 @@
     Start-up guard: each start adds one to <log dir>/Atelier.boot, and the file is cleared once
     Atelier has been running for 25 s. Three starts in a row that never got that far mean
     SpringBoard keeps restarting right after Atelier comes up, so on the fourth Atelier stays
-    out of the way until one of its settings is changed.                                      */
+    out of the way.
+
+    It used to stay out until one of its settings was changed, and that is how the user lost the
+    edge tab: on 2026-12-01 another tweak (APN History) had SpringBoard killed for memory a dozen
+    times, Atelier's three starts fell inside that, and it stood by for the rest of the day
+    although the trouble was not its own. Now it comes back by itself: once SpringBoard has
+    stayed up for two minutes it starts again, on probation (one more start that doesn't last and
+    it stands by again). If three of those tries in a row end the same way the trouble may well be
+    Atelier's, and then it does wait for a setting to change (<log dir>/Atelier.retry counts the
+    tries; ten good minutes or a changed setting clear it). While SpringBoard keeps dying young
+    nothing is tried and nothing is counted.                                                  */
 
 #import "Atelier.h"
 #import <unistd.h>
@@ -40,6 +50,18 @@ static NSInteger AtelierBootCount(void) {
 
 static void AtelierSetBootCount(NSInteger n) {
     [[NSString stringWithFormat:@"%ld\n", (long)n] writeToFile:AtelierBootPath() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+static NSString *AtelierRetryPath(void) { return [AtelierLogDir() stringByAppendingPathComponent:@"Atelier.retry"]; }
+
+static NSInteger AtelierRetryCount(void) {
+    NSString *s = [NSString stringWithContentsOfFile:AtelierRetryPath() encoding:NSUTF8StringEncoding error:nil];
+    return MAX(0, s.integerValue);
+}
+
+static void AtelierSetRetryCount(NSInteger n) {
+    if (n <= 0) { [[NSFileManager defaultManager] removeItemAtPath:AtelierRetryPath() error:nil]; return; }
+    [[NSString stringWithFormat:@"%ld\n", (long)n] writeToFile:AtelierRetryPath() atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
 static BOOL AtelierGuardOn(void) {
@@ -194,14 +216,32 @@ static void AtelierBegin(NSInteger attempt) {
     NSInteger failed = AtelierBootCount();
     if (failed >= 3 && AtelierGuardOn()) {
         gHeld = YES;
-        AtelierLog(@"standing by: the last %ld times %@ started, SpringBoard restarted within 25 seconds. "
-                   "Change any setting under Settings → %@ to start it again.", (long)failed, ATELIER_NAME, ATELIER_NAME);
+        NSInteger tried = AtelierRetryCount();
+        if (tried < 3) {
+            AtelierLog(@"standing by: the last %ld times %@ started, SpringBoard restarted within 25 seconds. "
+                       "It starts again by itself once SpringBoard has stayed up for two minutes (try %ld of 3), "
+                       "or at once when a setting under Settings → %@ is changed.",
+                       (long)failed, ATELIER_NAME, (long)(tried + 1), ATELIER_NAME);
+            AtelierAfter(120.0, ^{
+                if (!gHeld || gStarted) return;          // a changed setting got there first
+                gHeld = NO;
+                AtelierSetRetryCount(tried + 1);
+                AtelierSetBootCount(2);                  // on probation: one more start that doesn't last and it stands by again
+                AtelierLog(@"SpringBoard has stayed up for two minutes: starting again (try %ld of 3)", (long)(tried + 1));
+                AtelierBegin(0);
+            });
+        } else {
+            AtelierLog(@"standing by: the last %ld times %@ started, SpringBoard restarted within 25 seconds, and three "
+                       "tries by itself ended the same way. Change any setting under Settings → %@ to start it again.",
+                       (long)failed, ATELIER_NAME, ATELIER_NAME);
+        }
         AtelierLogFlush();
         return;
     }
     gStarted = YES;
     AtelierSetBootCount(failed + 1);
     AtelierAfter(25.0, ^{ AtelierSetBootCount(0); });
+    AtelierAfter(600.0, ^{ AtelierSetRetryCount(0); });   // ten good minutes: whatever went wrong before is over
 
     AtelierSettings *s = [AtelierSettings shared];
     [s reload];
@@ -258,6 +298,7 @@ static void AtelierBoot(void) {
         if (gHeld) {                                    // the way back in after the start-up guard stepped in
             gHeld = NO;
             AtelierSetBootCount(0);
+            AtelierSetRetryCount(0);
             AtelierLog(@"a setting changed: starting again");
             AtelierBegin(0);
             return;

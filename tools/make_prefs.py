@@ -195,6 +195,7 @@ items = [
           "Icon Menu: Open in HyperTrade, your sets, and HyperTrade Sets… when you hold an app's icon."),
     switch("trigger", "Edge Swipe", True),
     switch("showHandle", "Show Edge Handle", True),
+    choice("handleStyle", "Handle Style", 0, [(0, "Noir Gold"), (1, "Plain")]),
     segments("triggerSide", 1, [(0, "Left Edge"), (1, "Right Edge")]),
     group("Height of the Strip"),
     slider("triggerSize", 60, 220, 110),

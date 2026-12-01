@@ -3,4 +3,9 @@
 # the old page in memory and no AtelierPrefs library in it (the one that loads AltList for the
 # Shortcut Apps list): close it, so that its next start is a fresh one.
 killall -9 Preferences 2>/dev/null || true
+# A fresh install starts with a clean slate: if the start-up guard had HyperTrade standing by
+# (SpringBoard restarted three times right after it came up, whatever the cause), it starts again.
+for d in /var/mobile/Library/Logs /rootfs/var/mobile/Library/Logs; do
+    rm -f "$d/Atelier.boot" "$d/Atelier.retry" 2>/dev/null || true
+done
 exit 0

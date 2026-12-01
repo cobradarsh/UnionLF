@@ -564,6 +564,32 @@ Icon Menu: Open in HyperTrade, your sets, and HyperTrade Sets… when you hold a
 			<key>PostNotification</key>
 			<string>com.adarsh.atelier/prefs</string>
 			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>handleStyle</string>
+			<key>label</key>
+			<string>Handle Style</string>
+			<key>validTitles</key>
+			<array>
+				<string>Noir Gold</string>
+				<string>Plain</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
 			<string>PSSegmentCell</string>
 			<key>default</key>
 			<integer>1</integer>
