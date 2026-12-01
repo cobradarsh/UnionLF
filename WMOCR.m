@@ -140,9 +140,14 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         if (txt.length == 0) continue;
         CGRect b = o.boundingBox;
         CGFloat top = 1.0 - CGRectGetMaxY(b), bottom = 1.0 - CGRectGetMinY(b);
-        if (top >= 0.05 && top < 0.115 && txt.length <= 40)      // the app bar: the contact's name lives here
+        if (top >= 0.05 && top < 0.115 && txt.length <= 40) {    // the app bar: the contact's name lives here
             [titles addObject:[txt.lowercaseString stringByTrimmingCharactersInSet:
                                [NSCharacterSet whitespaceAndNewlineCharacterSet]]];
+            // ...often read with bits of the back arrow or photo around it (". I Pooja"), so each word counts too
+            for (NSString *part in [txt.lowercaseString componentsSeparatedByCharactersInSet:
+                                    [[NSCharacterSet letterCharacterSet] invertedSet]])
+                if (part.length >= 3) [titles addObject:part];
+        }
         if (top < 0.115 || bottom > 0.915) {           // header / pinned bar / input bar
             if (gWMDebug) [gWMDebug appendFormat:@"  y%.3f-%.3f x%.3f-%.3f EDGE   | %@\n", top, bottom,
                            CGRectGetMinX(b), CGRectGetMaxX(b), txt];
@@ -160,6 +165,15 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
     // A system banner is centred with equal margins both sides; chat bubbles
     // are anchored to one side, so even long messages are lopsided.
     NSInteger n = lines.count;
+    // The screen's typical line height: lines of one bubble are about 1.5 of these apart (top to top), separate
+    // bubbles 2.7 or more. Box heights vary with the letters in a line, so a gap test is unreliable.
+    CGFloat lineH = 0.016;
+    if (n > 0) {
+        NSMutableArray<NSNumber *> *hs = [NSMutableArray arrayWithCapacity:(NSUInteger)n];
+        for (NSDictionary *ln in lines) [hs addObject:@([ln[@"bottom"] doubleValue] - [ln[@"top"] doubleValue])];
+        [hs sortUsingSelector:@selector(compare:)];
+        lineH = MAX(0.008, [hs[(NSUInteger)n / 2] doubleValue]);
+    }
     NSMutableArray<NSNumber *> *timeRows = [NSMutableArray array];   // rows with a time stamp on them: bubbles
     for (NSDictionary *ln in lines) if ([self _isTimeOnly:ln[@"t"]]) [timeRows addObject:ln[@"top"]];
     NSMutableArray<NSNumber *> *who = [NSMutableArray arrayWithCapacity:n];
@@ -191,9 +205,10 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
             w = WMSpeakerQuoteName;                                // the name above a quote: not a message
         else if (symmetric[i] && ([lc containsString:@"encrypt"] || [lc containsString:@"learn more"]))
             w = WMSpeakerNotice;                                   // banner, any wording
-        else if (fabs(c - 0.5) < 0.02 && maxX < 0.8 && !timeOnRow)
-            w = WMSpeakerNotice;                                   // a row at dead centre (dates). 7% used to be
-                                                                   // allowed, which swallowed ordinary bubble lines
+        else if (fabs(c - 0.5) < 0.02 && maxX - minX < 0.45 && !timeOnRow)
+            w = WMSpeakerNotice;                                   // a short row at dead centre (dates). 7% off
+                                                                   // centre at any width used to count, which
+                                                                   // swallowed ordinary bubble lines
         else
             // The side whose edge the line is nearer to. ("Starts in the first 15%" called every message of hers
             // MINE on Hinge, where her bubbles are indented to make room for her photo.)
@@ -211,8 +226,7 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         if (bubble.count) {
             NSDictionary *p = lines[(NSUInteger)[bubble.lastObject integerValue]];
             BOOL same = fabs([lines[i][@"minX"] doubleValue] - [p[@"minX"] doubleValue]) < 0.025
-                     && [lines[i][@"top"] doubleValue] - [p[@"bottom"] doubleValue]
-                        < MAX(0.016, 0.8 * ([p[@"bottom"] doubleValue] - [p[@"top"] doubleValue]));
+                     && [lines[i][@"top"] doubleValue] - [p[@"top"] doubleValue] < 1.9 * lineH;
             if (!same) WMSettleBubble(bubble, who, lines);
         }
         [bubble addObject:@(i)];
@@ -246,8 +260,8 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
     }
 
     // ── pass 3: merge wrapped lines into bubbles ──────────
-    // Lines of one bubble sit less than a line apart; the gap allowed scales with the text size (a fixed 1.1% of
-    // the screen split Hinge's larger text into two messages).
+    // Lines of one bubble are about 1.5 line heights apart, top to top (a fixed gap of 1.1% of the screen split
+    // Hinge's larger text into two messages).
     NSMutableArray *msgs = [NSMutableArray array];
     NSMutableDictionary *cur = nil;
     for (NSInteger i = 0; i < n; i++) {
@@ -256,7 +270,7 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         NSDictionary *ln = lines[i];
         CGFloat top = [ln[@"top"] doubleValue];
         BOOL sameBubble = cur && [cur[@"who"] integerValue] == w &&
-                          top - [cur[@"bottom"] doubleValue] < MAX(0.011, 0.8 * [cur[@"h"] doubleValue]);
+                          (top - [cur[@"bottom"] doubleValue] < 0.011 || top - [cur[@"top"] doubleValue] < 1.9 * lineH);
         if (sameBubble) {
             cur[@"t"] = [cur[@"t"] stringByAppendingFormat:@" %@", texts[i]];
             cur[@"bottom"] = ln[@"bottom"];
@@ -264,7 +278,7 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
             cur = [@{ @"who": @(w), @"t": texts[i], @"bottom": ln[@"bottom"] } mutableCopy];
             [msgs addObject:cur];
         }
-        cur[@"h"] = @([ln[@"bottom"] doubleValue] - top);
+        cur[@"top"] = ln[@"top"];                          // of its last line so far
     }
     return msgs;
 }
