@@ -5,6 +5,9 @@
 #   diag <iwtdiag> [s]   copy the diagnostic tool over, run it for s seconds (default 20), delete it:
 #                        CPU by process, where the tweak and RootHide's patch are loaded, battery
 #                        temperature and power (see diag/iwtdiag.c)
+#   mem <iwtdiag> [name] [s]   memory by process: footprint now, the most since it started, bytes
+#                        written. With a name only that process; with seconds one reading a second
+#                        (a respring can be watched: the name is followed). No name: the 20 largest
 #   reports [days]       crash and resource reports of the last days (default 3): how many per
 #                        process, and which of them mention the tweak
 #   install <deb>        remove Luki's package if it is there, install the lean one, respring
@@ -27,6 +30,11 @@ case "${1:-}" in
     [ -f "$tool" ] || { echo "no such file: $tool"; exit 1; }
     $SSH 'cat > /tmp/iwtdiag && chmod 755 /tmp/iwtdiag' < "$tool" || exit 1
     $SSH "/tmp/iwtdiag ${3:-20}; rc=\$?; rm -f /tmp/iwtdiag; exit \$rc" ;;
+  mem)
+    tool="${2:?usage: phone.sh mem <iwtdiag> [process name] [seconds]}"
+    [ -f "$tool" ] || { echo "no such file: $tool"; exit 1; }
+    $SSH 'cat > /tmp/iwtdiag && chmod 755 /tmp/iwtdiag' < "$tool" || exit 1
+    $SSH "/tmp/iwtdiag mem ${3:-} ${4:-}; rc=\$?; rm -f /tmp/iwtdiag; exit \$rc" ;;
   reports)
     days="${2:-3}"
     $SSH "find $REPORTS -maxdepth 2 -type f -mtime -$days \( -name '*.ips' -o -name '*.synced' \) 2>/dev/null | sed -e 's#.*/##' | sort > /tmp/iwt_reports.txt; echo \"reports in the last $days day(s): \$(grep -c . /tmp/iwt_reports.txt)\"; sed -E 's/-20[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{6}.*//' /tmp/iwt_reports.txt | sort | uniq -c | sort -rn | head -40; echo; echo 'reports that mention the tweak or the patch:'; find $REPORTS -maxdepth 2 -type f -mtime -$days -name '*.ips' 2>/dev/null | while read -r f; do if grep -q -E 'IWantTranslucent|AutoPatches' \"\$f\" 2>/dev/null; then echo \"  \$f\"; fi; done | head -40; rm -f /tmp/iwt_reports.txt" ;;
@@ -47,5 +55,5 @@ case "${1:-}" in
   remove)
     $SSH "dpkg -r $LEAN; sbreload" ;;
   *)
-    sed -n '2,15p' "$0" ;;
+    sed -n '2,18p' "$0" ;;
 esac

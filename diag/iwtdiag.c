@@ -2,6 +2,12 @@
  * iwtdiag: a look at the whole phone for one stretch of time, from a root shell.
  *
  *   iwtdiag [seconds]        (default 20)
+ *   iwtdiag mem [process name] [seconds]
+ *       memory by process: what it holds now (the footprint iOS judges it by), the most it has
+ *       held since it started, and what it has written to disk. With a name, one line for every
+ *       process of that name; with seconds as well, one reading a second for that long (the name
+ *       is followed across restarts, so a respring can be watched). Without a name, the twenty
+ *       largest processes.
  *
  * It answers the questions "which processes are burning CPU", "into how many processes is a
  * given tweak library loaded" and "how much power is the phone drawing", so that the same
@@ -316,7 +322,105 @@ static void print_power(const char *label) {
     IOObjectRelease(battery);
 }
 
+/* ---- iwtdiag mem ---- */
+
+struct memrow {
+    int pid;
+    char name[64];
+    uint64_t footprint;      /* bytes now: what jetsam compares with the process's limit */
+    uint64_t peak;           /* the most the footprint has been since the process started */
+    uint64_t resident;
+    uint64_t written;        /* bytes written to disk since the process started */
+    uint64_t started;        /* wall clock, seconds */
+};
+
+static int read_memory(int pid, struct memrow *m) {
+    struct rusage_info_v4 ri;
+    memset(&ri, 0, sizeof(ri));
+    if (proc_pid_rusage(pid, RUSAGE_INFO_V4, (rusage_info_t *)&ri) != 0) return -1;
+    memset(m, 0, sizeof(*m));
+    m->pid = pid;
+    m->footprint = ri.ri_phys_footprint;
+    m->peak = ri.ri_lifetime_max_phys_footprint;
+    m->resident = ri.ri_resident_size;
+    m->written = ri.ri_diskio_byteswritten;
+    struct iwt_proc_bsdinfo bsd;
+    memset(&bsd, 0, sizeof(bsd));
+    int have_bsd = proc_pidinfo(pid, IWT_PROC_PIDTBSDINFO, 0, &bsd, (int)sizeof(bsd)) == (int)sizeof(bsd);
+    if (have_bsd) m->started = bsd.pbi_start_tvsec;
+    char path[MAXPATHLEN];
+    path[0] = 0;
+    if (proc_pidpath(pid, path, sizeof(path)) > 0) {
+        const char *base = strrchr(path, '/');
+        strlcpy(m->name, base ? base + 1 : path, sizeof(m->name));
+    } else if (have_bsd) {
+        strlcpy(m->name, bsd.pbi_comm, sizeof(m->name));
+    } else {
+        strlcpy(m->name, "?", sizeof(m->name));
+    }
+    return 0;
+}
+
+static int by_footprint(const void *a, const void *b) {
+    uint64_t x = ((const struct memrow *)a)->footprint, y = ((const struct memrow *)b)->footprint;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+
+static int memory_mode(const char *want, int seconds) {
+    static int pids[MAX_PIDS];
+    static struct memrow rows[MAX_PIDS];
+    const double mb = 1048576.0;
+    if (seconds < 0) seconds = 0;
+    if (seconds > 3600) seconds = 3600;
+    for (int tick = 0; ; tick++) {
+        int n = proc_listallpids(pids, (int)sizeof(pids));
+        int count = 0;
+        for (int i = 0; i < n && count < MAX_PIDS; i++) {
+            if (pids[i] <= 0) continue;
+            if (read_memory(pids[i], &rows[count]) != 0) continue;
+            if (want && strcmp(rows[count].name, want) != 0) continue;
+            count++;
+        }
+        time_t now = time(NULL);
+        char stamp[32];
+        strftime(stamp, sizeof(stamp), "%H:%M:%S", localtime(&now));
+        if (want) {
+            if (!count) printf("%s  %s: not running\n", stamp, want);
+            for (int i = 0; i < count; i++) {
+                struct memrow *m = &rows[i];
+                printf("%s  %s pid %d  now %.0f MB  peak %.0f MB  resident %.0f MB  written %.0f MB  up %lld s\n",
+                       stamp, m->name, m->pid, m->footprint / mb, m->peak / mb, m->resident / mb, m->written / mb,
+                       m->started ? (long long)now - (long long)m->started : -1LL);
+            }
+        } else {
+            qsort(rows, (size_t)count, sizeof(rows[0]), by_footprint);
+            uint64_t total = 0;
+            for (int i = 0; i < count; i++) total += rows[i].footprint;
+            printf("%s  %d processes, %.0f MB between them\n", stamp, count, total / mb);
+            printf("%7s %8s %8s %11s %8s  %s\n", "pid", "now MB", "peak MB", "written MB", "up s", "process");
+            for (int i = 0; i < count && i < 20; i++) {
+                struct memrow *m = &rows[i];
+                printf("%7d %8.0f %8.0f %11.0f %8lld  %s\n", m->pid, m->footprint / mb, m->peak / mb, m->written / mb,
+                       m->started ? (long long)now - (long long)m->started : -1LL, m->name);
+            }
+        }
+        fflush(stdout);
+        if (tick >= seconds) break;
+        sleep(1);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "mem")) {
+        const char *want = NULL;
+        int watch = 0;
+        for (int i = 2; i < argc; i++) {
+            if (argv[i][0] >= '0' && argv[i][0] <= '9') watch = atoi(argv[i]);
+            else want = argv[i];
+        }
+        return memory_mode(want, watch);
+    }
     int seconds = argc > 1 ? atoi(argv[1]) : 20;
     if (seconds < 1) seconds = 1;
     if (seconds > 600) seconds = 600;
