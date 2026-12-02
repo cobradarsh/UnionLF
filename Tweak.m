@@ -64,8 +64,19 @@ static NSString *NoirScrollPrefsPath(void) {
 	return [NoirScrollRoot() stringByAppendingPathComponent:@"var/mobile/Library/Preferences/com.adarsh.noirscroll.plist"];
 }
 
+#ifdef NOIRSCROLL_TEST
+static NSString *gLastRead = @"(not read)";
+__attribute__((visibility("default"))) NSString *NoirScrollDebugState(void) {
+	return [NSString stringWithFormat:@"enabled %d look %ld strength %.2f generation %d; last read: %@",
+	        gEnabled, (long)gLook, gStrength, gGeneration, gLastRead];
+}
+#endif
+
 static void NoirScrollReadPrefs(void) {
 	NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:NoirScrollPrefsPath()] ?: @{};
+#ifdef NOIRSCROLL_TEST
+	gLastRead = [NSString stringWithFormat:@"%@ -> %@", NoirScrollPrefsPath(), [prefs.description stringByReplacingOccurrencesOfString:@"\n" withString:@" "]];
+#endif
 	id enabled = prefs[@"enabled"], look = prefs[@"look"], strength = prefs[@"strength"];
 	BOOL e = [enabled respondsToSelector:@selector(boolValue)] ? [enabled boolValue] : YES;
 	NSInteger l = [look respondsToSelector:@selector(integerValue)] ? [look integerValue] : 0;

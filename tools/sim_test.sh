@@ -26,7 +26,7 @@ echo "== build for the simulator ($ARCH)"
 APP="$OUT/NSHarness.app"
 (
   set -x
-  xcrun --sdk iphonesimulator clang $FLAGS -dynamiclib -framework UIKit -framework Foundation -framework QuartzCore     -install_name @rpath/NoirScroll.dylib -o "$OUT/NoirScroll.dylib" Tweak.m || exit 1
+  xcrun --sdk iphonesimulator clang $FLAGS -DNOIRSCROLL_TEST -dynamiclib -framework UIKit -framework Foundation -framework QuartzCore     -install_name @rpath/NoirScroll.dylib -o "$OUT/NoirScroll.dylib" Tweak.m || exit 1
   rm -rf "$APP"; mkdir -p "$APP"
   xcrun --sdk iphonesimulator clang $FLAGS -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore     -o "$APP/NSHarness" bench/harness.m || exit 1
   cp bench/Info.plist "$APP/Info.plist"

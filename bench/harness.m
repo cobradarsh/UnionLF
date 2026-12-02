@@ -135,6 +135,8 @@ static BOOL IsGold(UIColor *color, CGFloat alpha) {
 }
 
 - (void)describe:(NSString *)when {
+	NSString *(*state)(void) = (NSString *(*)(void))dlsym(RTLD_DEFAULT, "NoirScrollDebugState");
+	if (state) Say(@"   tweak: %@", state());
 	UIView *bar = [self indicator];
 	UIView *fill = [bar respondsToSelector:@selector(roundedFillView)] ? [bar valueForKey:@"roundedFillView"] : nil;
 	Say(@"-- %@: indicator %@ frame %@ alpha %.2f", when, bar ? NSStringFromClass(bar.class) : @"(none)",
