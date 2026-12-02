@@ -72,7 +72,12 @@ __attribute__((visibility("default"))) NSString *NoirScrollDebugState(void) {
 }
 #endif
 
-static void NoirScrollReadPrefs(void) {
+static void NoirScrollRefreshAll(void);
+
+// At load the settings are taken at once (the app's first bars are drawn before the main queue
+// runs anything); after a change they are handed to the main thread and every bar on screen is
+// repainted, since iOS lays a bar out again only when it is made or changes size.
+static void NoirScrollReadPrefs(BOOL atLoad) {
 	NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:NoirScrollPrefsPath()] ?: @{};
 #ifdef NOIRSCROLL_TEST
 	gLastRead = [NSString stringWithFormat:@"%@ -> %@", NoirScrollPrefsPath(), [prefs.description stringByReplacingOccurrencesOfString:@"\n" withString:@" "]];
@@ -81,11 +86,22 @@ static void NoirScrollReadPrefs(void) {
 	BOOL e = [enabled respondsToSelector:@selector(boolValue)] ? [enabled boolValue] : YES;
 	NSInteger l = [look respondsToSelector:@selector(integerValue)] ? [look integerValue] : 0;
 	CGFloat s = [strength respondsToSelector:@selector(doubleValue)] ? [strength doubleValue] : 1.0;
-	dispatch_async(dispatch_get_main_queue(), ^{
+	void (^apply)(void) = ^{
+		CGFloat strengthNow = MAX(0.3, MIN(1.0, s));
+		if (!atLoad && gEnabled == e && gLook == ((l == 1) ? 1 : 0) && gStrength == strengthNow) return;
 		gEnabled = e;
 		gLook = (l == 1) ? 1 : 0;
 		gStrength = MAX(0.3, MIN(1.0, s));
 		gGeneration++;
+	};
+	if (atLoad) {
+		apply();
+		return;
+	}
+	dispatch_async(dispatch_get_main_queue(), ^{
+		int before = gGeneration;
+		apply();
+		if (gGeneration != before) NoirScrollRefreshAll();
 	});
 }
 
@@ -214,6 +230,26 @@ static void NoirScrollLayoutSubviews(UIView *self, SEL _cmd) {
 	NoirScrollRefresh(self);
 }
 
+static void NoirScrollRefreshTree(UIView *view, Class indicatorClass, int depth) {
+	if (depth > 60) return;
+	if ([view isKindOfClass:indicatorClass]) {
+		NoirScrollRefresh(view);
+		return;
+	}
+	for (UIView *sub in view.subviews) NoirScrollRefreshTree(sub, indicatorClass, depth + 1);
+}
+
+// Only after a settings change, on the main thread: every bar in every window of this app.
+static void NoirScrollRefreshAll(void) {
+	Class indicatorClass = objc_getClass("_UIScrollViewScrollIndicator");
+	UIApplication *app = [UIApplication respondsToSelector:@selector(sharedApplication)] ? UIApplication.sharedApplication : nil;
+	if (!app || !indicatorClass) return;
+	for (UIScene *scene in app.connectedScenes) {
+		if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+		for (UIWindow *window in ((UIWindowScene *)scene).windows) NoirScrollRefreshTree(window, indicatorClass, 0);
+	}
+}
+
 static BOOL NoirScrollSwap(Class cls, SEL sel, IMP replacement, IMP *original, const char *wantTypes) {
 	if (!cls) return NO;
 	Method m = class_getInstanceMethod(cls, sel);
@@ -236,7 +272,7 @@ __attribute__((constructor)) static void NoirScrollInit(void) {
 		Class indicator = objc_getClass("_UIScrollViewScrollIndicator");
 		if (!style || !indicator) return;
 		if (![indicator instancesRespondToSelector:@selector(roundedFillView)]) return;
-		NoirScrollReadPrefs();
+		NoirScrollReadPrefs(YES);
 		BOOL a = NoirScrollSwap(style, @selector(colorForIndicatorStyle:expanded:), (IMP)NoirScrollColorForStyle,
 		                        (IMP *)&NoirScrollOrigColorForStyle, "@");
 		BOOL b = NoirScrollSwap(indicator, @selector(_layoutFillViewAnimated:), (IMP)NoirScrollLayoutFill,
@@ -246,10 +282,10 @@ __attribute__((constructor)) static void NoirScrollInit(void) {
 		if (getenv("NOIRSCROLL_PREFS")) NSLog(@"[NoirScroll] hooks: colour %d, layout %d, relayout %d", a, b, c);
 		int token = 0;
 		notify_register_dispatch("com.adarsh.noirscroll/prefs", &token, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^(int t) {
-			NoirScrollReadPrefs();
+			NoirScrollReadPrefs(NO);
 			// Settings hands the change to cfprefsd, which writes the file a moment later
 			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
-			               dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ NoirScrollReadPrefs(); });
+			               dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ NoirScrollReadPrefs(NO); });
 		});
 	}
 }
