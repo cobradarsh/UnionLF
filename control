@@ -1,0 +1,9 @@
+Package: com.adarsh.noirscroll
+Name: Noir Scroll
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Description: The scroll bars of every app in Miso Noir's gold: the same gold ramp as the icons and the HyperTrade edge tab, running along the bar. Settings > Noir Scroll (look: Gold Ramp or Solid Gold; strength). Changes apply without a respring.
+Maintainer: Adarsh
+Author: Adarsh
+Section: Tweaks
+Depends: ellekit, preferenceloader
