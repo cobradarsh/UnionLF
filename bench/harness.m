@@ -181,11 +181,16 @@ static BOOL IsGold(UIColor *color, CGFloat alpha) {
 		      [NSString stringWithFormat:@"%@: the ramp covers the bar exactly (%@ in %@)", when, NSStringFromCGRect(gold.frame), NSStringFromCGRect(fill.bounds)]);
 		Check(gold && fabs(gold.alpha - strength) < 0.01, [NSString stringWithFormat:@"%@: the ramp's strength is %.2f (%.2f)", when, strength, gold.alpha]);
 		// on screen, the top end is lighter than the bottom end
+		// (the bar fades a moment after a scroll: show it again first, or the picture is of a fading bar)
+		[self.table flashScrollIndicators];
+		[self.table layoutIfNeeded];
+		bar.alpha = 1;
 		CGFloat r1 = 0, g1 = 0, b1 = 0, a1 = 0, r2 = 0, g2 = 0, b2 = 0, a2 = 0;
-		[[self screenColorAt:0.05 of:bar] getRed:&r1 green:&g1 blue:&b1 alpha:&a1];
-		[[self screenColorAt:0.95 of:bar] getRed:&r2 green:&g2 blue:&b2 alpha:&a2];
+		UIColor *top = [self screenColorAt:0.05 of:bar], *bottom = [self screenColorAt:0.95 of:bar];
+		[top getRed:&r1 green:&g1 blue:&b1 alpha:&a1];
+		[bottom getRed:&r2 green:&g2 blue:&b2 alpha:&a2];
 		Check(r1 + g1 + b1 > r2 + g2 + b2 + 0.3 && r2 > b2 + 0.1,
-		      [NSString stringWithFormat:@"%@: on screen the bar runs from light gold at the top to deep gold at the bottom", when]);
+		      [NSString stringWithFormat:@"%@: on screen the bar runs from light gold at the top to deep gold at the bottom (%@ to %@)", when, Hex(top), Hex(bottom)]);
 	} else {
 		Check(!gold || gold.hidden, [NSString stringWithFormat:@"%@: solid look, no ramp shown", when]);
 		CGFloat r = 0, g = 0, b = 0, a = 0;
