@@ -1,0 +1,6 @@
+#!/bin/sh
+# Show the Clear All icon on the Home Screen: register the app (paths are inside the jailbreak root).
+if [ -x /usr/bin/uicache ]; then /usr/bin/uicache -p /Applications/ClearAllApp.app || true; fi
+# A fresh install starts the start-up guard afresh (the log folder is on the real file system).
+rm -f /rootfs/var/mobile/Library/Logs/ClearAll.boot 2>/dev/null
+exit 0

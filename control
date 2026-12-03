@@ -1,0 +1,9 @@
+Package: com.adarsh.clearall
+Name: Clear All
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Description: One icon on the Home Screen that clears every notification of every app at once: the Lock Screen, Notification Centre and scheduled summaries, the same way iOS's own Clear does, so nothing comes back after a respring. A tap on the icon does it right there on the Home Screen (the app never opens) and a gold pill says how many went. Started from Spotlight or another launcher, the app asks SpringBoard to clear and steps back. Lives in SpringBoard: no daemon, no settings.
+Maintainer: Adarsh
+Author: Adarsh
+Section: Tweaks
+Depends: ellekit, uikittools

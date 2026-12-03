@@ -1,0 +1,186 @@
+# Builds Clear All for RootHide on macOS with Xcode's toolchain, and runs it in a simulator.
+#
+# Same recipe as the other tweaks in this repository: Xcode's clang tags the arm64e slice with the
+# VERSIONED ptrauth ABI (cpusubtype 0x80000002), which dyld requires before it will load a dylib
+# into SpringBoard. The gate fails the build unless that slice is there and the library links
+# nothing but iOS's own libraries; it also shows the app that is packed with it.
+#
+# The macOS jobs run on two kinds of runner at once: whichever frees up first does the work.
+name: Build Clear All (RootHide)
+on:
+  push:
+    branches: [clearall]
+    paths-ignore:
+      - README.md
+  workflow_dispatch:
+
+concurrency:
+  group: clearall-build
+  cancel-in-progress: true
+
+jobs:
+  # A quick compile check on Linux (nothing is linked): a typo shows up in a minute.
+  syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get iOS 16.5 SDK
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/sdk.tar.xz" https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz
+          mkdir -p "$RUNNER_TEMP/sdk"
+          tar xf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP/sdk"
+      - name: Compile every source (syntax only)
+        run: |
+          clang --version
+          SDK="$RUNNER_TEMP/sdk/iPhoneOS16.5.sdk"
+          fail=0
+          for f in Tweak.m ClearAll*.m app/main.m probe/main.m; do
+            echo "== $f"
+            clang -fsyntax-only -x objective-c -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc \
+              -Wall -Werror -Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-function -I. "$f" || fail=1
+          done
+          echo "== scripts"
+          python3 -m py_compile tools/*.py || fail=1
+          for f in tools/*.sh layout/DEBIAN/postinst layout/DEBIAN/prerm; do bash -n "$f" || fail=1; done
+          plutil -lint app/Resources/Info.plist app/entitlements.plist probe/Info.plist 2>/dev/null || python3 -c "import plistlib,sys; [plistlib.load(open(p,'rb')) for p in sys.argv[1:]]; print('plists OK')" app/Resources/Info.plist app/entitlements.plist probe/Info.plist || fail=1
+          exit $fail
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers || true
+          xcodebuild -version || true
+          clang --version || true
+
+      - name: Install packaging deps (ldid, xz)
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+        run: |
+          mkdir -p "$HOME/bin"
+          if ! command -v ldid > /dev/null; then
+            url="https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_$(uname -m)"
+            curl -fsSL -o "$HOME/bin/ldid" "$url" || true
+            if file "$HOME/bin/ldid" 2>/dev/null | grep -q "Mach-O"; then
+              chmod +x "$HOME/bin/ldid"
+            else
+              rm -f "$HOME/bin/ldid"
+              brew install ldid
+            fi
+          fi
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          command -v xz > /dev/null || brew install xz || true
+
+      - name: Install RootHide Theos (git clone)
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS"
+          git -C "$THEOS" submodule update --init --recursive
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: Get iOS 16.5 SDK
+        run: |
+          mkdir -p "$HOME/theos/sdks"
+          cd "$HOME/theos/sdks"
+          curl -fsSL -o iPhoneOS16.5.sdk.tar.xz https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz
+          tar xf iPhoneOS16.5.sdk.tar.xz
+          ls -d iPhoneOS*.sdk
+
+      - name: Build the .deb (Xcode clang => versioned arm64e)
+        run: |
+          export THEOS="$HOME/theos"
+          export PATH="$HOME/bin:$PATH"
+          chmod 0755 layout/DEBIAN/postinst layout/DEBIAN/prerm
+          make clean || true
+          set -o pipefail
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS="arm64 arm64e" 2>&1 | tee build.log
+          ls -la packages/
+
+      - name: Gate (versioned arm64e slice, system libraries only; the app)
+        run: |
+          export PATH="$HOME/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/deb/data"
+          (cd "$RUNNER_TEMP/deb" && ar x "$GITHUB_WORKSPACE"/packages/*.deb && ls -la && tar tvf data.tar.* && tar xOf control.tar.* ./control \
+             && tar tvf control.tar.* && tar xf data.tar.* -C data)
+          DY=$(find "$RUNNER_TEMP/deb/data" -path "*DynamicLibraries/ClearAll.dylib" | head -1)
+          [ -n "$DY" ] || { echo "ClearAll.dylib is not in the package"; exit 1; }
+          lipo -detailed_info "$DY" || true
+          python3 tools/verify_dylib.py "$DY"
+          for arch in arm64 arm64e; do echo "--- $arch links:"; otool -arch $arch -L "$DY"; done
+          APPBIN=$(find "$RUNNER_TEMP/deb/data" -path "*ClearAllApp.app/ClearAllApp" | head -1)
+          [ -n "$APPBIN" ] || { echo "the app is not in the package"; exit 1; }
+          echo "app: $APPBIN"
+          ls -la "$(dirname "$APPBIN")"
+          lipo -info "$APPBIN"
+          otool -L "$APPBIN"
+          echo "--- the app's entitlements:"; ldid -e "$APPBIN" | tee "$RUNNER_TEMP/ent.xml"
+          grep -q "no-sandbox" "$RUNNER_TEMP/ent.xml" || { echo "the app was signed without its entitlements"; exit 1; }
+          case "$(lipo -archs "$APPBIN")" in arm64) ;; *) echo "the app should be arm64 only"; exit 1 ;; esac
+          plutil -p "$(dirname "$APPBIN")/Info.plist" | head -30
+
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clearall-build-log-${{ matrix.runner }}
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: clearall-roothide-deb-${{ matrix.runner }}
+          path: packages/*.deb
+
+  # Clear All in a simulator's SpringBoard, on the phone's iOS generation: real push notifications,
+  # a tap on the icon, restarts, the app started another way.
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain and simulator runtimes
+        run: |
+          xcodebuild -version || true
+          xcrun simctl list runtimes || true
+
+      - name: Get an iOS 16.4 simulator (the nearest to the phone's 16.5)
+        continue-on-error: true
+        timeout-minutes: 35
+        run: |
+          if xcrun simctl list runtimes | grep -q "iOS 16\.4"; then echo "already there"; exit 0; fi
+          xcodebuild -downloadPlatform iOS -buildVersion 16.4 || xcodebuild -downloadPlatform iOS -buildVersion 20E247 || true
+          xcrun simctl list runtimes || true
+
+      - name: Run Clear All in a simulator's SpringBoard
+        run: bash tools/sim_test.sh "$PWD/sim-out" 16.4
+
+      - name: Upload pictures and logs (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clearall-simulator-${{ matrix.runner }}
+          path: |
+            sim-out
+            !sim-out/ClearAll.dylib
+            !sim-out/ClearAll.dylib.dSYM
+            !sim-out/ClearAllApp.app
+            !sim-out/ClearAllProbe.app
+            !sim-out/run
+          if-no-files-found: ignore

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Take the icon away when the package is removed (not when it is upgraded).
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+  if [ -x /usr/bin/uicache ]; then /usr/bin/uicache -u /Applications/ClearAllApp.app || true; fi
+fi
+exit 0
