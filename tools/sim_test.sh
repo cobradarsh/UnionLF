@@ -36,12 +36,12 @@ echo "== build for the simulator ($ARCH)"
   codesign -f -s - "$OUT/ClearAll.dylib" || exit 1
   APP="$OUT/ClearAllApp.app"
   rm -rf "$APP" && mkdir -p "$APP"
-  xcrun --sdk iphonesimulator clang $FLAGS -framework UIKit -framework Foundation -o "$APP/ClearAllApp" app/main.m || exit 1
+  xcrun --sdk iphonesimulator clang $FLAGS -framework UIKit -framework Foundation -framework CoreGraphics -o "$APP/ClearAllApp" app/main.m || exit 1
   cp app/Resources/* "$APP/"
   codesign -f -s - "$APP" || exit 1
   PAPP="$OUT/ClearAllProbe.app"
   rm -rf "$PAPP" && mkdir -p "$PAPP"
-  xcrun --sdk iphonesimulator clang $FLAGS -framework UIKit -framework Foundation -framework UserNotifications -o "$PAPP/ClearAllProbe" probe/main.m || exit 1
+  xcrun --sdk iphonesimulator clang $FLAGS -framework UIKit -framework Foundation -framework CoreGraphics -framework UserNotifications -o "$PAPP/ClearAllProbe" probe/main.m || exit 1
   cp probe/Info.plist "$PAPP/Info.plist"
   codesign -f -s - "$PAPP" || exit 1
 ) > "$OUT/build.log" 2>&1
