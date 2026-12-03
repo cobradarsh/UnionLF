@@ -135,8 +135,15 @@ static BOOL ClearAllPostTest(NSString *bid, NSString *title, NSString *message, 
 }
 
 #if TARGET_OS_SIMULATOR
+// BulletinBoard's settings gateway (private), as far as the simulator test uses it
+@protocol ClearAllBBGateway <NSObject>
+- (instancetype)initWithQueue:(dispatch_queue_t)queue;
+- (void)getSectionInfoForSectionID:(NSString *)sectionID withCompletion:(void (^)(id info))completion;
+- (void)setSectionInfo:(id)info forSectionID:(NSString *)sectionID;
+@end
+
 static void ClearAllAllowNotifications(NSString *bid) {
-    static id gateway;
+    static id<ClearAllBBGateway> gateway;
     Class cls = NSClassFromString(@"BBSettingsGateway");
     if (!cls || ![cls instancesRespondToSelector:@selector(initWithQueue:)] ||
         ![cls instancesRespondToSelector:@selector(getSectionInfoForSectionID:withCompletion:)] ||
@@ -144,7 +151,7 @@ static void ClearAllAllowNotifications(NSString *bid) {
         ClearAllLog(@"allow %@: this iOS has no settings gateway of the known shape", bid);
         return;
     }
-    if (!gateway) gateway = [(NSObject *)[cls alloc] initWithQueue:dispatch_get_main_queue()];
+    if (!gateway) gateway = [(id<ClearAllBBGateway>)[cls alloc] initWithQueue:dispatch_get_main_queue()];
     [gateway getSectionInfoForSectionID:bid withCompletion:^(id info) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!info) { ClearAllLog(@"allow %@: no section yet (the app has not asked for permission)", bid); return; }
