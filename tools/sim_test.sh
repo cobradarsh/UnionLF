@@ -90,6 +90,7 @@ starts() { grep -c "started:" "$RUN/ClearAll.log" 2>/dev/null || echo 0; }
 touch "$RUN/clearall_test"
 xcrun simctl spawn "$UDID" launchctl setenv CLEARALL_DIR "$RUN"
 xcrun simctl spawn "$UDID" launchctl setenv CLEARALL_NO_GUARD 1
+xcrun simctl spawn "$UDID" launchctl setenv CLEARALL_PILL_IN_SHOTS 1     # the pill is a secure window: left out of screenshots otherwise
 load_sb() {
   local before; before=$(starts)
   xcrun simctl spawn "$UDID" launchctl setenv DYLD_INSERT_LIBRARIES "$OUT/ClearAll.dylib"

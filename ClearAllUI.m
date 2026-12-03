@@ -86,6 +86,10 @@ void ClearAllToast(NSString *title, NSString *detail) {
             window.rootViewController = [ClearAllToastController new];
             window.rootViewController.view.backgroundColor = UIColor.clearColor;
             window.rootViewController.view.userInteractionEnabled = NO;
+#if TARGET_OS_SIMULATOR
+            // a secure window is left out of screen captures: the simulator test wants to photograph the pill
+            if (!getenv("CLEARALL_PILL_IN_SHOTS"))
+#endif
             ClearAllSendBool(window, @"_setSecure:", YES);                 // drawn while the phone is locked too
         }
         UIView *host = window.rootViewController.view;
