@@ -178,9 +178,9 @@ cmd "impl launchFromIconView:withActions: IconManager" "impl _launchFromIconView
 grep -a -E "hooks:|implementing|    [A-Z]|state:" "$RUN/ClearAll.log" | cut -c25- | tail -8
 
 echo "== the icon"
-cmd "page last" "wait 1" "icon"
+cmd "page icon" "wait 1" "icon"
 shot 00-home-screen-icon
-echo "  $(last 'page:')"; echo "  $(last 'icon:')"
+echo "  $(last 'page')"; echo "  $(last 'icon:')"
 
 echo "== ShopDemo may notify"
 xcrun simctl launch "$UDID" "$PROBE" > /dev/null 2>&1 || echo "the probe app did not launch"
@@ -213,7 +213,7 @@ N3=$(wait_count 6)
 expect "six again before the tap" 6 "$N3"
 
 echo "== 3. a tap on the Clear All icon"
-cmd "home" "page last" "wait 1" "icon" "tap"
+cmd "home" "wait 1" "page icon" "wait 1" "icon" "tap"
 shot 02-after-tap-pill
 cmd "wait 1"
 N4=$(count_now)
@@ -262,7 +262,7 @@ N9=$(count_now)
 expect "and then the rest" 0 "$N9"
 
 echo "== 7. the pill, with nothing to clear and with a made-up count"
-cmd "home" "page last" "wait 1" "tap"
+cmd "home" "wait 1" "page icon" "wait 1" "tap"
 shot 05-pill-nothing-to-clear
 echo "  $(last 'clear (icon)')"
 cmd "wait 3" "toast All clear | 23 notifications cleared from 7 apps" "wait 0.6"

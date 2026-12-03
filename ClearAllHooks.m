@@ -77,6 +77,15 @@ static void ClearAllFindIn(UIView *view, Class iconViewClass, NSMutableArray *ou
     for (UIView *sub in view.subviews) ClearAllFindIn(sub, iconViewClass, out);
 }
 
+id ClearAllOurIcon(void) {
+    id model = ClearAllMsg(ClearAllIconManager(), @"iconModel");
+    for (NSString *sel in @[ @"expectedIconForDisplayIdentifier:", @"applicationIconForBundleIdentifier:", @"leafIconForIdentifier:" ]) {
+        id icon = ClearAllMsgObj(model, sel, CLEARALL_APP_ID);
+        if (icon) return icon;
+    }
+    return nil;
+}
+
 UIView *ClearAllFindIconView(void) {
     Class cls = NSClassFromString(@"SBIconView");
     NSMutableArray<UIView *> *found = [NSMutableArray array];
@@ -92,10 +101,6 @@ UIView *ClearAllFindIconView(void) {
     }
     if (found.firstObject) return found.firstObject;
     // not in a window: ask the icon manager for one
-    id mgr = ClearAllIconManager();
-    id model = ClearAllMsg(mgr, @"iconModel");
-    id icon = ClearAllMsgObj(model, @"expectedIconForDisplayIdentifier:", CLEARALL_APP_ID)
-           ?: ClearAllMsgObj(model, @"applicationIconForBundleIdentifier:", CLEARALL_APP_ID);
-    id view = ClearAllMsgObj(mgr, @"firstIconViewForIcon:", icon);
+    id view = ClearAllMsgObj(ClearAllIconManager(), @"firstIconViewForIcon:", ClearAllOurIcon());
     return [view isKindOfClass:UIView.class] ? view : nil;
 }

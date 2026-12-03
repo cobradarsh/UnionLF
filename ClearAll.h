@@ -74,6 +74,7 @@ BOOL ClearAllIsOurIconView(id _Nullable iconView);
 void ClearAllIconTapped(id _Nullable iconView, NSString *where);
 UIView *_Nullable ClearAllFindIconView(void);                // the Clear All icon on the Home Screen (tests)
 id _Nullable ClearAllIconManager(void);
+id _Nullable ClearAllOurIcon(void);                          // the Clear All app's icon in the icon model
 
 #pragma mark - ClearAllUI.m
 

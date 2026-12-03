@@ -11,7 +11,7 @@
         clear                           clear, as a tap on the icon does (without the icon)
         icon                            is the Clear All icon there, where, which class
         tap                             tap the Clear All icon through SpringBoard's own tap handling
-        page <n> | page last            scroll the Home Screen to that page
+        page icon | page next | page <n>  scroll the Home Screen to the Clear All icon / the next page / page n
         launch                          start the Clear All app the way Spotlight would
         home                            go to the Home Screen
         cover on|off                    pull down / put away the notification list
@@ -240,14 +240,22 @@ static double ClearAllRunLine(NSString *raw) {
         } else if ([cmd isEqualToString:@"page"] && a1) {
             id mgr = ClearAllIconManager();
             id rfc = ClearAllMsg(mgr, @"rootFolderController");
-            id lists = ClearAllMsg(ClearAllMsg(mgr, @"rootFolder"), @"lists");
-            long long n = [lists respondsToSelector:@selector(count)] ? (long long)[lists count] : 0;
-            long long want = [a1 isEqualToString:@"last"] ? n - 1 : a1.longLongValue;
-            SEL s = NSSelectorFromString(@"setCurrentPageIndex:animated:");
-            if (want >= 0 && ClearAllShape(rfc, s, "Bcv", 2) && ClearAllArgIs(rfc, s, 2, "qQiIlL")) {
-                ((BOOL (*)(id, SEL, long long, BOOL))objc_msgSend)(rfc, s, want, YES);
-                ClearAllLog(@"page: %lld of %lld (now %lld)", want, n, ClearAllIntMsg(rfc, @"currentPageIndex", -1));
-            } else ClearAllLog(@"page: cannot (controller %@, %lld page(s))", NSStringFromClass([rfc class]), n);
+            long long now = ClearAllIntMsg(rfc, @"currentPageIndex", -1);
+            if ([a1 isEqualToString:@"icon"]) {
+                id icon = ClearAllOurIcon();
+                SEL s = NSSelectorFromString(@"scrollToIconListContainingIcon:animate:");
+                if (icon && ClearAllShape(mgr, s, "v", 2)) {
+                    ((void (*)(id, SEL, id, BOOL))objc_msgSend)(mgr, s, icon, NO);
+                    ClearAllLog(@"page icon: %@ scrolled (page %lld -> %lld)", NSStringFromClass([icon class]), now, ClearAllIntMsg(rfc, @"currentPageIndex", -1));
+                } else ClearAllLog(@"page icon: cannot (icon %@, scroll call %d)", NSStringFromClass([icon class]), (int)ClearAllShape(mgr, s, "v", 2));
+            } else {
+                long long want = [a1 isEqualToString:@"next"] ? now + 1 : a1.longLongValue;
+                SEL s = NSSelectorFromString(@"setCurrentPageIndex:animated:");
+                if (ClearAllShape(rfc, s, "Bcv", 2) && ClearAllArgIs(rfc, s, 2, "qQiIlL")) {
+                    ((BOOL (*)(id, SEL, long long, BOOL))objc_msgSend)(rfc, s, want, NO);
+                    ClearAllLog(@"page: %lld -> asked %lld, now %lld", now, want, ClearAllIntMsg(rfc, @"currentPageIndex", -1));
+                } else ClearAllLog(@"page: cannot (controller %@)", NSStringFromClass([rfc class]));
+            }
             delay = 1.2;
         } else if ([cmd isEqualToString:@"home"]) {
             SEL s = NSSelectorFromString(@"_simulateHomeButtonPressWithCompletion:");
