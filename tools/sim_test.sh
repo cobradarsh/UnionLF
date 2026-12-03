@@ -156,12 +156,18 @@ wait_count() {                                        # wait_count <n> [tries]: 
   done
   echo "$n"
 }
-push() {
+push() {                                              # push <title> <body> [badge]
+  local badge=""
+  [ -n "${3:-}" ] && badge=", \"badge\": $3"
   cat > "$RUN/push.json" <<EOF
-{ "aps": { "alert": { "title": "$1", "body": "$2" }, "sound": "default", "category": "offer" } }
+{ "aps": { "alert": { "title": "$1", "body": "$2" }, "sound": "default", "category": "offer"$badge } }
 EOF
   xcrun simctl push "$UDID" "$PROBE" "$RUN/push.json" > /dev/null 2>&1 || echo "  (simctl push failed)"
   sleep 2
+}
+badges_now() {                                        # how many apps show a badge now
+  cmd "badges apps"
+  last 'badges: ' | sed -n 's/^badges: \([0-9][0-9]*\) app.*/\1/p'
 }
 FAILED=0
 pass() { echo "PASS  $1"; }
@@ -194,11 +200,14 @@ echo "== 1. notifications from two apps: 4 real pushes, 2 made in SpringBoard"
 push "Order shipped" "Your parcel is on its way."
 push "Sale tonight" "Up to 40% off from 8 PM."
 push "Price drop" "An item in your cart is cheaper."
-push "Delivered" "Your parcel was left at the door."
-cmd "notify $SAFARI Reading list | Two articles saved." "notify $SAFARI Tab sync | Tabs from your Mac."
+push "Delivered" "Your parcel was left at the door." 3
+cmd "notify $SAFARI Reading list | Two articles saved." "notify $SAFARI Tab sync | Tabs from your Mac." "badge $SAFARI 5"
 N1=$(wait_count 6)
 expect "six notifications are held" 6 "$N1"
 echo "  $(last 'state: ')"
+B1=$(badges_now)
+expect "two apps show a badge (ShopDemo's from a push, Safari's set in SpringBoard)" 2 "$B1"
+echo "  $(last 'badges: ')"
 cmd "cover on" "wait 2"
 shot 01-notification-centre
 cmd "cover off" "wait 1.5"
@@ -208,6 +217,10 @@ load_sb || { echo "SpringBoard did not come back with Clear All"; fail "restart 
 N2=$(wait_count 4 10)
 expect "the 4 real pushes are back after a restart" 4 "$N2"
 echo "  $(last 'state: ')"
+badges_now > /dev/null
+echo "  $(last 'badges: ')"
+if last 'badges: ' | grep -q "$PROBE=3"; then pass "the pushed badge is back after a restart too"; else fail "the pushed badge did not survive a restart (control)"; fi
+cmd "badge $SAFARI 5"
 cmd "notify $SAFARI Reading list | Two articles saved." "notify $SAFARI Tab sync | Tabs from your Mac."
 N3=$(wait_count 6)
 expect "six again before the tap" 6 "$N3"
@@ -220,6 +233,9 @@ N4=$(count_now)
 expect "nothing is left after the tap" 0 "$N4"
 echo "  $(last 'clear (')"
 check "the tap went through SpringBoard's own icon handling" "clear (icon): 6 of 6 from 2 app(s)"
+check "both badges went with them" "badges 2 of 2 cleared"
+B4=$(badges_now)
+expect "no badge left after the tap" 0 "$B4"
 if [ -f "$RUN/ClearAllApp.log" ]; then fail "the tap started the Clear All app: $(cat "$RUN/ClearAllApp.log" | tr '\n' ' ')"; else pass "the tap did not start the app"; fi
 cmd "cover on" "wait 2"
 shot 03-notification-centre-empty
@@ -231,11 +247,14 @@ sleep 6
 N5=$(wait_count 0 4)
 expect "still nothing after a restart (cleared for good, not just hidden)" 0 "$N5"
 echo "  $(last 'state: ')"
+B5=$(badges_now)
+expect "and no badge came back after the restart" 0 "$B5"
+echo "  $(last 'badges: ')"
 
 echo "== 5. the app started some other way (as from Spotlight)"
 push "Back in stock" "The shoes you liked are back."
 push "Coupon" "Use SAVE10 at checkout."
-push "Reminder" "Your cart is waiting."
+push "Reminder" "Your cart is waiting." 2
 cmd "notify $SAFARI Shared with you | A link from a friend."
 N6=$(wait_count 4)
 expect "four before the app starts" 4 "$N6"
@@ -245,6 +264,8 @@ N7=$(wait_count 0 3)
 expect "nothing left after the app asked" 0 "$N7"
 echo "  $(last 'clear (app)')"
 check "SpringBoard cleared for the app" "clear (app): 4 of 4"
+B7=$(badges_now)
+expect "no badge left after the app asked" 0 "$B7"
 if grep -q "SpringBoard answered" "$RUN/ClearAllApp.log" 2>/dev/null; then pass "the app got the answer and stepped back"; else fail "the app got no answer: $(cat "$RUN/ClearAllApp.log" 2>/dev/null | tr '\n' ' ')"; fi
 cat "$RUN/ClearAllApp.log" 2>/dev/null | sed 's/^/  app: /'
 
@@ -265,7 +286,7 @@ echo "== 7. the pill, with nothing to clear and with a made-up count"
 cmd "home" "wait 1" "page icon" "wait 1" "tap"
 shot 05-pill-nothing-to-clear
 echo "  $(last 'clear (icon)')"
-cmd "wait 3" "toast All clear | 23 notifications cleared from 7 apps" "wait 0.6"
+cmd "wait 3" "toast All clear | 23 notifications and 4 badges cleared" "wait 0.6"
 shot 06-pill
 
 echo "== checks"

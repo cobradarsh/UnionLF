@@ -3,7 +3,7 @@
     Clear All puts one icon on the Home Screen. Tapping it clears every notification of every
     app: the Lock Screen's, Notification Centre's, scheduled summaries, the lot, the same way
     iOS's own Clear button does (so they are gone for good and do not come back after a
-    respring). A gold pill says how many went.
+    respring), and every app's badge. A gold pill says how many went.
 
     Two parts:
       ClearAll.dylib     in SpringBoard: catches the tap on the icon, does the clearing, the pill
@@ -16,7 +16,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-#define CLEARALL_VERSION     @"1.0.0"
+#define CLEARALL_VERSION     @"1.0.1"
 #define CLEARALL_APP_ID      @"com.adarsh.clearall"
 #define CLEARALL_NOTE_CLEAR  "com.adarsh.clearall/clear"     // the app -> SpringBoard: clear everything
 #define CLEARALL_NOTE_DONE   "com.adarsh.clearall/done"      // SpringBoard -> the app: done
@@ -62,6 +62,8 @@ BOOL ClearAllHook(NSString *className, NSString *selName, IMP replacement, IMP _
 // Tests: while set, only the notifications of this app are touched by any clearing.
 @property (nonatomic, copy, nullable) NSString *testScope;
 - (NSString *)debugState:(BOOL)withApps;
+- (NSString *)debugBadges:(BOOL)withApps;
+- (NSArray *)badgedApplications;                         // SBApplications whose icon shows a badge (within the test scope)
 @property (nonatomic, readonly, nullable) id dispatcher;
 @end
 

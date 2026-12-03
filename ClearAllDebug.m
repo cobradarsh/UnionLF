@@ -7,7 +7,9 @@
         notify <bundle id> <title> | <text>
                                         a test notification for that app, made inside SpringBoard (no bulletin)
         burst <bundle id> <n>           n of them at once
-        scope <bundle id> | scope off   while set, clearing touches only that app's notifications
+        scope <bundle id> | scope off   while set, clearing touches only that app's notifications and badge
+        badges [apps]                   how many apps show a badge (apps: which, with the value)
+        badge <bundle id> <n> | none    set an app's badge (a test badge on Clear All's own icon)
         clear                           clear, as a tap on the icon does (without the icon)
         icon                            is the Clear All icon there, where, which class
         tap                             tap the Clear All icon through SpringBoard's own tap handling
@@ -213,6 +215,13 @@ static double ClearAllRunLine(NSString *raw) {
             NSInteger n = MAX(1, MIN(500, words[2].integerValue)), made = 0;
             for (NSInteger i = 0; i < n; i++) if (ClearAllPostTest(a1, [NSString stringWithFormat:@"Test %ld of %ld", (long)i + 1, (long)n], @"Clear All test.", NO)) made++;
             ClearAllLog(@"burst: %ld test notification(s) for %@", (long)made, a1);
+        } else if ([cmd isEqualToString:@"badges"]) {
+            ClearAllLog(@"%@", [engine debugBadges:[a1 isEqualToString:@"apps"]]);
+        } else if ([cmd isEqualToString:@"badge"] && words.count >= 3) {
+            id app = ClearAllMsgObj(ClearAllShared(@"SBApplicationController"), @"applicationWithBundleIdentifier:", a1);
+            id value = [words[2] isEqualToString:@"none"] ? nil : @(words[2].integerValue);
+            BOOL ok = ClearAllSendObj(app, @"setBadgeValue:", value);
+            ClearAllLog(@"badge %@: %@ (now %@)", a1, ok ? @"set" : @"cannot", ClearAllMsg(app, @"badgeValue"));
         } else if ([cmd isEqualToString:@"scope"]) {
             engine.testScope = (!a1 || [a1 isEqualToString:@"off"]) ? nil : a1;
             ClearAllLog(@"scope: %@", engine.testScope ?: @"off (everything)");

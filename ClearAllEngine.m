@@ -138,6 +138,41 @@ static NSUInteger ClearAllAppCount(NSArray *requests) {
     return apps.count;
 }
 
+#pragma mark - badges
+
+// An app's badge (the number or dot on its icon) is SpringBoard's own: -[SBApplication setBadgeValue:] shows it and
+// keeps it (FrontBoard's application data store, key SBApplicationBadgeKey), and it is where an app's own
+// "badge = 0" ends up too. Clearing notifications leaves badges alone, so they are cleared here as well.
+static BOOL ClearAllBadgeShows(id value) {
+    if (!value) return NO;
+    if ([value isKindOfClass:NSNumber.class]) return [value integerValue] != 0;
+    if ([value isKindOfClass:NSString.class]) return [value length] > 0 && ![value isEqualToString:@"0"];
+    return YES;
+}
+
+- (NSArray *)badgedApplications {
+    id all = ClearAllMsg(ClearAllShared(@"SBApplicationController"), @"allApplications");
+    if ([all isKindOfClass:NSSet.class]) all = [all allObjects];
+    NSMutableArray *out = [NSMutableArray array];
+    if (![all isKindOfClass:NSArray.class]) return out;
+    NSString *scope = self.testScope;
+    for (id app in (NSArray *)all) {
+        if (scope.length && ![ClearAllStr(app, @"bundleIdentifier") isEqualToString:scope]) continue;
+        if (ClearAllBadgeShows(ClearAllMsg(app, @"badgeValue"))) [out addObject:app];
+    }
+    return out;
+}
+
+- (NSUInteger)_clearBadges:(NSArray *)apps {
+    NSUInteger n = 0;
+    for (id app in apps) {
+        if (!ClearAllSendObj(app, @"setBadgeValue:", nil)) continue;
+        if (ClearAllBadgeShows(ClearAllMsg(app, @"badgeValue"))) ClearAllSendObj(app, @"setBadgeValue:", @0);
+        if (!ClearAllBadgeShows(ClearAllMsg(app, @"badgeValue"))) n++;
+    }
+    return n;
+}
+
 #pragma mark - clearing
 
 // Returns how many were handed over (cleared for good + withdrawn).
@@ -186,22 +221,36 @@ static NSUInteger ClearAllAppCount(NSArray *requests) {
     NSMutableArray<NSString *> *note = [NSMutableArray array];
     BOOL found = ![lists hasPrefix:@"no list"];
     if (requests.count) [self _clearRequests:requests note:note];
+    NSArray *badged = [self badgedApplications];
+    NSUInteger badgesBefore = badged.count;
+    if (badged.count) [self _clearBadges:badged];
 
     void (^finish)(NSUInteger, NSString *) = ^(NSUInteger left, NSString *second) {
         NSUInteger cleared = before > left ? before - left : 0;
-        ClearAllLog(@"clear (%@): %lu of %lu from %lu app(s) in %.2f s · %@ · %@%@ · %lu left", where, (unsigned long)cleared, (unsigned long)before,
-                    (unsigned long)apps, CFAbsoluteTimeGetCurrent() - began, lists ?: @"?", note.count ? [note componentsJoinedByString:@", "] : @"nothing to do",
-                    second ?: @"", (unsigned long)left);
+        NSUInteger badgesLeft = [self badgedApplications].count;
+        NSUInteger badgesGone = badgesBefore > badgesLeft ? badgesBefore - badgesLeft : 0;
+        ClearAllLog(@"clear (%@): %lu of %lu from %lu app(s) in %.2f s · %@ · %@%@ · %lu left · badges %lu of %lu cleared", where, (unsigned long)cleared,
+                    (unsigned long)before, (unsigned long)apps, CFAbsoluteTimeGetCurrent() - began, lists ?: @"?",
+                    note.count ? [note componentsJoinedByString:@", "] : @"nothing to do", second ?: @"", (unsigned long)left,
+                    (unsigned long)badgesGone, (unsigned long)badgesBefore);
+        NSString *what = cleared == 1 ? @"1 notification" : [NSString stringWithFormat:@"%lu notifications", (unsigned long)cleared];
+        NSString *dots = badgesGone == 1 ? @"1 badge" : [NSString stringWithFormat:@"%lu badges", (unsigned long)badgesGone];
         if (!found) {
-            ClearAllToast(@"Clear All", @"Couldn't reach the notification list");
-            ClearAllHaptic(NO);
+            ClearAllToast(@"Clear All", badgesGone ? [NSString stringWithFormat:@"%@ cleared; couldn't reach the notification list", dots]
+                                                   : @"Couldn't reach the notification list");
+            ClearAllHaptic(badgesGone > 0);
+        } else if (cleared > 0 && badgesGone > 0) {
+            ClearAllToast(@"All clear", [NSString stringWithFormat:@"%@ and %@ cleared", what, dots]);
+            ClearAllHaptic(YES);
         } else if (cleared > 0) {
-            NSString *what = cleared == 1 ? @"1 notification" : [NSString stringWithFormat:@"%lu notifications", (unsigned long)cleared];
             NSString *from = apps <= 1 ? @"" : [NSString stringWithFormat:@" from %lu apps", (unsigned long)apps];
             ClearAllToast(@"All clear", [NSString stringWithFormat:@"%@ cleared%@", what, from]);
             ClearAllHaptic(YES);
+        } else if (badgesGone > 0) {
+            ClearAllToast(@"All clear", [NSString stringWithFormat:@"%@ cleared", dots]);
+            ClearAllHaptic(YES);
         } else {
-            ClearAllToast(@"All clear", left ? @"These notifications can't be cleared" : @"No notifications to clear");
+            ClearAllToast(@"All clear", left ? @"These notifications can't be cleared" : @"No notifications or badges to clear");
             ClearAllHaptic(NO);
         }
         ClearAllLogFlush();
@@ -252,6 +301,14 @@ static NSUInteger ClearAllAppCount(NSArray *requests) {
     if (withApps) {
         for (NSString *b in [by.allKeys sortedArrayUsingSelector:@selector(compare:)]) [s appendFormat:@" · %@ %@", b, by[b]];
     }
+    [s appendFormat:@" · %@", [self debugBadges:withApps]];
+    return s;
+}
+
+- (NSString *)debugBadges:(BOOL)withApps {
+    NSArray *apps = [self badgedApplications];
+    NSMutableString *s = [NSMutableString stringWithFormat:@"badges: %lu app(s) with a badge", (unsigned long)apps.count];
+    if (withApps) for (id app in apps) [s appendFormat:@" · %@=%@", ClearAllStr(app, @"bundleIdentifier"), ClearAllMsg(app, @"badgeValue")];
     return s;
 }
 
