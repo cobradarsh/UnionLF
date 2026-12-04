@@ -15,6 +15,8 @@
 //   pictap [n]            what a tap on the button of the n-th picture with a button does (default the first)
 //   pichold [n]           the same for a hold on that button (the menu)
 //   scan                  everything on screen drawn as a large image, known to VidGrab or not
+//   item                  each video on screen: the address its player was given, the app's loader, its access log
+//   grab [n]              download the n-th video on screen into the work folder only (not Photos): "Fetched: …"
 //   buttons               how many download buttons are drawn, and how many of them where none belongs
 //                         (the keyboard's window, GIF Stash's panel); which windows hold players
 //   recognizers [where]   every recognizer (iOS's own too) and interaction on the views under that point
@@ -284,6 +286,62 @@ static void VGRunLine(NSString *line) {
                 });
             });
             return;
+        }
+    } else if ([command isEqualToString:@"item"] || [command isEqualToString:@"grab"]) {
+        // the players on screen, in the order "layers" lists them
+        NSMutableArray<AVPlayerLayer *> *shown = [NSMutableArray new];
+        NSMutableArray<UIWindow *> *homes = [NSMutableArray new];
+        for (AVPlayerLayer *layer in VGKnownPlayerLayers()) {
+            for (UIWindow *window in VGAppWindows()) {
+                if (CGRectIsNull(VGLayerFrameInWindow(layer, window))) continue;
+                [shown addObject:layer];
+                [homes addObject:window];
+                break;
+            }
+        }
+        NSUInteger wanted = (NSUInteger)MAX(0, rest.integerValue);
+        if (rest.length && [rest rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location != NSNotFound) {
+            // a player named by (part of) the address it was given, e.g. "grab vdr://load"
+            wanted = NSNotFound;
+            for (NSUInteger i = 0; i < shown.count; i++) {
+                AVAsset *asset = shown[i].player.currentItem.asset;
+                NSString *address = [asset isKindOfClass:AVURLAsset.class] ? ((AVURLAsset *)asset).URL.absoluteString : @"";
+                if ([address containsString:rest]) { wanted = i; break; }
+            }
+        }
+        if ([command isEqualToString:@"grab"]) {
+            // a real download of that video, kept in the work folder only (not Photos, not shared)
+            VGSource *source = wanted < shown.count ? VGSourceForPlayerLayer(shown[wanted]) : nil;
+            VGLog(@"grab %lu: %@", (unsigned long)wanted, source ? VGShort(source, YES) : @"no such video on screen");
+            if (source) VGStartDownload(source, VGDeliverNothing, nil, homes[wanted]);
+        } else {
+            VGLog(@"item: %lu players on screen", (unsigned long)shown.count);
+            for (NSUInteger i = 0; i < shown.count && i < 4; i++) {
+                AVPlayerItem *item = shown[i].player.currentItem;
+                AVAsset *asset = item.asset;
+                NSString *address = [asset isKindOfClass:AVURLAsset.class] ? ((AVURLAsset *)asset).URL.absoluteString : NSStringFromClass(asset.class);
+                id loader = [asset isKindOfClass:AVURLAsset.class] ? ((AVURLAsset *)asset).resourceLoader.delegate : nil;
+                NSError *problem = nil;
+                AVKeyValueStatus tracks = [asset statusOfValueForKey:@"tracks" error:&problem];
+                NSString *trackText = tracks == AVKeyValueStatusLoaded
+                    ? [NSString stringWithFormat:@"%lu video, %lu sound", (unsigned long)[asset tracksWithMediaType:AVMediaTypeVideo].count,
+                       (unsigned long)[asset tracksWithMediaType:AVMediaTypeAudio].count]
+                    : [NSString stringWithFormat:@"not loaded (%ld)", (long)tracks];
+                VGLog(@"    %lu: %@; loader %@; tracks %@; picture %.0fx%.0f; %.1f s", (unsigned long)i, address,
+                      loader ? NSStringFromClass([loader class]) : @"none", trackText, item.presentationSize.width, item.presentationSize.height,
+                      CMTIME_IS_NUMERIC(item.duration) ? CMTimeGetSeconds(item.duration) : -1.0);
+                NSArray<AVPlayerItemAccessLogEvent *> *events = item.accessLog.events;
+                NSUInteger from = events.count > 3 ? events.count - 3 : 0;
+                for (NSUInteger e = from; e < events.count; e++) {
+                    AVPlayerItemAccessLogEvent *event = events[e];
+                    VGLog(@"       access %lu/%lu: %@ (server %@, %.0f kbps, %ld requests, %@)", (unsigned long)e + 1, (unsigned long)events.count,
+                          event.URI ?: @"-", event.serverAddress ?: @"-", event.indicatedBitrate / 1000, (long)event.numberOfMediaRequests,
+                          event.playbackType ?: @"-");
+                }
+                AVPlayerItemErrorLogEvent *last = item.errorLog.events.lastObject;
+                if (last) VGLog(@"       error: %ld %@ %@ (%@)", (long)last.errorStatusCode, last.errorDomain, last.errorComment ?: @"", last.URI ?: @"-");
+                VGLog(@"       VidGrab takes: %@", VGShort(VGSourceForPlayerLayer(shown[i]), YES));
+            }
         }
     } else if ([command isEqualToString:@"buttons"]) {
         // every download button drawn, in whatever window: none belongs in the keyboard's window or in GIF Stash's panel

@@ -348,6 +348,21 @@ static void PictureAddressTests(void) {
     Check(VGPictureCandidateURLs([NSURL URLWithString:@"data:image/png;base64,AAAA"]).count == 0, @"a data: address is not fetched");
 }
 
+static void VideoAddressTests(void) {
+    printf("== video addresses\n");
+    NSURL *(^u)(NSString *) = ^NSURL *(NSString *s) { return [NSURL URLWithString:s]; };
+    Check(!VGLooksLikeWebHost(u(@"vdr://load")) && !VGIsWebURL(u(@"vdr://load")), @"vdr://load is the app's own address (Reddit), not a server");
+    Check(VGLooksLikeWebHost(u(@"reddit-hls://v.redd.it/abc/HLSPlaylist.m3u8")), @"a made-up scheme in front of a real server's name still counts");
+    Check(VGIsWebURL(u(@"https://v.redd.it/abc/HLS_540.m3u8")) && !VGIsWebURL(u(@"file:///tmp/a.mp4")), @"web addresses are http(s) with a host");
+    NSString *master = VGRedditMasterURL(u(@"https://v.redd.it/abc123/HLS_540.m3u8?a=1&v=1")).absoluteString;
+    Check([master isEqualToString:@"https://v.redd.it/abc123/HLSPlaylist.m3u8?a=1&v=1"], [@"one quality of a Reddit video → its full list: " stringByAppendingString:master ?: @"nil"]);
+    master = VGRedditMasterURL(u(@"https://v.redd.it/abc123/DASH_720.mp4")).absoluteString;
+    Check([master isEqualToString:@"https://v.redd.it/abc123/HLSPlaylist.m3u8"], [@"a Reddit picture-only file → its full list: " stringByAppendingString:master ?: @"nil"]);
+    Check(VGRedditMasterURL(u(@"https://v.redd.it/abc123/HLSPlaylist.m3u8")) == nil, @"the full list is left as it is");
+    Check(VGRedditMasterURL(u(@"https://v.redd.it/abc123/DASH_AUDIO_128.mp4")) != nil, @"Reddit's sound-only file also leads to the full list");
+    Check(VGRedditMasterURL(u(@"https://example.com/abc/HLS_540.m3u8")) == nil, @"other servers' lists are left alone");
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         setvbuf(stdout, NULL, _IONBF, 0);                   // every line at once: a run that stalls shows where
@@ -356,6 +371,7 @@ int main(int argc, const char *argv[]) {
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
         PlaylistTests();
         PictureAddressTests();
+        VideoAddressTests();
 
         NSString *apple = @"https://devstreaming-cdn.apple.com/videos/streaming/examples";
         NSArray *streams = @[

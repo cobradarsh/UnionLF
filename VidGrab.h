@@ -15,7 +15,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-#define VG_VERSION @"2.2.7"
+#define VG_VERSION @"2.2.8"
 
 #pragma mark - core (VGCore.m)
 
@@ -182,6 +182,9 @@ NSDictionary *VGDescribeFile(NSURL *file);
 @property (nonatomic) BOOL isPicture;
 @property (nonatomic, strong, nullable) id picture;          // the UIImage on screen (pictures only)
 @property (nonatomic) NSInteger pictureWidth, pictureHeight; // its pixels
+/// The app plays this video through an address only it answers (Reddit's vdr://load): url is where the player
+/// really fetched from (its access log), or nil, and then the video is copied out of the player (asset).
+@property (nonatomic) BOOL inAppOnly;
 @property (nonatomic, readonly) BOOL looksLikeHLS;
 @property (nonatomic, readonly) NSString *shortName;         // "video.twimg.com · m3u8", "picture · i.pinimg.com · 474×711"
 @end
@@ -189,6 +192,15 @@ NSDictionary *VGDescribeFile(NSURL *file);
 /// The addresses to try for a picture, the largest first: apps load pictures in a size that fits
 /// the screen, and some image servers hand out the original under a related address.
 NSArray<NSURL *> *VGPictureCandidateURLs(NSURL *url);
+
+/// http or https, with a host.
+BOOL VGIsWebURL(NSURL *_Nullable url);
+/// Any scheme, with a host that has a dot in it (v.redd.it): an app's own scheme in front of a real server's
+/// name. "vdr://load" has none: no server has that name, the app answers it itself.
+BOOL VGLooksLikeWebHost(NSURL *_Nullable url);
+/// Reddit plays one quality of a v.redd.it video (an HLS_540.m3u8 list, a DASH_720.mp4 file without sound);
+/// the full list of that video, with every quality and the sound, is its HLSPlaylist.m3u8. nil for others.
+NSURL *_Nullable VGRedditMasterURL(NSURL *_Nullable url);
 
 @interface VGJob : NSObject
 - (instancetype)initWithSource:(VGSource *)source;

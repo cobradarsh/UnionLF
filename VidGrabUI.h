@@ -13,6 +13,8 @@ NSString *VGCaptureHookSummary(void);
 NSArray<AVPlayerLayer *> *VGKnownPlayerLayers(void);
 /// What the layer's player is playing, when it is something VidGrab can save.
 VGSource *_Nullable VGSourceForPlayerLayer(AVPlayerLayer *layer);
+/// Where the player really fetched from, as its access log tells (newest web address first), or nil.
+NSURL *_Nullable VGAccessLogURL(AVPlayerItem *item);
 /// The layer's frame in its window, CGRectNull when it is not on screen in that window.
 CGRect VGLayerFrameInWindow(CALayer *layer, UIWindow *window);
 /// The player layer with a video under this point of the window.

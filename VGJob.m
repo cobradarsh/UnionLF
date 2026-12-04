@@ -17,7 +17,7 @@
         if (self.pictureWidth > 0 && self.pictureHeight > 0) [parts addObject:[NSString stringWithFormat:@"%ld×%ld", (long)self.pictureWidth, (long)self.pictureHeight]];
         return [parts componentsJoinedByString:@" · "];
     }
-    if (!self.url) return self.asset ? @"video on this iPhone" : @"video";
+    if (!self.url) return self.inAppOnly ? @"the app's own player" : (self.asset ? @"video on this iPhone" : @"video");
     if (self.url.isFileURL) return @"video on this iPhone";
     NSString *extension = self.url.pathExtension.lowercaseString;
     NSString *kind = self.looksLikeHLS ? @"stream" : (extension.length && extension.length <= 4 ? extension : @"video");
@@ -25,6 +25,31 @@
 }
 
 @end
+
+#pragma mark - addresses
+
+BOOL VGIsWebURL(NSURL *url) {
+    NSString *scheme = url.scheme.lowercaseString;
+    return url.host.length && ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]);
+}
+
+BOOL VGLooksLikeWebHost(NSURL *url) {
+    NSString *host = url.host;
+    return host.length > 2 && [host containsString:@"."] && ![host hasPrefix:@"."] && ![host hasSuffix:@"."];
+}
+
+NSURL *VGRedditMasterURL(NSURL *url) {
+    if (!VGIsWebURL(url) || ![url.host.lowercaseString isEqualToString:@"v.redd.it"]) return nil;
+    NSArray<NSString *> *pieces = url.pathComponents;                  // "/", <id>, <file>
+    if (pieces.count < 3) return nil;
+    NSString *file = pieces.lastObject, *extension = file.pathExtension.lowercaseString;
+    BOOL oneQuality = ([extension isEqualToString:@"m3u8"] && ![file isEqualToString:@"HLSPlaylist.m3u8"])
+                      || ([extension isEqualToString:@"mp4"] && [file hasPrefix:@"DASH_"]);
+    if (!oneQuality) return nil;
+    NSURLComponents *parts = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:YES];
+    parts.path = [NSString stringWithFormat:@"/%@/HLSPlaylist.m3u8", pieces[1]];    // the query (its signature) stays
+    return parts.URL;
+}
 
 #pragma mark - where a picture's original is
 
@@ -178,6 +203,11 @@ NSArray<NSURL *> *VGPictureCandidateURLs(NSURL *url) {
     if (!url || url.isFileURL) return url;
     NSString *scheme = url.scheme.lowercaseString;
     if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) {
+        if (!VGLooksLikeWebHost(url)) {
+            // vdr://load and the like: the app answers that address itself, there is no server to ask
+            [self note:@"%@://%@ is the app's own address", scheme, url.host ?: @""];
+            return nil;
+        }
         NSURLComponents *parts = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:YES];
         parts.scheme = [scheme hasSuffix:@"http"] ? @"http" : @"https";
         if (parts.URL) {
@@ -206,9 +236,37 @@ NSArray<NSURL *> *VGPictureCandidateURLs(NSURL *url) {
     return text;
 }
 
+/// Reddit's full list for a v.redd.it video that the app plays in one quality (nil when there is none, or it
+/// cannot be read): every quality, and the sound that the one-quality address lacks.
+- (NSString *)redditMasterFor:(NSURL *)url base:(NSURL **)base {
+    NSURL *master = VGRedditMasterURL(url);
+    if (!master) return nil;
+    if (_playlistText && [_playlistURL isEqual:master]) {
+        *base = master;
+        return _playlistText;
+    }
+    NSError *problem = nil;
+    NSString *text = [self textAtURL:master error:&problem];
+    if (!text || !VGTextIsMaster(text)) {
+        [self note:@"Reddit's full list could not be read (%@), taking the address the app played", problem.localizedDescription ?: @"not a list of qualities"];
+        return nil;
+    }
+    [self note:@"Reddit's full list instead of the one quality the app played"];
+    *base = master;
+    return text;
+}
+
 - (void)loadVariants:(void (^)(NSArray<VGVariant *> *, NSError *))completion {
     dispatch_async(_queue, ^{
         NSURL *url = [self webURL];
+        NSURL *masterURL = nil;
+        NSString *masterText = url ? [self redditMasterFor:url base:&masterURL] : nil;
+        if (masterText) {
+            self->_playlistText = masterText;
+            self->_playlistURL = masterURL;
+            completion(VGParseMaster(masterText, masterURL).variants, nil);
+            return;
+        }
         VGSource *probe = [VGSource new];
         probe.url = url;
         if (!url || url.isFileURL || !probe.looksLikeHLS) {
@@ -233,6 +291,13 @@ NSArray<NSURL *> *VGPictureCandidateURLs(NSURL *url) {
         NSURL *file = nil;
         @try {
             file = [self run:&error];
+            // an app that feeds its player itself: what its access log named did not come down, so the
+            // video is copied out of the player instead (it reads through the app's own loader)
+            if (!file && !self.cancelled && self->_source.inAppOnly && self->_source.url && self->_source.asset && self->_work) {
+                [self note:@"the address in the player's log failed (%@), copying from the player", error.localizedDescription ?: @"?"];
+                error = nil;
+                file = [self exportAsset:self->_source.asset error:&error];
+            }
         } @catch (NSException *exception) {
             error = VGError(VGErrorMedia, [NSString stringWithFormat:@"VidGrab stumbled: %@", exception.reason ?: exception.name]);
         }
@@ -278,6 +343,10 @@ NSArray<NSURL *> *VGPictureCandidateURLs(NSURL *url) {
         [self note:@"local file copied"];
         return copy;
     }
+
+    NSURL *masterURL = nil;
+    NSString *masterText = [self redditMasterFor:url base:&masterURL];
+    if (masterText) return [self runStream:masterText base:masterURL error:error];
 
     NSString *text = nil;
     VGSource *probe = [VGSource new];

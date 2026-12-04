@@ -40,6 +40,18 @@ static NSSet<NSString *> *VGSoundEndings(void) {
     return set;
 }
 
+/// Where the player really fetched from, newest first, as its access log tells: for apps that feed their
+/// player through a made-up address of their own (Reddit: vdr://load). nil when no web address is logged.
+NSURL *VGAccessLogURL(AVPlayerItem *item) {
+    for (AVPlayerItemAccessLogEvent *event in item.accessLog.events.reverseObjectEnumerator) {
+        NSString *uri = event.URI;
+        if (!uri.length) continue;
+        NSURL *url = [NSURL URLWithString:uri];
+        if (VGIsWebURL(url)) return url;
+    }
+    return nil;
+}
+
 static VGSource *VGSourceForItem(AVPlayerItem *item) {
     AVAsset *asset = item.asset;
     if (!asset) return nil;
@@ -54,6 +66,14 @@ static VGSource *VGSourceForItem(AVPlayerItem *item) {
         NSDictionary *headers = objc_getAssociatedObject(asset, &kHeadersKey);
         if ([headers isKindOfClass:NSDictionary.class]) source.headers = headers;
         source.asset = asset;
+        if (!url.isFileURL && !VGIsWebURL(url) && !VGLooksLikeWebHost(url)) {
+            // The app answers this address itself (an AVAssetResourceLoader behind a made-up scheme, as Reddit's
+            // vdr://load): no server has that name. The player's access log may tell the real address; without
+            // one, the video is copied out of the player, which still reads through the app's own loader.
+            source.url = VGAccessLogURL(item);
+            source.headers = nil;
+            source.inAppOnly = YES;
+        }
         return source;
     }
     // a video the app put together itself (no link): it can still be copied out of the player

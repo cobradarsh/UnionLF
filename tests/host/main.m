@@ -8,6 +8,7 @@
 // Environment:  VG_PLAY_URL   the stream or file to play (default: Apple's sample stream)
 //               VG_HOST_MODE  "cover": a solid panel of the app lies over the video's right half
 //                             "keyboard": a keyboard-like window and a GIF Stash-like tile, each with a clip and a still
+//                             "loader": two more players fed through made-up addresses (vdr://load, vdr://hls), as Reddit's
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -71,7 +72,63 @@ static void HostLog(NSString *text) {
 @implementation GifStashKeyTile
 @end
 
+/// For VG_HOST_MODE "loader": answers made-up addresses the way Reddit's app does (vdr://load), so the
+/// player never sees a server. vdr://load is an MP4 kept in memory, vdr://hls a list of qualities whose
+/// parts are on the web.
+@interface HostLoader : NSObject <AVAssetResourceLoaderDelegate>
+@property (nonatomic, strong) NSData *movie;
+@property (nonatomic, strong) NSData *list;
+@end
+
+@implementation HostLoader
+- (BOOL)resourceLoader:(AVAssetResourceLoader *)loader shouldWaitForLoadingOfRequestedResource:(AVAssetResourceLoadingRequest *)request {
+    BOOL isList = [request.request.URL.host isEqualToString:@"hls"];
+    NSData *data = isList ? self.list : self.movie;
+    if (!data) return NO;
+    AVAssetResourceLoadingContentInformationRequest *info = request.contentInformationRequest;
+    if (info && !isList) {
+        info.contentType = AVFileTypeMPEG4;
+        info.contentLength = (long long)data.length;
+        info.byteRangeAccessSupported = YES;
+    }
+    AVAssetResourceLoadingDataRequest *wanted = request.dataRequest;
+    if (wanted) {
+        long long from = wanted.currentOffset;
+        long long to = wanted.requestsAllDataToEndOfResource ? (long long)data.length
+                                                            : MIN((long long)data.length, wanted.requestedOffset + (long long)wanted.requestedLength);
+        if (from < to) [wanted respondWithData:[data subdataWithRange:NSMakeRange((NSUInteger)from, (NSUInteger)(to - from))]];
+    }
+    [request finishLoading];
+    return YES;
+}
+@end
+
+/// The list's addresses made whole, so that only the list itself comes through the loader.
+static NSString *HostAbsoluteList(NSString *text, NSURL *base) {
+    NSMutableArray<NSString *> *lines = [NSMutableArray new];
+    for (NSString *line in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+        NSString *trimmed = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (trimmed.length && ![trimmed hasPrefix:@"#"]) {
+            [lines addObject:[NSURL URLWithString:trimmed relativeToURL:base].absoluteString ?: trimmed];
+            continue;
+        }
+        NSRange uri = [trimmed rangeOfString:@"URI=\""];
+        if (uri.location != NSNotFound) {
+            NSUInteger start = NSMaxRange(uri);
+            NSRange close = [trimmed rangeOfString:@"\"" options:0 range:NSMakeRange(start, trimmed.length - start)];
+            if (close.location != NSNotFound) {
+                NSString *inner = [trimmed substringWithRange:NSMakeRange(start, close.location - start)];
+                NSString *whole = [NSURL URLWithString:inner relativeToURL:base].absoluteString ?: inner;
+                trimmed = [trimmed stringByReplacingCharactersInRange:NSMakeRange(start, close.location - start) withString:whole];
+            }
+        }
+        [lines addObject:trimmed];
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
+
 @interface FeedController : UIViewController <UIContextMenuInteractionDelegate>
+@property (nonatomic, strong) HostLoader *loader;
 @property (nonatomic, strong) NSMutableArray<AVPlayer *> *morePlayers;
 @property (nonatomic, strong) UIWindow *keyboardWindow;
 @property (nonatomic, strong) AVPlayer *player;
@@ -231,6 +288,47 @@ static void HostLog(NSString *text) {
         [content addSubview:second];
         keyboard.hidden = NO;
         self.keyboardWindow = keyboard;
+    }
+
+    if ([NSProcessInfo.processInfo.environment[@"VG_HOST_MODE"] isEqualToString:@"loader"]) {
+        // two players fed through made-up addresses, as Reddit's app feeds its own: vdr://load and vdr://hls
+        self.morePlayers = [NSMutableArray new];
+        self.loader = [HostLoader new];
+        body.hidden = YES;
+        CGFloat top = CGRectGetMinY(body.frame), half = (width - 48) / 2;
+        PlayerView *first = [[PlayerView alloc] initWithFrame:CGRectMake(16, top, half, 120)];
+        PlayerView *second = [[PlayerView alloc] initWithFrame:CGRectMake(32 + half, top, half, 120)];
+        [scroll addSubview:first];
+        [scroll addSubview:second];
+        NSURL *movie = [NSURL URLWithString:@"https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4"];
+        NSURL *list = [NSURL URLWithString:@"https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"];
+        __weak FeedController *weakSelf = self;
+        void (^play)(PlayerView *, NSString *) = ^(PlayerView *view, NSString *address) {
+            FeedController *strong = weakSelf;
+            AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL URLWithString:address] options:nil];
+            [asset.resourceLoader setDelegate:strong.loader queue:dispatch_get_main_queue()];
+            AVPlayer *player = [AVPlayer playerWithPlayerItem:[AVPlayerItem playerItemWithAsset:asset]];
+            player.muted = YES;
+            ((AVPlayerLayer *)view.layer).player = player;
+            ((AVPlayerLayer *)view.layer).videoGravity = AVLayerVideoGravityResizeAspectFill;
+            [player play];
+            [strong.morePlayers addObject:player];
+        };
+        [[NSURLSession.sharedSession dataTaskWithURL:movie completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                weakSelf.loader.movie = data;
+                HostLog([NSString stringWithFormat:@"loader movie %lu bytes", (unsigned long)data.length]);
+                if (data.length) play(first, @"vdr://load");
+            });
+        }] resume];
+        [[NSURLSession.sharedSession dataTaskWithURL:list completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            NSString *text = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                weakSelf.loader.list = text ? [HostAbsoluteList(text, list) dataUsingEncoding:NSUTF8StringEncoding] : nil;
+                HostLog([NSString stringWithFormat:@"loader list %lu bytes", (unsigned long)weakSelf.loader.list.length]);
+                if (weakSelf.loader.list) play(second, @"vdr://hls");
+            });
+        }] resume];
     }
 }
 
