@@ -67,8 +67,8 @@ void VGLogPictureScan(UIWindow *window);
 /// Every http(s) address in an object's graph (an app's own resource loader: where the video really is).
 /// Only live objects of known classes are read. Main thread; bounded by objects and seconds.
 NSArray<VGDigFind *> *VGDigURLs(id _Nullable root, NSUInteger maxObjects, NSTimeInterval seconds);
-/// Tests: the object's fields and what each holds.
-NSArray<NSString *> *VGDescribeFields(id _Nullable root);
+/// Tests: the fields of the object at a dotted path of field names from the root, and what each holds.
+NSArray<NSString *> *VGDescribeFields(id _Nullable root, NSString *_Nullable path);
 /// Tests: note the video addresses the app requests from now on; and what was noted.
 void VGWatchRequests(void);
 NSArray<NSString *> *VGWatchedRequests(void);

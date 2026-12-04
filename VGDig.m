@@ -115,9 +115,9 @@ static void VGWalkWord(uintptr_t word, NSString *path, int depth, VGDigState *st
     if (stripped != word && (cls = VGClassAt(stripped))) VGWalk(stripped, cls, path, depth, state);
 }
 
-static void VGWalkIvars(uintptr_t p, uintptr_t cls, NSString *path, int depth, VGDigState *state) {
-    // every stored field of the object, from its own class up; a field's size is the gap to the next one
-    NSMutableArray<NSArray *> *fields = [NSMutableArray new];
+/// The names of an object's stored fields by where they start (its own class and those above it).
+static NSDictionary<NSNumber *, NSString *> *VGFieldNames(uintptr_t cls) {
+    NSMutableDictionary<NSNumber *, NSString *> *names = [NSMutableDictionary new];
     for (Class c = (__bridge Class)(void *)cls; c; c = class_getSuperclass(c)) {
         NSString *name = NSStringFromClass(c);
         if ([name isEqualToString:@"NSObject"] || [name hasSuffix:@"SwiftObject"]) break;
@@ -125,24 +125,27 @@ static void VGWalkIvars(uintptr_t p, uintptr_t cls, NSString *path, int depth, V
         Ivar *ivars = class_copyIvarList(c, &count);
         for (unsigned int i = 0; i < count; i++) {
             const char *ivarName = ivar_getName(ivars[i]);
-            [fields addObject:@[@(ivar_getOffset(ivars[i])), ivarName ? @(ivarName) : @"?"]];
+            names[@(ivar_getOffset(ivars[i]))] = ivarName ? @(ivarName) : @"?";
         }
         free(ivars);
     }
-    [fields sortUsingComparator:^NSComparisonResult(NSArray *a, NSArray *b) { return [a[0] compare:b[0]]; }];
-    size_t size = class_getInstanceSize((__bridge Class)(void *)cls);
-    size_t block = malloc_size((const void *)p);
-    if (block && block < size) size = block;
-    for (NSUInteger i = 0; i < fields.count; i++) {
-        long offset = [fields[i][0] longValue];
-        long end = i + 1 < fields.count ? [fields[i + 1][0] longValue] : (long)size;
-        if (offset < (long)sizeof(uintptr_t) || end > (long)size) continue;
-        NSString *fieldPath = [NSString stringWithFormat:@"%@.%@", path, fields[i][1]];
-        int words = 0;
-        for (long at = (offset + 7) & ~7L; at + (long)sizeof(uintptr_t) <= end && words < 16; at += sizeof(uintptr_t), words++) {
-            if (state->objects >= state->maxObjects || CACurrentMediaTime() > state->deadline) return;
-            VGWalkWord(*(const uintptr_t *)(p + at), fieldPath, depth + 1, state);
-        }
+    return names;
+}
+
+/// Every word of the object's memory block after its class word (its fields, and what a Swift array or
+/// dictionary keeps right behind its header): read as memory only, nothing is asked of the object.
+static void VGWalkMemory(uintptr_t p, uintptr_t cls, NSString *path, int depth, VGDigState *state) {
+    size_t size = malloc_size((const void *)p);
+    if (size > 4096) size = 4096;
+    NSDictionary<NSNumber *, NSString *> *names = VGFieldNames(cls);
+    NSString *field = @"?";
+    for (size_t at = sizeof(uintptr_t); at + sizeof(uintptr_t) <= size; at += sizeof(uintptr_t)) {
+        if (state->objects >= state->maxObjects || CACurrentMediaTime() > state->deadline) return;
+        NSString *named = names[@(at)];
+        if (named) field = named;
+        NSString *wordPath = named || [field isEqualToString:@"?"] ? [NSString stringWithFormat:@"%@.%@", path, named ?: [NSString stringWithFormat:@"+%zu", at]]
+                                                                   : [NSString stringWithFormat:@"%@.%@+%zu", path, field, at];
+        VGWalkWord(*(const uintptr_t *)(p + at), wordPath, depth + 1, state);
     }
 }
 
@@ -151,73 +154,78 @@ static void VGWalk(uintptr_t p, uintptr_t cls, NSString *path, int depth, VGDigS
     if (CFSetContainsValue(state->seen, (const void *)p)) return;
     CFSetAddValue(state->seen, (const void *)p);
     state->objects++;
-    NSString *name = VGClassName(cls);
     Class class = (__bridge Class)(void *)cls;
-    __unsafe_unretained id object = (__bridge id)(void *)p;     // looked at, never retained
+    // Only two kinds of object are ever asked anything: addresses and text. Everything else, collections
+    // included (asking a Swift dictionary for a value runs Swift code on what it holds), is only read.
     if (VGInherits(class, NSURL.class)) {
-        NSURL *url = object;
+        __unsafe_unretained NSURL *url = (__bridge NSURL *)(void *)p;
         if (VGIsWebURL(url)) VGNote(state, url.absoluteString, path);
         return;
     }
     if (VGInherits(class, NSString.class)) {
-        NSString *text = object;
-        if (text.length > 10 && text.length < 4096 && [text hasPrefix:@"http"]) {
+        __unsafe_unretained NSString *text = (__bridge NSString *)(void *)p;
+        NSUInteger length = text.length;
+        if (length > 10 && length < 4096 && [text hasPrefix:@"http"]) {
             NSURL *url = [NSURL URLWithString:text];
             if (VGIsWebURL(url)) VGNote(state, url.absoluteString, path);
         }
         return;
     }
-    if (VGSkipClass(name)) return;
-    if (VGInherits(class, NSArray.class) || VGInherits(class, NSSet.class) || VGInherits(class, NSOrderedSet.class)) {
-        NSUInteger index = 0;
-        for (id item in (id<NSFastEnumeration>)object) {
-            if (index >= 40) break;
-            VGWalkWord((uintptr_t)(__bridge void *)item, [NSString stringWithFormat:@"%@[%lu]", path, (unsigned long)index], depth + 1, state);
-            index++;
-        }
-        return;
-    }
-    if (VGInherits(class, NSDictionary.class)) {
-        NSDictionary *dictionary = object;
-        NSUInteger index = 0;
-        for (id key in dictionary) {
-            if (index++ >= 40) break;
-            id value = dictionary[key];
-            NSString *keyText = [key isKindOfClass:NSString.class] ? key : @"?";
-            VGWalkWord((uintptr_t)(__bridge void *)key, [path stringByAppendingString:@"{key}"], depth + 1, state);
-            VGWalkWord((uintptr_t)(__bridge void *)value, [NSString stringWithFormat:@"%@{%@}", path, keyText], depth + 1, state);
-        }
-        return;
-    }
-    VGWalkIvars(p, cls, path, depth, state);
+    if (VGSkipClass(VGClassName(cls))) return;
+    VGWalkMemory(p, cls, path, depth, state);
 }
 
-/// The top fields of an object, each with what its words hold (tests: how does an app keep its video?).
-NSArray<NSString *> *VGDescribeFields(id root) {
+/// The object at a dotted path of field names from the root (tests), or 0.
+static uintptr_t VGFollowPath(uintptr_t p, NSString *dotted) {
+    for (NSString *step in [dotted componentsSeparatedByString:@"."]) {
+        if (!step.length) continue;
+        uintptr_t cls = VGClassAt(p);
+        if (!cls) return 0;
+        NSDictionary<NSNumber *, NSString *> *names = VGFieldNames(cls);
+        NSNumber *offset = [names allKeysForObject:step].firstObject;
+        if (!offset) return 0;
+        size_t size = malloc_size((const void *)p);
+        if (offset.unsignedLongValue + sizeof(uintptr_t) > size) return 0;
+        uintptr_t word = *(const uintptr_t *)(p + offset.unsignedLongValue);
+        uintptr_t next = VGClassAt(word) ? word : (VGClassAt(word & 0x0FFFFFFFFFFFFFFFULL) ? (word & 0x0FFFFFFFFFFFFFFFULL) : 0);
+        if (!next) return 0;
+        p = next;
+    }
+    return p;
+}
+
+/// The fields of the object at a path from the root, each with what its words hold (tests: where does an
+/// app keep its video's address?). Addresses and text are shown; nothing else is asked anything.
+NSArray<NSString *> *VGDescribeFields(id root, NSString *dotted) {
     NSMutableArray<NSString *> *lines = [NSMutableArray new];
     if (!root || !NSThread.isMainThread) return lines;
     VGLoadClasses();
-    uintptr_t p = (uintptr_t)(__bridge void *)root, cls = VGClassAt(p);
-    if (!cls) return lines;
-    size_t size = class_getInstanceSize((__bridge Class)(void *)cls);
-    for (Class c = (__bridge Class)(void *)cls; c; c = class_getSuperclass(c)) {
-        NSString *name = NSStringFromClass(c);
-        if ([name isEqualToString:@"NSObject"] || [name hasSuffix:@"SwiftObject"]) break;
-        unsigned int count = 0;
-        Ivar *ivars = class_copyIvarList(c, &count);
-        for (unsigned int i = 0; i < count; i++) {
-            long offset = ivar_getOffset(ivars[i]);
-            NSMutableArray<NSString *> *words = [NSMutableArray new];
-            for (long at = (offset + 7) & ~7L, n = 0; at + 8 <= (long)size && n < 2; at += 8, n++) {
-                uintptr_t word = *(const uintptr_t *)(p + at), held = VGClassAt(word);
-                if (!held && (word & 0x0FFFFFFFFFFFFFFFULL) != word) held = VGClassAt(word & 0x0FFFFFFFFFFFFFFFULL);
-                [words addObject:held ? VGClassName(held) : (word ? @"value" : @"0")];
+    uintptr_t p = VGFollowPath((uintptr_t)(__bridge void *)root, dotted ?: @"");
+    uintptr_t cls = p ? VGClassAt(p) : 0;
+    if (!cls) {
+        [lines addObject:[NSString stringWithFormat:@"no object at %@", dotted.length ? dotted : @"(root)"]];
+        return lines;
+    }
+    [lines addObject:[NSString stringWithFormat:@"%@ (%zu bytes):", VGClassName(cls), malloc_size((const void *)p)]];
+    NSDictionary<NSNumber *, NSString *> *names = VGFieldNames(cls);
+    size_t size = MIN(malloc_size((const void *)p), (size_t)1024);
+    for (size_t at = sizeof(uintptr_t); at + sizeof(uintptr_t) <= size; at += sizeof(uintptr_t)) {
+        uintptr_t word = *(const uintptr_t *)(p + at), held = VGClassAt(word);
+        if (!held && (word & 0x0FFFFFFFFFFFFFFFULL) != word && (held = VGClassAt(word & 0x0FFFFFFFFFFFFFFFULL))) word &= 0x0FFFFFFFFFFFFFFFULL;
+        NSString *what = word ? @"value" : @"0";
+        if (held) {
+            Class class = (__bridge Class)(void *)held;
+            what = VGClassName(held);
+            if (VGInherits(class, NSURL.class)) {
+                what = [what stringByAppendingFormat:@" %@", ((__bridge NSURL *)(void *)word).absoluteString];
+            } else if (VGInherits(class, NSString.class)) {
+                __unsafe_unretained NSString *text = (__bridge NSString *)(void *)word;
+                if (text.length < 300) what = [what stringByAppendingFormat:@" \"%@\"", text];
             }
-            const char *ivarName = ivar_getName(ivars[i]), *type = ivar_getTypeEncoding(ivars[i]);
-            [lines addObject:[NSString stringWithFormat:@"%@.%s @%ld (%s): %@", name, ivarName ?: "?", offset, type ?: "",
-                              [words componentsJoinedByString:@" | "]]];
         }
-        free(ivars);
+        NSString *named = names[@(at)];
+        if (!named && !held) continue;                         // plain values between named fields: not worth a line
+        [lines addObject:[NSString stringWithFormat:@"  +%zu %@: %@", at, named ?: @"", what]];
     }
     return lines;
 }

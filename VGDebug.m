@@ -15,8 +15,9 @@
 //   pictap [n]            what a tap on the button of the n-th picture with a button does (default the first)
 //   pichold [n]           the same for a hold on that button (the menu)
 //   scan                  everything on screen drawn as a large image, known to VidGrab or not
-//   fields [n] | dig [n]  the n-th video's own loader (an app's, as Reddit's vdr://load): its fields; the web
-//                         addresses found inside it, with the path that led to each
+//   fields [n] [a.b]      the n-th video's own loader (an app's, as Reddit's vdr://load): the fields of the object
+//                         at that path of field names from it (memory read only; addresses and text shown)
+//   dig [n]               the web addresses inside that loader's objects, with the path that led to each
 //   netwatch | netseen    note the video addresses the app requests from now on; list them
 //   item                  each video on screen: the address its player was given, the app's loader, its access log
 //   grab [n]              download the n-th video on screen into the work folder only (not Photos): "Fetched: …"
@@ -352,7 +353,8 @@ static void VGRunLine(NSString *line) {
     } else if ([command isEqualToString:@"dig"] || [command isEqualToString:@"fields"]) {
         // what the app's own loader of a video on screen keeps: its fields, and the web addresses inside
         AVPlayerLayer *chosen = nil;
-        NSUInteger index = 0, wanted = (NSUInteger)MAX(0, rest.integerValue);
+        NSUInteger index = 0, wanted = words.count > 1 ? (NSUInteger)MAX(0, words[1].integerValue) : 0;
+        NSString *fieldPath = words.count > 2 ? words[2] : @"";
         for (AVPlayerLayer *layer in VGKnownPlayerLayers()) {
             BOOL onScreen = NO;
             for (UIWindow *window in VGAppWindows()) if (!CGRectIsNull(VGLayerFrameInWindow(layer, window))) onScreen = YES;
@@ -364,8 +366,8 @@ static void VGRunLine(NSString *line) {
         if (!loader) {
             VGLog(@"%@ %lu: no video on screen with a loader of the app's own", command, (unsigned long)wanted);
         } else if ([command isEqualToString:@"fields"]) {
-            NSArray<NSString *> *lines = VGDescribeFields(loader);
-            VGLog(@"fields of %@ (%lu):", NSStringFromClass([loader class]), (unsigned long)lines.count);
+            NSArray<NSString *> *lines = VGDescribeFields(loader, fieldPath);
+            VGLog(@"fields of %@ at %@ (%lu):", NSStringFromClass([loader class]), fieldPath.length ? fieldPath : @"its top", (unsigned long)lines.count);
             for (NSString *line in lines) VGLog(@"    %@", line);
         } else {
             CFTimeInterval started = CACurrentMediaTime();

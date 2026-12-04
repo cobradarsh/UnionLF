@@ -86,10 +86,11 @@ static void HostLog(NSString *text) {
     NSData *data = isList ? self.list : self.movie;
     if (!data) return NO;
     AVAssetResourceLoadingContentInformationRequest *info = request.contentInformationRequest;
-    if (info && !isList) {
-        info.contentType = AVFileTypeMPEG4;
+    if (info) {
+        // the player wants to know what it is getting: an MP4 read in pieces, or a whole list of qualities
+        info.contentType = isList ? @"public.m3u-playlist" : AVFileTypeMPEG4;
         info.contentLength = (long long)data.length;
-        info.byteRangeAccessSupported = YES;
+        info.byteRangeAccessSupported = !isList;
     }
     AVAssetResourceLoadingDataRequest *wanted = request.dataRequest;
     if (wanted) {
