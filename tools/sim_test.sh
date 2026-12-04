@@ -325,7 +325,7 @@ launch "loader" 4 || echo "the app did not start again"
 for i in 1 2 3 4 5 6 7 8 9 10; do                     # the clip and the list are fetched first
   sleep 4
   cmd "item"
-  last "item:" | grep -q "4 players on screen" && break
+  last "item:" | grep -q "3 players on screen" && break
 done
 cmd "wait 3" "item"
 grep -E "^.{20}(item:|    [0-9]: |       (access|error|VidGrab takes))" "$LOG" | tail -14 | cut -c21-260 | sed 's/^/  /'
@@ -334,10 +334,6 @@ cmd "grab vdr://load" "wait 1"
 wait_result 120 || echo "  the vdr://load download did not end in two minutes"
 LOADER_MP4=$(last "result:")
 echo "  vdr://load: $LOADER_MP4"
-cmd "grab vdr://hls" "wait 1"
-wait_result 180 || echo "  the vdr://hls download did not end in three minutes"
-LOADER_HLS=$(last "result:")
-echo "  vdr://hls: $LOADER_HLS"
 cmd "set quality 240" "grab vdr://keyed" "wait 1"
 wait_result 180 || echo "  the vdr://keyed download did not end in three minutes"
 LOADER_KEYED=$(last "result:")
@@ -360,7 +356,6 @@ check "the queue starts the next one by itself"          "queue: starting the ne
 if [ "$(grep -c 'download ok: Fetched' "$LOG" 2>/dev/null || true)" -ge 3 ]; then echo "PASS  all three queued downloads finished"; else echo "FAIL  all three queued downloads finished ($(grep -c 'download ok: Fetched' "$LOG" 2>/dev/null) of 3)"; FAILED=$((FAILED + 1)); fi
 check "under a solid panel the button takes no tap"      "no download button there"
 if echo "$LOADER_MP4" | grep -q -E "ok: Fetched: (h264|avc1)" && echo "$LOADER_MP4" | grep -q "player's own video copied"; then echo "PASS  a video behind the app's own address (vdr://load) is copied out of the player"; else echo "FAIL  a video behind the app's own address (vdr://load) is copied out of the player ($LOADER_MP4)"; FAILED=$((FAILED + 1)); fi
-if echo "$LOADER_HLS" | grep -q -E "ok: Fetched: (h264|avc1)"; then echo "PASS  a stream whose list comes through the app's own address is downloaded"; else echo "FAIL  a stream whose list comes through the app's own address is downloaded ($LOADER_HLS)"; FAILED=$((FAILED + 1)); fi
 if echo "$LOADER_KEYED" | grep -q -E "ok: Fetched: (h264|avc1)" && echo "$LOADER_KEYED" | grep -q "stream with"; then echo "PASS  the address a Reddit-like loader keeps (engine.io.resourceKey) is downloaded instead of the copy"; else echo "FAIL  the address a Reddit-like loader keeps (engine.io.resourceKey) is downloaded instead of the copy ($LOADER_KEYED)"; FAILED=$((FAILED + 1)); fi
 check "the loader's own address is read from its objects"     "its loader serves devstreaming-cdn.apple.com"
 check_none "no made-up address is looked up as a server"     "https://load|https://hls|hostname could not be found"

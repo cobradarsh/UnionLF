@@ -8,8 +8,8 @@
 // Environment:  VG_PLAY_URL   the stream or file to play (default: Apple's sample stream)
 //               VG_HOST_MODE  "cover": a solid panel of the app lies over the video's right half
 //                             "keyboard": a keyboard-like window and a GIF Stash-like tile, each with a clip and a still
-//                             "loader": three more players fed through made-up addresses, as Reddit's: vdr://load and
-//                             vdr://hls, and vdr://keyed whose loader keeps a real address at engine.io.resourceKey
+//                             "loader": players fed through made-up addresses, as Reddit's: vdr://load (copied out of
+//                             the player), and vdr://keyed whose loader keeps a real address at engine.io.resourceKey
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -73,9 +73,8 @@ static void HostLog(NSString *text) {
 @implementation GifStashKeyTile
 @end
 
-/// For VG_HOST_MODE "loader": answers made-up addresses the way Reddit's app does (vdr://load), so the
-/// player never sees a server. vdr://load is an MP4 kept in memory, vdr://hls a list of qualities whose
-/// parts are on the web.
+#pragma mark - for VG_HOST_MODE "loader": made-up addresses answered by the app itself, as Reddit's app does
+
 /// Where a loader like Reddit's keeps the address it serves from: engine → io → resourceKey.
 @interface HostIO : NSObject {
 @public
@@ -93,6 +92,7 @@ static void HostLog(NSString *text) {
 @implementation HostEngine
 @end
 
+/// Answers vdr://… for the player from memory (an MP4 read in pieces), so the player never sees a server.
 @interface HostLoader : NSObject <AVAssetResourceLoaderDelegate> {
 @public
     HostEngine *engine;                                        // set for vdr://keyed only
@@ -314,7 +314,7 @@ static NSString *HostAbsoluteList(NSString *text, NSURL *base) {
     }
 
     if ([NSProcessInfo.processInfo.environment[@"VG_HOST_MODE"] isEqualToString:@"loader"]) {
-        // two players fed through made-up addresses, as Reddit's app feeds its own: vdr://load and vdr://hls
+        // players fed through made-up addresses, as Reddit's app feeds its own: vdr://load and vdr://keyed
         self.morePlayers = [NSMutableArray new];
         self.loader = [HostLoader new];
         body.hidden = YES;
@@ -355,14 +355,10 @@ static NSString *HostAbsoluteList(NSString *text, NSURL *base) {
                 if (data.length) play(keyed, @"vdr://keyed");
             });
         }] resume];
-        [[NSURLSession.sharedSession dataTaskWithURL:list completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            NSString *text = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                weakSelf.loader.list = text ? [HostAbsoluteList(text, list) dataUsingEncoding:NSUTF8StringEncoding] : nil;
-                HostLog([NSString stringWithFormat:@"loader list %lu bytes", (unsigned long)weakSelf.loader.list.length]);
-                if (weakSelf.loader.list) play(second, @"vdr://hls");
-            });
-        }] resume];
+        // (a list of qualities served the same way, vdr://hls, did not load in the 16.4 simulator: the asset's tracks
+        // came back "failed" whatever the answer said, so it tested this app, not VidGrab, and is left out)
+        (void)list;
+        (void)second;
     }
 }
 
