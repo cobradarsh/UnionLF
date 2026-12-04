@@ -15,7 +15,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-#define VG_VERSION @"2.2.8"
+#define VG_VERSION @"2.2.9"
 
 #pragma mark - core (VGCore.m)
 
@@ -186,6 +186,8 @@ NSDictionary *VGDescribeFile(NSURL *file);
 /// really fetched from (its access log), or nil, and then the video is copied out of the player (asset).
 @property (nonatomic) BOOL inAppOnly;
 @property (nonatomic, readonly) BOOL looksLikeHLS;
+/// A list of qualities to choose from: a stream, or a Reddit address whose full list is known.
+@property (nonatomic, readonly) BOOL offersQualities;
 @property (nonatomic, readonly) NSString *shortName;         // "video.twimg.com · m3u8", "picture · i.pinimg.com · 474×711"
 @end
 

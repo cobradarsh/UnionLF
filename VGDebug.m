@@ -347,7 +347,10 @@ static void VGRunLine(NSString *line) {
                 }
                 AVPlayerItemErrorLogEvent *last = item.errorLog.events.lastObject;
                 if (last) VGLog(@"       error: %ld %@ %@ (%@)", (long)last.errorStatusCode, last.errorDomain, last.errorComment ?: @"", last.URI ?: @"-");
-                VGLog(@"       VidGrab takes: %@", VGShort(VGSourceForPlayerLayer(shown[i]), YES));
+                VGSource *takes = VGSourceForPlayerLayer(shown[i]);
+                VGResolveInAppSource(takes);
+                VGLog(@"       VidGrab takes: %@%@", VGShort(takes, YES), takes.offersQualities && VGRedditMasterURL(takes.url)
+                      ? [@" → full list " stringByAppendingString:VGRedditMasterURL(takes.url).absoluteString] : @"");
             }
         }
     } else if ([command isEqualToString:@"dig"] || [command isEqualToString:@"fields"]) {

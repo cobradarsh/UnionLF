@@ -361,6 +361,13 @@ static void VideoAddressTests(void) {
     Check(VGRedditMasterURL(u(@"https://v.redd.it/abc123/HLSPlaylist.m3u8")) == nil, @"the full list is left as it is");
     Check(VGRedditMasterURL(u(@"https://v.redd.it/abc123/DASH_AUDIO_128.mp4")) != nil, @"Reddit's sound-only file also leads to the full list");
     Check(VGRedditMasterURL(u(@"https://example.com/abc/HLS_540.m3u8")) == nil, @"other servers' lists are left alone");
+    master = VGRedditMasterURL(u(@"https://packaged-media.redd.it/j5sbswt97i5i1/pb/m2-res_854p.mp4?m=DASHPlaylist.mpd&v=1&e=1796392800&s=dcad74")).absoluteString;
+    Check([master isEqualToString:@"https://v.redd.it/j5sbswt97i5i1/HLSPlaylist.m3u8"],
+          [@"the copy Reddit's app keeps in its cache → that video's full list, without the signature: " stringByAppendingString:master ?: @"nil"]);
+    Check(VGRedditMasterURL(u(@"https://packaged-media.redd.it/a%2Fb/pb/x.mp4")) == nil, @"a packaged-media address with no plain video id is left alone");
+    VGSource *cached = [VGSource new];
+    cached.url = u(@"https://packaged-media.redd.it/j5sbswt97i5i1/pb/m2-res_854p.mp4?e=1&s=2");
+    Check(cached.offersQualities && !cached.looksLikeHLS, @"Reddit's cached copy offers the quality list, and is still fetched as a file if that fails");
 }
 
 int main(int argc, const char *argv[]) {

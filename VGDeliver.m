@@ -374,6 +374,7 @@ static void VGSendToStash(VGJob *job, NSURL *file, VGSource *source) {
 
 void VGStartDownload(VGSource *source, VGDelivery delivery, VGVariant *variant, UIWindow *window) {
     if (!source) return;
+    VGResolveInAppSource(source);
     if (!gQueue) gQueue = [NSMutableArray new];
     VGQueued *entry = [VGQueued new];
     entry.source = source;

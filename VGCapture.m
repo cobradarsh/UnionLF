@@ -84,6 +84,16 @@ static VGSource *VGSourceForItem(AVPlayerItem *item) {
     return nil;
 }
 
+void VGResolveInAppSource(VGSource *source) {
+    if (!source.inAppOnly || source.url || ![source.asset isKindOfClass:AVURLAsset.class] || !NSThread.isMainThread) return;
+    // done once, when a download is asked for (not while buttons are placed): it reads the app's own objects
+    id delegate = ((AVURLAsset *)source.asset).resourceLoader.delegate;
+    NSURL *url = delegate ? VGLoaderSourceURL(delegate) : nil;
+    VGLog(@"in-app player (%@): %@", delegate ? NSStringFromClass([delegate class]) : @"no loader",
+          url ? [@"its loader serves " stringByAppendingString:url.host ?: @"?"] : @"no address found, it will be copied out of the player");
+    if (url) source.url = url;
+}
+
 VGSource *VGSourceForPlayerLayer(AVPlayerLayer *layer) {
     return VGSourceForItem(layer.player.currentItem);
 }

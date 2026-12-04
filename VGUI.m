@@ -468,6 +468,7 @@ NSArray<NSNumber *> *VGTakeTriggers(void) {
 
 void VGTriggerAction(VGSource *source, UIWindow *window, CGRect anchor, NSInteger action) {
     if (!source) return;
+    VGResolveInAppSource(source);                  // Reddit's cached videos: the address behind its own player
     if (!gTriggers) gTriggers = [NSMutableArray new];
     [gTriggers addObject:@(action)];
     if ([VGPrefs haptic]) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
@@ -490,7 +491,7 @@ void VGTriggerAction(VGSource *source, UIWindow *window, CGRect anchor, NSIntege
         }];
     }
     if (VGStashInstalled() && !source.isPicture) [menu add:@"Save to GIF Stash" run:^{ VGStartDownload(source, VGDeliverStash, nil, window); }];
-    if (source.looksLikeHLS) [menu add:@"Choose Quality…" run:^{ VGShowQualities(source, VGDeliverPhotos, window, anchor); }];
+    if (source.offersQualities) [menu add:@"Choose Quality…" run:^{ VGShowQualities(source, VGDeliverPhotos, window, anchor); }];
     if (source.url && !source.url.isFileURL) {
         [menu add:@"Copy Link" run:^{
             UIPasteboard.generalPasteboard.URL = source.url;

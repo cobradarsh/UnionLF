@@ -230,6 +230,45 @@ NSArray<NSString *> *VGDescribeFields(id root, NSString *dotted) {
     return lines;
 }
 
+#pragma mark - where an app's own loader serves from
+
+static CFTimeInterval gClassesLoadedAt;
+
+/// The class table for VGClassAt: made once, and again when asked to (a class missing from it may be one the
+/// app has made since: Swift makes generic classes as they are first used).
+static void VGEnsureClasses(BOOL again) {
+    if (gClasses && !again) return;
+    VGLoadClasses();
+    gClassesLoadedAt = CACurrentMediaTime();
+}
+
+/// The web address at the end of a path of field names, or nil. Memory read only; the last object is asked for
+/// its text only once it is known to be an NSURL.
+static NSURL *VGURLAtPath(id root, NSString *dotted) {
+    uintptr_t p = VGFollowPath((uintptr_t)(__bridge void *)root, dotted);
+    uintptr_t cls = p ? VGClassAt(p) : 0;
+    if (!cls || !VGInherits((__bridge Class)(void *)cls, NSURL.class)) return nil;
+    __unsafe_unretained NSURL *found = (__bridge NSURL *)(void *)p;
+    NSURL *url = [NSURL URLWithString:found.absoluteString ?: @""];       // a copy of our own
+    return VGIsWebURL(url) ? url : nil;
+}
+
+NSURL *VGLoaderSourceURL(id delegate) {
+    if (!delegate || !NSThread.isMainThread) return nil;
+    // Reddit (Video_Core_Core.VideoDataRepositoryResourceLoaderDelegate): engine → io → resourceKey, the address
+    // of the copy it keeps in its cache (packaged-media.redd.it/<id>/pb/m2-res_854p.mp4?…)
+    NSArray<NSString *> *paths = @[@"engine.io.resourceKey", @"io.resourceKey", @"resourceKey"];
+    for (int round = 0; round < 2; round++) {
+        VGEnsureClasses(round == 1);
+        for (NSString *path in paths) {
+            NSURL *url = VGURLAtPath(delegate, path);
+            if (url) return url;
+        }
+        if (CACurrentMediaTime() - gClassesLoadedAt < 1) break;   // the table is fresh: a second look finds nothing new
+    }
+    return nil;
+}
+
 NSArray<VGDigFind *> *VGDigURLs(id root, NSUInteger maxObjects, NSTimeInterval seconds) {
     if (!root || !NSThread.isMainThread) return @[];
     VGLoadClasses();

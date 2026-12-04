@@ -8,7 +8,8 @@
 // Environment:  VG_PLAY_URL   the stream or file to play (default: Apple's sample stream)
 //               VG_HOST_MODE  "cover": a solid panel of the app lies over the video's right half
 //                             "keyboard": a keyboard-like window and a GIF Stash-like tile, each with a clip and a still
-//                             "loader": two more players fed through made-up addresses (vdr://load, vdr://hls), as Reddit's
+//                             "loader": three more players fed through made-up addresses, as Reddit's: vdr://load and
+//                             vdr://hls, and vdr://keyed whose loader keeps a real address at engine.io.resourceKey
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -75,7 +76,27 @@ static void HostLog(NSString *text) {
 /// For VG_HOST_MODE "loader": answers made-up addresses the way Reddit's app does (vdr://load), so the
 /// player never sees a server. vdr://load is an MP4 kept in memory, vdr://hls a list of qualities whose
 /// parts are on the web.
-@interface HostLoader : NSObject <AVAssetResourceLoaderDelegate>
+/// Where a loader like Reddit's keeps the address it serves from: engine → io → resourceKey.
+@interface HostIO : NSObject {
+@public
+    NSURL *resourceKey;
+}
+@end
+@implementation HostIO
+@end
+
+@interface HostEngine : NSObject {
+@public
+    HostIO *io;
+}
+@end
+@implementation HostEngine
+@end
+
+@interface HostLoader : NSObject <AVAssetResourceLoaderDelegate> {
+@public
+    HostEngine *engine;                                        // set for vdr://keyed only
+}
 @property (nonatomic, strong) NSData *movie;
 @property (nonatomic, strong) NSData *list;
 @end
@@ -130,6 +151,7 @@ static NSString *HostAbsoluteList(NSString *text, NSURL *base) {
 
 @interface FeedController : UIViewController <UIContextMenuInteractionDelegate>
 @property (nonatomic, strong) HostLoader *loader;
+@property (nonatomic, strong) HostLoader *keyedLoader;
 @property (nonatomic, strong) NSMutableArray<AVPlayer *> *morePlayers;
 @property (nonatomic, strong) UIWindow *keyboardWindow;
 @property (nonatomic, strong) AVPlayer *player;
@@ -296,18 +318,27 @@ static NSString *HostAbsoluteList(NSString *text, NSURL *base) {
         self.morePlayers = [NSMutableArray new];
         self.loader = [HostLoader new];
         body.hidden = YES;
-        CGFloat top = CGRectGetMinY(body.frame), half = (width - 48) / 2;
-        PlayerView *first = [[PlayerView alloc] initWithFrame:CGRectMake(16, top, half, 120)];
-        PlayerView *second = [[PlayerView alloc] initWithFrame:CGRectMake(32 + half, top, half, 120)];
+        CGFloat top = CGRectGetMinY(body.frame), third = (width - 48) / 3;
+        PlayerView *first = [[PlayerView alloc] initWithFrame:CGRectMake(12, top, third, 120)];
+        PlayerView *second = [[PlayerView alloc] initWithFrame:CGRectMake(24 + third, top, third, 120)];
+        PlayerView *keyed = [[PlayerView alloc] initWithFrame:CGRectMake(36 + 2 * third, top, third, 120)];
         [scroll addSubview:first];
         [scroll addSubview:second];
+        [scroll addSubview:keyed];
+        // the third plays the same clip from memory, and keeps the address of a stream where Reddit's loader keeps it
+        self.keyedLoader = [HostLoader new];
+        HostEngine *engine = [HostEngine new];
+        engine->io = [HostIO new];
+        engine->io->resourceKey = [NSURL URLWithString:@"https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"];
+        self.keyedLoader->engine = engine;
         NSURL *movie = [NSURL URLWithString:@"https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4"];
         NSURL *list = [NSURL URLWithString:@"https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"];
         __weak FeedController *weakSelf = self;
         void (^play)(PlayerView *, NSString *) = ^(PlayerView *view, NSString *address) {
             FeedController *strong = weakSelf;
             AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL URLWithString:address] options:nil];
-            [asset.resourceLoader setDelegate:strong.loader queue:dispatch_get_main_queue()];
+            HostLoader *answering = [address hasPrefix:@"vdr://keyed"] ? strong.keyedLoader : strong.loader;
+            [asset.resourceLoader setDelegate:answering queue:dispatch_get_main_queue()];
             AVPlayer *player = [AVPlayer playerWithPlayerItem:[AVPlayerItem playerItemWithAsset:asset]];
             player.muted = YES;
             ((AVPlayerLayer *)view.layer).player = player;
@@ -318,8 +349,10 @@ static NSString *HostAbsoluteList(NSString *text, NSURL *base) {
         [[NSURLSession.sharedSession dataTaskWithURL:movie completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 weakSelf.loader.movie = data;
+                weakSelf.keyedLoader.movie = data;
                 HostLog([NSString stringWithFormat:@"loader movie %lu bytes", (unsigned long)data.length]);
                 if (data.length) play(first, @"vdr://load");
+                if (data.length) play(keyed, @"vdr://keyed");
             });
         }] resume];
         [[NSURLSession.sharedSession dataTaskWithURL:list completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {

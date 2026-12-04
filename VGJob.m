@@ -10,6 +10,10 @@
     return [extension isEqualToString:@"m3u8"] || [extension isEqualToString:@"m3u"];
 }
 
+- (BOOL)offersQualities {
+    return self.looksLikeHLS || VGRedditMasterURL(self.url) != nil;
+}
+
 - (NSString *)shortName {
     if (self.isPicture) {
         NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithObject:@"picture"];
@@ -39,7 +43,18 @@ BOOL VGLooksLikeWebHost(NSURL *url) {
 }
 
 NSURL *VGRedditMasterURL(NSURL *url) {
-    if (!VGIsWebURL(url) || ![url.host.lowercaseString isEqualToString:@"v.redd.it"]) return nil;
+    if (!VGIsWebURL(url)) return nil;
+    NSString *host = url.host.lowercaseString;
+    if ([host isEqualToString:@"packaged-media.redd.it"]) {
+        // Reddit's ready-made MP4 of one quality (what its app keeps ahead in its cache):
+        // packaged-media.redd.it/<id>/pb/m2-res_854p.mp4?…&e=…&s=… — the same video's full list is on v.redd.it,
+        // and answers without the signature the MP4 needs
+        NSArray<NSString *> *pieces = url.pathComponents;
+        NSString *video = pieces.count >= 3 ? pieces[1] : @"";
+        if (video.length < 5 || [video rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet.invertedSet].location != NSNotFound) return nil;
+        return [NSURL URLWithString:[NSString stringWithFormat:@"https://v.redd.it/%@/HLSPlaylist.m3u8", video]];
+    }
+    if (![host isEqualToString:@"v.redd.it"]) return nil;
     NSArray<NSString *> *pieces = url.pathComponents;                  // "/", <id>, <file>
     if (pieces.count < 3) return nil;
     NSString *file = pieces.lastObject, *extension = file.pathExtension.lowercaseString;

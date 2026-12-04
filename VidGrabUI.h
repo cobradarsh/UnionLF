@@ -67,6 +67,12 @@ void VGLogPictureScan(UIWindow *window);
 /// Every http(s) address in an object's graph (an app's own resource loader: where the video really is).
 /// Only live objects of known classes are read. Main thread; bounded by objects and seconds.
 NSArray<VGDigFind *> *VGDigURLs(id _Nullable root, NSUInteger maxObjects, NSTimeInterval seconds);
+/// Where an app's own resource loader serves its player from, when the app keeps that address at a known place
+/// (Reddit: engine.io.resourceKey, the address of the copy in its cache). Memory read only. Main thread.
+NSURL *_Nullable VGLoaderSourceURL(id _Nullable delegate);
+/// For a video the app plays through its own address (inAppOnly, no address known yet): the address its loader
+/// serves from, so that the download can go to the full list of qualities. Main thread; does nothing otherwise.
+void VGResolveInAppSource(VGSource *_Nullable source);
 /// Tests: the fields of the object at a dotted path of field names from the root, and what each holds.
 NSArray<NSString *> *VGDescribeFields(id _Nullable root, NSString *_Nullable path);
 /// Tests: note the video addresses the app requests from now on; and what was noted.
