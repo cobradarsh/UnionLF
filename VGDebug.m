@@ -53,7 +53,10 @@ static NSString *VGDebugOut(void) {
 static NSString *VGShort(VGSource *source, BOOL full) {
     if (!source) return @"nothing VidGrab can save";
     if (source.isPicture) return full && source.url ? [NSString stringWithFormat:@"%@ from %@", source.shortName, source.url.absoluteString] : source.shortName;
-    if (full) return [NSString stringWithFormat:@"%@ headers:%@", source.url.absoluteString ?: NSStringFromClass(source.asset.class), source.headers.allKeys ?: @[]];
+    if (full) {
+        NSString *what = source.url.absoluteString ?: (source.inAppOnly ? @"copied out of the app's own player" : NSStringFromClass(source.asset.class));
+        return [NSString stringWithFormat:@"%@; headers: %@", what, source.headers.count ? [source.headers.allKeys componentsJoinedByString:@", "] : @"none"];
+    }
     return [NSString stringWithFormat:@"%@ (%@%@)", source.shortName, source.url.path.lastPathComponent ?: NSStringFromClass(source.asset.class),
             source.headers.count ? @", with headers" : @""];
 }
