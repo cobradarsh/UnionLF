@@ -26,7 +26,7 @@ HOST=com.adarsh.vidgrabhost
 ARCH=$(uname -m)
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 FLAGS="-arch $ARCH -mios-simulator-version-min=15.0 -isysroot $SDK -O1 -g -Wall -Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable"
-SOURCES="VGMain.m VGCore.m VGPlaylist.m VGFetch.m VGTS.m VGMux.m VGJob.m VGCapture.m VGUI.m VGDeliver.m VGPicture.m VGDebug.m VGFinger.m VGSGifMaker.m VGSCommon.m"
+SOURCES="VGMain.m VGCore.m VGPlaylist.m VGFetch.m VGTS.m VGMux.m VGJob.m VGCapture.m VGUI.m VGDeliver.m VGPicture.m VGDig.m VGDebug.m VGFinger.m VGSGifMaker.m VGSCommon.m"
 FRAMEWORKS="-framework UIKit -framework Foundation -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework AudioToolbox -framework CoreGraphics -framework QuartzCore -framework Photos -framework ImageIO -framework Accelerate"
 echo "== build for the simulator ($ARCH)"
 (

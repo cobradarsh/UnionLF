@@ -15,6 +15,9 @@
 //   pictap [n]            what a tap on the button of the n-th picture with a button does (default the first)
 //   pichold [n]           the same for a hold on that button (the menu)
 //   scan                  everything on screen drawn as a large image, known to VidGrab or not
+//   fields [n] | dig [n]  the n-th video's own loader (an app's, as Reddit's vdr://load): its fields; the web
+//                         addresses found inside it, with the path that led to each
+//   netwatch | netseen    note the video addresses the app requests from now on; list them
 //   item                  each video on screen: the address its player was given, the app's loader, its access log
 //   grab [n]              download the n-th video on screen into the work folder only (not Photos): "Fetched: …"
 //   buttons               how many download buttons are drawn, and how many of them where none belongs
@@ -345,6 +348,41 @@ static void VGRunLine(NSString *line) {
                 if (last) VGLog(@"       error: %ld %@ %@ (%@)", (long)last.errorStatusCode, last.errorDomain, last.errorComment ?: @"", last.URI ?: @"-");
                 VGLog(@"       VidGrab takes: %@", VGShort(VGSourceForPlayerLayer(shown[i]), YES));
             }
+        }
+    } else if ([command isEqualToString:@"dig"] || [command isEqualToString:@"fields"]) {
+        // what the app's own loader of a video on screen keeps: its fields, and the web addresses inside
+        AVPlayerLayer *chosen = nil;
+        NSUInteger index = 0, wanted = (NSUInteger)MAX(0, rest.integerValue);
+        for (AVPlayerLayer *layer in VGKnownPlayerLayers()) {
+            BOOL onScreen = NO;
+            for (UIWindow *window in VGAppWindows()) if (!CGRectIsNull(VGLayerFrameInWindow(layer, window))) onScreen = YES;
+            if (!onScreen) continue;
+            if (index++ == wanted) { chosen = layer; break; }
+        }
+        AVAsset *asset = chosen.player.currentItem.asset;
+        id loader = [asset isKindOfClass:AVURLAsset.class] ? ((AVURLAsset *)asset).resourceLoader.delegate : nil;
+        if (!loader) {
+            VGLog(@"%@ %lu: no video on screen with a loader of the app's own", command, (unsigned long)wanted);
+        } else if ([command isEqualToString:@"fields"]) {
+            NSArray<NSString *> *lines = VGDescribeFields(loader);
+            VGLog(@"fields of %@ (%lu):", NSStringFromClass([loader class]), (unsigned long)lines.count);
+            for (NSString *line in lines) VGLog(@"    %@", line);
+        } else {
+            CFTimeInterval started = CACurrentMediaTime();
+            NSArray<VGDigFind *> *finds = VGDigURLs(loader, 1500, 0.8);
+            VGLog(@"dig %lu in %@: %lu addresses in %.0f ms", (unsigned long)wanted, NSStringFromClass([loader class]), (unsigned long)finds.count,
+                  (CACurrentMediaTime() - started) * 1000);
+            for (VGDigFind *find in [finds subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)40, finds.count))]) {
+                VGLog(@"    %@  ← %@", find.address, find.path);
+            }
+        }
+    } else if ([command isEqualToString:@"netwatch"]) {
+        VGWatchRequests();
+    } else if ([command isEqualToString:@"netseen"]) {
+        NSArray<NSString *> *seen = VGWatchedRequests();
+        VGLog(@"netseen: %lu video requests noted", (unsigned long)seen.count);
+        for (NSString *line in [seen subarrayWithRange:NSMakeRange(seen.count > 30 ? seen.count - 30 : 0, MIN((NSUInteger)30, seen.count))]) {
+            VGLog(@"    %@", line);
         }
     } else if ([command isEqualToString:@"buttons"]) {
         // every download button drawn, in whatever window: none belongs in the keyboard's window or in GIF Stash's panel

@@ -57,6 +57,22 @@ VGJob *VGMakePictureJob(VGSource *source);
 NSString *VGDescribePictureLayer(CALayer *layer, UIWindow *window);
 void VGLogPictureScan(UIWindow *window);
 
+#pragma mark - addresses inside an app's own objects (VGDig.m)
+
+@interface VGDigFind : NSObject
+@property (nonatomic, copy) NSString *address;               // an http(s) address
+@property (nonatomic, copy) NSString *path;                  // the property names that led to it
+@end
+
+/// Every http(s) address in an object's graph (an app's own resource loader: where the video really is).
+/// Only live objects of known classes are read. Main thread; bounded by objects and seconds.
+NSArray<VGDigFind *> *VGDigURLs(id _Nullable root, NSUInteger maxObjects, NSTimeInterval seconds);
+/// Tests: the object's fields and what each holds.
+NSArray<NSString *> *VGDescribeFields(id _Nullable root);
+/// Tests: note the video addresses the app requests from now on; and what was noted.
+void VGWatchRequests(void);
+NSArray<NSString *> *VGWatchedRequests(void);
+
 #pragma mark - touch (VGUI.m)
 
 void VGGesturesInstall(void);
