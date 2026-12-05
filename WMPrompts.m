@@ -435,6 +435,29 @@
                     "soft smile, sparkles, a wine glass, a rose), never silly ones. Make the three different: one "
                     "that goes deeper into what we're already on, one that opens a fresh topic gracefully, and "
                     "one that teases her with elegance.";
+        case WMReplyModeRizz:
+            return @"RIZZ. Smooth, effortless charm that makes her smile and want more. Work from what is really "
+                    "there: her picture (her look, her style, her expression, the moment it catches) and "
+                    "everything in the chat or on her profile (what she said and how she says it). On her profile "
+                    "(no message bubbles) this is my FIRST message, and it is never a boring opener; in a chat it "
+                    "is my next message, written from where the conversation stands (the whole screen, what I "
+                    "have already answered, who spoke last). Pick ONE specific thing and turn it into a line with "
+                    "a spark: a compliment with a twist she didn't see coming, a cheeky assumption about her that "
+                    "flatters, a playful challenge or bet, a callback to something she said, a smooth 'we' line "
+                    "that puts the two of us somewhere fun, or a confident tease she'll want to prove wrong. "
+                    "Flirty and confident with a grin, a little bold, never try-hard, needy or chasing: I'm "
+                    "enjoying this, not auditioning. Make her feel attractive AND interesting, and leave her "
+                    "something easy and fun to come back at. Always fresh and written for her alone: if it could "
+                    "be sent to any woman, rewrite it. BANNED: 'hey', 'hi beautiful', 'how's your day', 'what are "
+                    "you up to', internet pickup lines ('are you a magician', 'did it hurt when you fell', 'are "
+                    "you from Tennessee'), the word rizz itself, puns on her name, negging, bragging, anything "
+                    "crude or sexual, and a bare 'you're gorgeous' with nothing behind it. Use only what is "
+                    "really in her picture, her profile or the chat: never invent a place, an outfit or a fact "
+                    "about her or me, and a guess has to sound like a guess. If no picture of her is visible, "
+                    "build on her words alone. Emoji: up to three that carry the tone (a smirk, a wink, eyes, "
+                    "sparkles). Make the three different: one smooth compliment with a twist built on her "
+                    "picture, one playful tease or challenge built on something she said or wrote, and one bold "
+                    "move that puts the two of us in a scene or a plan and gives her an easy yes.";
         case WMReplyModePoetic:
             return @"POETIC. Tell her how beautiful she is in her pictures the way a poet would, without ever "
                     "sounding creepy. On her profile this is my first message to her, built on her photos; in a "
@@ -695,6 +718,8 @@
             ? @"LENGTH: SHORT. One or two sentences, about 12 to 30 words: the fact that sinks their claim, and where it's from.\n\n"
             : mode == WMReplyModeEloquence
             ? @"LENGTH: SHORT. One or two lines, about 12 to 28 words: the reaction and the question, with at least one polished phrase.\n\n"
+            : mode == WMReplyModeRizz
+            ? @"LENGTH: SHORT. One or two lines, about 8 to 24 words: one smooth line that lands.\n\n"
             : @"LENGTH: SHORT. One quick text, about 3 to 15 words.\n\n"];
     } else {
         [p appendString:mode == WMReplyModePhotoOpener
@@ -713,6 +738,8 @@
             ? @"LENGTH: LONG. Two to four sentences, about 30 to 70 words: their claims answered one by one with checked facts and where each comes from.\n\n"
             : mode == WMReplyModeEloquence
             ? @"LENGTH: LONG. Two or three sentences, about 25 to 40 words: a light take, a graceful line of my own (an opinion or a stance), then the question.\n\n"
+            : mode == WMReplyModeRizz
+            ? @"LENGTH: LONG. Two or three short sentences, about 22 to 40 words: the line, then a playful follow through. Never a paragraph.\n\n"
             : @"LENGTH: LONG. A fuller text of 2 to 4 sentences, about 25 to 60 "
                "words. Still reads like a chat message, not an email (unless the "
                "style is Formal).\n\n"];
@@ -768,6 +795,7 @@
         case WMReplyModeCatch:         return @"Catch!";
         case WMReplyModeBanter:        return @"Banter";
         case WMReplyModeEloquence:     return @"Eloquence";
+        case WMReplyModeRizz:          return @"Rizz";
         case WMReplyModePoetic:        return @"Poetic";
         case WMReplyModeHotInHere:     return @"HotinHere";
         case WMReplyModeUndead:        return @"Undead";
@@ -815,6 +843,7 @@
         case WMReplyModeCatch:         return @"\U0001F3A3"; // fishing pole
         case WMReplyModeBanter:        return @"\U0001F3D3"; // ping pong
         case WMReplyModeEloquence:     return @"\U0001F3A9"; // top hat
+        case WMReplyModeRizz:          return @"\U0001F9F2"; // magnet
         case WMReplyModePoetic:        return @"\U0001F58B\U0000FE0F"; // fountain pen
         case WMReplyModeHotInHere:     return @"\U0001F975"; // hot face
         case WMReplyModeUndead:        return @"\U0001F9DF"; // zombie

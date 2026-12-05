@@ -8,7 +8,7 @@
 
 #import "WPlus.h"
 
-NSString *const kWPVersion = @"1.0.55";
+NSString *const kWPVersion = @"1.0.56";
 
 // ── palette: the Android Wingman look (purple accent, deep-night sheet / clean light sheet)
 static UIColor *WPHex(uint32_t rgb) {
@@ -34,7 +34,7 @@ static CGFloat const kWPSheetTopPad = 14;
 // Two chip sections, like the Android sheet: dating & flirt first (this is a dating tool), then every
 // general vibe. A chip's tag is the WMReplyMode value itself.
 static WMReplyMode const kWPDatingModes[] = {
-    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeReviver,
+    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeReviver,
     WMReplyModeUndead,     WMReplyModePhoneConvo,
     WMReplyModePlanDate,   WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
     WMReplyModeHilarify,   WMReplyModeAlphaPower,  WMReplyModeFlirty,   WMReplyModeHotInHere, WMReplyModeSensual,
@@ -917,6 +917,7 @@ static void WPTakeKeyboardSoon(void) {
         else if (mode == WMReplyModeCatch) busy = @"Finding the hook…";
         else if (mode == WMReplyModeBanter) busy = @"Keeping it rolling…";
         else if (mode == WMReplyModeEloquence) busy = @"Adding a touch of class…";
+        else if (mode == WMReplyModeRizz) busy = @"Turning on the charm…";
         else if (mode == WMReplyModePoetic) busy = @"Finding the words…";
         else if (mode == WMReplyModeHotInHere) busy = @"Turning up the heat…";
         else if (mode == WMReplyModeUndead) busy = @"Raising the dead…";
