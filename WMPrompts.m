@@ -636,6 +636,55 @@
     }
 }
 
+// The creativity bar every vibe is held to, added after its own brief (1.0.58: 'step up the other vibes').
+// Three strengths, so each vibe keeps its flavour: dating, expressive, serious. Rizz and Photo Opener carry
+// their own bar in their briefs, and Phone Convo writes call notes, not messages: no block for those.
++ (NSString *)_craftForMode:(WMReplyMode)mode {
+    switch (mode) {
+        case WMReplyModeRizz: case WMReplyModePhotoOpener: case WMReplyModePhoneConvo:
+            return nil;
+        case WMReplyModeFormal: case WMReplyModeFacts: case WMReplyModeFactsOnly: case WMReplyModeFactCheck:
+        case WMReplyModeInMyFavor: case WMReplyModeDefendMe: case WMReplyModeDefuse: case WMReplyModeExcuse:
+        case WMReplyModeThankful: case WMReplyModeWishing:
+            return @"CRAFT (on top of the style above, never against it): make it land. Build each reply on the "
+                    "specifics of THIS chat (their exact words, the real situation), say the one thing that "
+                    "matters most in a way they will remember (a precise fact, a clean turn of phrase, one clear "
+                    "image), and end on the line that does the job: settles it, warms it or moves it my way. "
+                    "Draft several in your head and send the best three. No filler, no cliches, nothing that "
+                    "could be pasted into any other chat.";
+        case WMReplyModeFlirty:          // sits with the dating chips, though its number is a general one
+            break;
+        case WMReplyModeHilarify:        // stand-up bits about my own day, not a message built on her
+            return @"CRAFT (on top of the style above, never against it): make it the reply people screenshot. "
+                    "Build each one silently. One: find the ONE thing in the chat worth playing with (a word they "
+                    "used, a detail, the situation itself). Two: give this style's take on it from an angle they "
+                    "did not see coming. Every reply needs one surprise (an unexpected comparison, turn or "
+                    "callback) and a last line that lands. Draft at least six in your head and send the best "
+                    "three. No stock phrases, nothing that could be pasted into any other chat, and no two of the "
+                    "three starting the same way.";
+        default:
+            if (![self isDatingMode:mode])
+                return @"CRAFT (on top of the style above, never against it): make it the reply people screenshot. "
+                        "Build each one silently. One: find the ONE thing in the chat worth playing with (a word they "
+                        "used, a detail, the situation itself). Two: give this style's take on it from an angle they "
+                        "did not see coming. Every reply needs one surprise (an unexpected comparison, turn or "
+                        "callback) and a last line that lands. Draft at least six in your head and send the best "
+                        "three. No stock phrases, nothing that could be pasted into any other chat, and no two of the "
+                        "three starting the same way.";
+            break;
+    }
+    return @"CRAFT (on top of the style above, never against it): this has to be the message she "
+            "remembers, not one of the forty she skims. Build each reply silently. One: find the ONE "
+            "detail in her picture, her profile or the chat that most men would miss. Two: work out what "
+            "it says about her. Three: say this style's thing THROUGH that detail, from an angle she has "
+            "not heard before. Every reply needs one surprise (an unexpected angle, image or turn) and "
+            "one reason to answer (something to deny, to choose, to prove, to finish or to ask about); "
+            "never a flat statement, never an interview question. Draft at least six in your head and "
+            "send the three she would screenshot. If a line could be sent to any woman, or she has heard "
+            "it before, throw it away. Make the three different in shape as well as content, with no two "
+            "starting the same way, and never mention the app itself (likes, roses, matches, swiping).";
+}
+
 + (NSString *)userPromptForMode:(WMReplyMode)mode
                          length:(WMReplyLength)length
                         context:(NSString *)context
@@ -709,6 +758,8 @@
     }
 
     [p appendFormat:@"STYLE: %@\n\n", [self _instructionForMode:mode canSearch:canSearch]];
+    NSString *craft = [self _craftForMode:mode];
+    if (craft.length) [p appendFormat:@"%@\n\n", craft];
 
     if (notes) {
         [p appendString:length == WMReplyLengthShort

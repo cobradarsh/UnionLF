@@ -8,7 +8,7 @@
 
 #import "WPlus.h"
 
-NSString *const kWPVersion = @"1.0.57";
+NSString *const kWPVersion = @"1.0.58";
 
 // ── palette: the Android Wingman look (purple accent, deep-night sheet / clean light sheet)
 static UIColor *WPHex(uint32_t rgb) {
@@ -411,7 +411,6 @@ static void WPTakeKeyboardSoon(void) {
 @interface WPSheet () <UIGestureRecognizerDelegate, UITextViewDelegate>
 @property (nonatomic, strong) NSMutableArray<UIImage *> *frames;
 @property (nonatomic) WMReplyMode mode;
-@property (nonatomic) BOOL lengthPicked;            // you chose Short or Long yourself in this sheet
 @property (nonatomic) WMReplyLength length;
 @property (nonatomic) NSInteger photoStyle;                       // Photo Opener sub-style
 @property (nonatomic, strong) NSMutableArray<NSString *> *allReplies;  // accumulated, newest first
@@ -785,8 +784,8 @@ static void WPTakeKeyboardSoon(void) {
     [self _styleChip:_shortChip selected:(_length == WMReplyLengthShort)];
     [self _styleChip:_longChip  selected:(_length == WMReplyLengthLong)];
 }
-- (void)_pickShort { _length = WMReplyLengthShort; _lengthPicked = YES; [self _styleLength]; }
-- (void)_pickLong  { _length = WMReplyLengthLong;  _lengthPicked = YES; [self _styleLength]; }
+- (void)_pickShort { _length = WMReplyLengthShort; [self _styleLength]; }
+- (void)_pickLong  { _length = WMReplyLengthLong;  [self _styleLength]; }
 
 // One labelled, wrapping grid of vibe chips. Returns the y below it.
 - (CGFloat)_chipSection:(NSString *)title modes:(const WMReplyMode *)modes count:(NSInteger)n
@@ -874,18 +873,13 @@ static void WPTakeKeyboardSoon(void) {
 
 - (void)_chip:(UIButton *)b {
     _mode = (WMReplyMode)b.tag;
-    // Photo Opener needs room for its three steps: Long (245 characters in a dating app) unless you chose a length.
-    if (_mode == WMReplyModePhotoOpener && !_lengthPicked) _length = WMReplyLengthLong;
     [self _rebuild];                 // re-render so the Photo Opener sub-menu shows/hides
 }
 - (void)_photoChip:(UIButton *)b {
     _photoStyle = b.tag;
     for (UIButton *c in _photoChips) [self _styleChip:c selected:(c.tag == _photoStyle)];
 }
-- (void)_len:(UISegmentedControl *)s {
-    _length = s.selectedSegmentIndex == 1 ? WMReplyLengthLong : WMReplyLengthShort;
-    _lengthPicked = YES;
-}
+- (void)_len:(UISegmentedControl *)s { _length = s.selectedSegmentIndex == 1 ? WMReplyLengthLong : WMReplyLengthShort; }
 
 #pragma mark - generate
 
