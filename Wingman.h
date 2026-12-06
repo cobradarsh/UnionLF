@@ -85,6 +85,8 @@ typedef NS_ENUM(NSInteger, WMAppKind) {
 
 static NSInteger const kWMRepliesPerCall = 3;
 
+// (Left out of the stock app's keyboard: an app extension has no UIApplication.)
+#ifndef WM_APP_EXTENSION
 // The app's current foreground scene (falls back to any window scene).
 // Windows must attach to a live scene or iOS never shows them.
 static inline UIWindowScene *WMActiveScene(void) {
@@ -97,6 +99,7 @@ static inline UIWindowScene *WMActiveScene(void) {
     }
     return fallback;
 }
+#endif
 static NSInteger const kWMQuickReplyCount = 5;
 
 // ── settings ──────────────────────────────────────────────

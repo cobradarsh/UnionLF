@@ -94,5 +94,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.adarsh.wingmanapp.keyboard
         PRODUCT_NAME: WingmanKeyboard
-        # Wingman.h (shared with the tweak) has one helper that names UIApplication; it is never called here.
-        APPLICATION_EXTENSION_API_ONLY: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        # Wingman.h (shared with the tweak) has one helper that names UIApplication; this leaves it out.
+        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "WM_APP_EXTENSION=1"]
