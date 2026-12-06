@@ -15,6 +15,9 @@
                the sheet are showing, the last cover changes, and SpringBoard's windows by level
       cover    pull Notification Centre and then Control Centre down over Settings with a synthetic swipe,
                log how soon each is noticed, and swipe it away again; Settings only
+      bubble   bring the bubble up over Settings the way a capture does, check that it is really drawn (the
+               screen changed where it sits) and that a synthetic tap on it arrives (the tap ends the
+               capture); Settings only, no sheet opens
       hid      list the touch digitizers and the sender ID auto-scroll will use                              */
 
 #import "WPlus.h"
@@ -37,6 +40,7 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
 + (void)_ocrFiles;
 + (void)_state;
 + (void)_cover;
++ (void)_bubble;
 + (void)_coverStep:(int)step;
 + (NSString *)_stateLine;
 + (NSString *)_windows;
@@ -112,7 +116,8 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
         else if ([cmd isEqualToString:@"hid"]) [self _log:[@"hid: " stringByAppendingString:[WPScroll diagnostics]]];
         else if ([cmd isEqualToString:@"state"]) [self _state];
         else if ([cmd isEqualToString:@"cover"]) [self _cover];
-        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state or cover)"];
+        else if ([cmd isEqualToString:@"bubble"]) [self _bubble];
+        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover or bubble)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -279,6 +284,54 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
                     if (!left) [self _coverStep:step + 1];         // still covered: leave the phone alone
                 });
             });
+        });
+    });
+}
+
+// Settings only. The bubble comes up the way a capture brings it up, and two things are checked at the window
+// level it sits at: that it is really drawn (the fingerprint of the screen changed in the cells under it) and that
+// a touch reaches it (a synthetic tap on it ends the capture: "ended by: tap"). The tap goes out well before the
+// capture's first swipe (1 s in), so the two never share the synthetic finger.
++ (void)_bubble {
+    NSString *front = [WPHost frontmostBundleID] ?: @"(none)";
+    if (![front isEqualToString:@"com.apple.Preferences"]) {
+        [self _log:[NSString stringWithFormat:@"bubble: skipped, %@ is in front (open Settings first)", front]];
+        return;
+    }
+    if ([WPHost coverOverApp]) { [self _log:@"bubble: skipped, something lies over the app"]; return; }
+    NSData *before = [WPCapture probeSignature];              // Settings is not a Wingman app: no bubble in this one
+    CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+    [[WPBubble shared] selfTestAutoCapture:^(NSUInteger frames, NSInteger swipes, NSString *ended) {
+        [WPSelfTest _log:[NSString stringWithFormat:@"bubble: capture ended by: %@ after %.1f s, %ld swipes: %@", ended,
+                          CFAbsoluteTimeGetCurrent() - t0, (long)swipes,
+                          [ended isEqualToString:@"tap"] ? @"THE TAP REACHED THE BUBBLE" : @"the tap did not reach the bubble"]];
+    }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIWindow *w = [WPBubble shared].window;
+        CGSize screen = [UIScreen mainScreen].bounds.size;
+        CGRect f = w.frame;
+        NSData *after = [WPCapture probeSignature];
+        NSUInteger under = 0, changed = 0, elsewhere = 0;
+        if (before.length == 24 * 48 && after.length == 24 * 48 && screen.width > 1 && screen.height > 1) {
+            const uint8_t *a = before.bytes, *b = after.bytes;
+            int c0 = (int)floor(CGRectGetMinX(f) / screen.width * 24), c1 = (int)floor((CGRectGetMaxX(f) - 1) / screen.width * 24);
+            int r0 = (int)floor(CGRectGetMinY(f) / screen.height * 48), r1 = (int)floor((CGRectGetMaxY(f) - 1) / screen.height * 48);
+            for (int y = 0; y < 48; y++) {
+                for (int x = 0; x < 24; x++) {
+                    BOOL inside = x >= c0 && x <= c1 && y >= r0 && y <= r1;
+                    BOOL differs = abs((int)a[y * 24 + x] - (int)b[y * 24 + x]) > 12;
+                    if (inside) { under++; if (differs) changed++; }
+                    else if (differs) elsewhere++;
+                }
+            }
+        }
+        [self _log:[NSString stringWithFormat:@"bubble: level %g, %@; %lu of the %lu cells under it changed when it came up "
+                    @"(%lu elsewhere): %@", (double)w.windowLevel, w.hidden ? @"hidden" : @"showing", (unsigned long)changed,
+                    (unsigned long)under, (unsigned long)elsewhere, changed > 0 ? @"IT IS DRAWN ON SCREEN" : @"not seen on screen"]];
+        if (screen.width < 1 || screen.height < 1) return;
+        CGPoint p = CGPointMake(CGRectGetMidX(f) / screen.width, CGRectGetMidY(f) / screen.height);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            [WPScroll swipeFrom:p to:p duration:0.05 hold:0.0];    // down and up on the spot: a tap
         });
     });
 }
