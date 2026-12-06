@@ -275,6 +275,8 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
     // ── pass 2: a banner is one block, drop all of it ─────
     // Any centred line touching a notice line (above or below) is part of the
     // same banner, e.g. "encrypted. Only people in this chat can read, listen"
+    // Only a centred notice counts as a banner line. A bubble's time stamp or the "Sent" label under it is a notice
+    // too, but sits off to one side; it used to take a centred last line of my own bubble with it.
     BOOL changed = YES;
     while (changed) {
         changed = NO;
@@ -282,7 +284,7 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
             if ([who[i] integerValue] == WMSpeakerNotice || !symmetric[i]) continue;
             CGFloat top = [lines[i][@"top"] doubleValue], bot = [lines[i][@"bottom"] doubleValue];
             for (NSInteger j = MAX(0, i - 1); j <= MIN(n - 1, i + 1); j++) {
-                if (j == i || [who[j] integerValue] != WMSpeakerNotice) continue;
+                if (j == i || [who[j] integerValue] != WMSpeakerNotice || !symmetric[j]) continue;
                 CGFloat jt = [lines[j][@"top"] doubleValue], jb = [lines[j][@"bottom"] doubleValue];
                 CGFloat gap = (j < i) ? top - jb : jt - bot;
                 if (gap < 0.012) { who[i] = @(WMSpeakerNotice); changed = YES; break; }
