@@ -255,5 +255,27 @@ check("closed while covered: nothing comes back", (s.window, s.cover_hid), (None
 s = SheetUnderCover(None); s.present(); s.set_covered(True); s.set_covered(False)
 check("opened over no app we can name: shown again straight away", s.window, "shown")
 
+# ───────────────────────── 6. the stock app shows the same vibes as the tweak ─────────────────────────
+print("\n6. Stock iPhone app: vibe list matches the tweak")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def _read(rel):
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as f: return f.read()
+_sheet, _vibes, _header = _read("WPSheet.m"), _read("stock/Shared/WAVibes.m"), _read("Wingman.h")
+_a, _b = _sheet.index("static WMReplyMode const kWPDatingModes[]"), _sheet.index("static UIWindow *gWPWindow;")
+_c, _d = _vibes.index("copied from WPSheet.m: begin"), _vibes.index("// ── copied from WPSheet.m: end")
+_want = _sheet[_a:_b].strip()
+_got = _vibes[_c:_d].split("\n", 1)[1].strip()
+check("WAVibes.m carries WPSheet.m's lists unchanged (python stock/tools/gen_vibes.py . to refresh)", _got == _want, True)
+def _modes(name):
+    body = re.search(r"static WMReplyMode const " + name + r"\[\] = \{(.*?)\};", _want, re.S).group(1)
+    return re.findall(r"WMReplyMode[A-Za-z]+", body)
+_enum = re.search(r"typedef NS_ENUM\(NSInteger, WMReplyMode\) \{(.*?)\}", _header, re.S).group(1)
+_all = [m for m in re.findall(r"WMReplyMode[A-Za-z]+", _enum) if m != "WMReplyModeCount"]
+_listed = _modes("kWPDatingModes") + _modes("kWPGeneralModes")
+check("every vibe in Wingman.h is on the keyboard exactly once", sorted(_listed), sorted(_all))
+_pv = re.search(r'MARKETING_VERSION: "(.*?)"', _read("stock/project.yml")).group(1)
+_hv = re.search(r'#define WA_VERSION @"(.*?)"', _read("stock/Shared/WAShared.h")).group(1)
+check("stock app version is the same in project.yml and WAShared.h", _pv, _hv)
+
 print("\n" + ("ALL PASSED" if FAIL == 0 else f"{FAIL} FAILED"))
 sys.exit(1 if FAIL else 0)

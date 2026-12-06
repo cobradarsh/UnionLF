@@ -11,6 +11,10 @@ name: Build Wingman (RootHide)
 on:
   push:
     branches: [main, wingman-plus]
+    # the app for a stock iPhone has its own workflow (stock.yml); a change there does not rebuild the tweak
+    paths-ignore:
+      - 'stock/**'
+      - '.github/workflows/stock.yml'
   workflow_dispatch:
 
 jobs:

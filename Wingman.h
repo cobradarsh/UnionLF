@@ -179,6 +179,7 @@ static NSInteger const kWMQuickReplyCount = 5;
                   completion:(void(^)(NSString *, NSInteger))done;
 + (void)transcriptFromFrames:(NSArray<UIImage *> *)frames
                   completion:(void(^)(NSString *transcript, NSInteger messageCount))done;
++ (void)setMaxParallelPasses:(NSInteger)n;   // frames read at once: 2 by default, 1 where memory is tight
 // Self-test only: while set, every line Vision reads is appended with its box and what it was taken for.
 + (void)setDebugSink:(NSMutableString *)sink;
 // the ignore ruleset (also used by the prompt)

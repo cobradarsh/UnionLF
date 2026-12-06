@@ -1,0 +1,98 @@
+# Wingman for a stock iPhone (no jailbreak): an app that carries a custom keyboard.
+# XcodeGen turns this file into Wingman.xcodeproj on the build machine (stock/build.sh); nothing here needs a Mac
+# of your own. The four WM*.m files and Wingman.h are the tweak's own sources, compiled unchanged.
+name: Wingman
+options:
+  bundleIdPrefix: com.adarsh
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"          # keep in step with WA_VERSION in Shared/WAShared.h
+    CURRENT_PROJECT_VERSION: "1"
+    CLANG_ENABLE_OBJC_ARC: YES
+    CLANG_ENABLE_MODULES: YES
+    ENABLE_BITCODE: NO
+    TARGETED_DEVICE_FAMILY: "1"
+    HEADER_SEARCH_PATHS: ["$(SRCROOT)/..", "$(SRCROOT)/Shared", "$(SRCROOT)/App"]
+    OTHER_CFLAGS: ["$(inherited)", "-Wno-deprecated-declarations"]
+    GCC_WARN_ABOUT_DEPRECATED_FUNCTIONS: NO
+    GENERATE_INFOPLIST_FILE: NO
+targets:
+  Wingman:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared
+      - path: ../WMPrompts.m
+      - path: ../WMOCR.m
+      - path: ../WMAPIClient.m
+      - path: ../WMModels.m
+    info:
+      path: gen/App-Info.plist
+      properties:
+        CFBundleDisplayName: Wingman
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: WASceneDelegate
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIFileSharingEnabled: true
+        ITSAppUsesNonExemptEncryption: false
+        NSPhotoLibraryUsageDescription: Wingman reads the newest screenshot of your chat to suggest replies.
+        WAAppGroup: group.com.adarsh.wingmanapp
+    entitlements:
+      path: gen/Wingman.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.adarsh.wingmanapp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.adarsh.wingmanapp
+        PRODUCT_NAME: Wingman
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: WingmanKeyboard
+  WingmanKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Keyboard
+      - path: Shared
+      - path: ../WMPrompts.m
+      - path: ../WMOCR.m
+      - path: ../WMAPIClient.m
+      - path: ../WMModels.m
+    info:
+      path: gen/Keyboard-Info.plist
+      properties:
+        CFBundleDisplayName: Wingman
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSPhotoLibraryUsageDescription: Wingman reads the newest screenshot of your chat to suggest replies.
+        WAAppGroup: group.com.adarsh.wingmanapp
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: en-US
+            RequestsOpenAccess: true
+    entitlements:
+      path: gen/WingmanKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.adarsh.wingmanapp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.adarsh.wingmanapp.keyboard
+        PRODUCT_NAME: WingmanKeyboard
+        # Wingman.h (shared with the tweak) has one helper that names UIApplication; it is never called here.
+        APPLICATION_EXTENSION_API_ONLY: NO

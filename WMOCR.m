@@ -421,6 +421,11 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
 
 #pragma mark - public
 
+// How many frames Vision reads at once. Two inside SpringBoard; the stock keyboard, which has far less
+// memory to spend, sets one.
+static NSInteger gWMOCRPasses = 2;
++ (void)setMaxParallelPasses:(NSInteger)n { gWMOCRPasses = n < 1 ? 1 : (n > 4 ? 4 : n); }
+
 + (void)transcriptFromFrames:(NSArray<UIImage *> *)frames
                   completion:(void(^)(NSString *, NSInteger))done {
     [self transcriptFromFrames:frames fast:NO completion:done];
@@ -439,7 +444,7 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
         // At most two Vision passes at once: each allocates tens of MB inside SpringBoard, and
         // one per CPU core (the old dispatch_apply) multiplied that on a 10-screen capture.
         dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
-        dispatch_semaphore_t gate = dispatch_semaphore_create(2);
+        dispatch_semaphore_t gate = dispatch_semaphore_create(gWMOCRPasses);
         dispatch_group_t group = dispatch_group_create();
         for (NSUInteger i = 0; i < n; i++) {
             dispatch_semaphore_wait(gate, DISPATCH_TIME_FOREVER);

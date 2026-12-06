@@ -1,0 +1,5 @@
+# stock iPhone app: build machine output
+stock/build/
+stock/out/
+stock/gen/
+stock/Wingman.xcodeproj/

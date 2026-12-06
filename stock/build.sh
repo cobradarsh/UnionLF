@@ -1,0 +1,49 @@
+#!/bin/bash
+# Builds Wingman for a stock iPhone on a Mac build machine (GitHub's macOS runner):
+#   out/Wingman-<version>.ipa   for the phone, not yet signed with an Apple ID (Sideloadly / AltStore do that)
+#   out/sim/Wingman.app         for the iOS Simulator (stock/selftest.sh runs it)
+set -euo pipefail
+cd "$(dirname "$0")"
+
+VER=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)".*/\1/p' project.yml | head -1)
+HVER=$(sed -n 's/^#define WA_VERSION @"\(.*\)".*/\1/p' Shared/WAShared.h | head -1)
+echo "version: project.yml $VER, WAShared.h $HVER"
+[ "$VER" = "$HVER" ] || { echo "the two version numbers differ"; exit 1; }
+
+command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+xcodegen generate
+rm -rf build out
+mkdir -p out
+
+echo "=== iPhone build ==="
+set -o pipefail
+xcodebuild -project Wingman.xcodeproj -target Wingman -configuration Release -sdk iphoneos \
+  SYMROOT="$PWD/build/phone" OBJROOT="$PWD/build/phone-obj" \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+  build 2>&1 | tee out/phone-build.log | grep -E "error|warning: unused|BUILD|\*\*" || true
+grep -q "BUILD SUCCEEDED" out/phone-build.log || { echo "iPhone build failed:"; grep -n -B2 -A12 "error" out/phone-build.log | head -150; exit 1; }
+
+APP="build/phone/Release-iphoneos/Wingman.app"
+test -d "$APP/PlugIns/WingmanKeyboard.appex" || { echo "the keyboard is not inside the app"; exit 1; }
+lipo -info "$APP/Wingman" "$APP/PlugIns/WingmanKeyboard.appex/WingmanKeyboard"
+
+# An ad hoc signature that carries the entitlements, so the tool that signs it for the phone sees the App Group.
+codesign -f -s - --entitlements gen/WingmanKeyboard.entitlements "$APP/PlugIns/WingmanKeyboard.appex"
+codesign -f -s - --entitlements gen/Wingman.entitlements "$APP"
+codesign -d --entitlements - "$APP" 2>&1 | grep -c "application-groups" || true
+
+rm -rf build/ipa && mkdir -p build/ipa/Payload
+cp -R "$APP" build/ipa/Payload/
+(cd build/ipa && zip -qry "../../out/Wingman-$VER.ipa" Payload)
+ls -la out/*.ipa
+
+echo "=== Simulator build ==="
+xcodebuild -project Wingman.xcodeproj -target Wingman -configuration Debug -sdk iphonesimulator \
+  SYMROOT="$PWD/build/sim" OBJROOT="$PWD/build/sim-obj" \
+  ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
+  CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
+  build 2>&1 | tee out/sim-build.log | grep -E "error|BUILD|\*\*" || true
+grep -q "BUILD SUCCEEDED" out/sim-build.log || { echo "Simulator build failed:"; grep -n -B2 -A12 "error" out/sim-build.log | head -150; exit 1; }
+mkdir -p out/sim && cp -R build/sim/Debug-iphonesimulator/Wingman.app out/sim/
+echo "built Wingman $VER"

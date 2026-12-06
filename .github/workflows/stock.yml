@@ -1,0 +1,61 @@
+# Builds Wingman for a stock iPhone (no jailbreak): the app with its keyboard, as an .ipa to sign with an Apple ID,
+# then runs it on the iOS Simulator (self-test and pictures of its screens).
+name: Build Wingman app (stock iPhone)
+on:
+  push:
+    branches: [wingman-plus]
+    paths:
+      - 'stock/**'
+      - 'WMPrompts.m'
+      - 'WMOCR.m'
+      - 'WMAPIClient.m'
+      - 'WMModels.m'
+      - 'Wingman.h'
+      - 'WPSheet.m'
+      - 'tests/**'
+      - '.github/workflows/stock.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers || true
+          xcodebuild -version || true
+
+      - name: Run logic tests
+        run: python3 tests/test_wingman.py
+
+      - name: Build the app (.ipa for the phone, .app for the Simulator)
+        run: bash stock/build.sh
+
+      - name: Upload build logs (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wingman-app-build-logs
+          path: stock/out/*.log
+          if-no-files-found: ignore
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: wingman-app-ipa
+          path: stock/out/*.ipa
+
+      - name: Self-test on the iOS Simulator
+        run: bash stock/selftest.sh
+
+      - name: Upload self-test output and screen pictures (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wingman-app-selftest
+          path: |
+            stock/out/selftest.txt
+            stock/out/shots
+          if-no-files-found: ignore
