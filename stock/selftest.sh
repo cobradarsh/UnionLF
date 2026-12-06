@@ -23,20 +23,42 @@ print(best or "")')
 xcrun simctl list devices available | grep "$DEV" || true
 
 xcrun simctl boot "$DEV" || true
-xcrun simctl bootstatus "$DEV" -b
+xcrun simctl bootstatus "$DEV" -b | tail -1
 xcrun simctl install "$DEV" "$APP"
 xcrun simctl privacy "$DEV" grant photos "$BID" || true
 xcrun simctl addmedia "$DEV" App/sample-chat.png || true
 sleep 3
+DATA=$(xcrun simctl get_app_container "$DEV" "$BID" data)
+TCC="$HOME/Library/Developer/CoreSimulator/Devices/$DEV/data/Library/TCC/TCC.db"
+tcc_rows() { sqlite3 "$TCC" "select service, auth_value, auth_reason, auth_version from access where client='$BID'" 2>&1 || true; }
+
+run_selftest() {
+  xcrun simctl terminate "$DEV" "$BID" >/dev/null 2>&1 || true
+  rm -f "$DATA/Documents/selftest.txt"
+  xcrun simctl launch "$DEV" "$BID" -wa-selftest 1
+  for i in $(seq 1 90); do
+    grep -q "SELFTEST DONE" "$DATA/Documents/selftest.txt" 2>/dev/null && break
+    sleep 2
+  done
+  cp "$DATA/Documents/selftest.txt" out/selftest.txt 2>/dev/null || echo "NO SELF-TEST OUTPUT" > out/selftest.txt
+}
 
 echo "=== self-test ==="
-xcrun simctl launch "$DEV" "$BID" -wa-selftest 1
-DATA=$(xcrun simctl get_app_container "$DEV" "$BID" data)
-for i in $(seq 1 90); do
-  grep -q "SELFTEST DONE" "$DATA/Documents/selftest.txt" 2>/dev/null && break
-  sleep 2
-done
-cp "$DATA/Documents/selftest.txt" out/selftest.txt 2>/dev/null || echo "NO SELF-TEST OUTPUT" > out/selftest.txt
+echo "Photos permission as the Simulator recorded it: $(tcc_rows)"
+run_selftest
+if ! grep -q "^5. photos: full access" out/selftest.txt; then
+  # The Simulator's own grant did not reach the app: write the permission into its store while it is off.
+  grep "^5. photos" out/selftest.txt || true
+  xcrun simctl shutdown "$DEV" || true
+  sqlite3 "$TCC" "update access set auth_value=2, auth_reason=2, auth_version=2 where service='kTCCServicePhotos' and client='$BID'" 2>&1 || true
+  if [ -z "$(sqlite3 "$TCC" "select 1 from access where service='kTCCServicePhotos' and client='$BID'" 2>/dev/null)" ]; then
+    sqlite3 "$TCC" "insert into access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) values ('kTCCServicePhotos', '$BID', 0, 2, 2, 2, 'UNUSED', 0)" 2>&1 || true
+  fi
+  echo "Photos permission after writing it by hand: $(tcc_rows)"
+  xcrun simctl boot "$DEV" || true
+  xcrun simctl bootstatus "$DEV" -b | tail -1
+  run_selftest
+fi
 cat out/selftest.txt
 xcrun simctl io "$DEV" screenshot out/shots/1-home.png || true
 
@@ -56,3 +78,4 @@ xcrun simctl shutdown "$DEV" || true
 ls -la out/shots
 
 grep -q "ALL PASSED" out/selftest.txt || { echo "SELF-TEST DID NOT PASS"; exit 1; }
+grep -q "^5. photos: full access" out/selftest.txt || echo "NOTE: Photos access could not be given on this Simulator, so reading pictures from Photos was not exercised"

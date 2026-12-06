@@ -46,6 +46,8 @@
           [kb.infoDictionary[@"WAAppGroup"] isEqual:[NSBundle mainBundle].infoDictionary[@"WAAppGroup"]]);
 
     // 2. settings
+    [o appendString:@"2. settings
+"];
     WMSettings *s = [WMSettings shared];
     NSString *oldCity = s.myCity;
     [s setValue:@"Testville" forSettingKey:@"myCity"];
@@ -115,6 +117,8 @@
         for (NSString *l in [transcript componentsSeparatedByString:@"\n"]) if (l.length) [o appendFormat:@"     %@\n", l];
         check(@"the chat was read", count >= 4);
         check(@"both sides were told apart", [transcript containsString:@"THEM:"] && [transcript containsString:@"ME:"]);
+        check(@"a short last line of my own bubble is kept", [transcript containsString:@"complaint"]);
+        check(@"six messages, none split or joined", count == 6);
 
         NSDictionary *saved = [[WAStore defaults] dictionaryForKey:@"wa.settings"];
         [[WAStore defaults] removeObjectForKey:@"wa.settings"];

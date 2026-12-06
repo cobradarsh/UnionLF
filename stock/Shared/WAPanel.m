@@ -111,6 +111,7 @@ static NSUInteger WAComposedLength(NSString *s) {
     [self addSubview:_line2];
 
     _countSeg = [self _segment:@[@"Typed", @"1", @"2", @"3"] action:@selector(_countChanged)];
+    [_countSeg setWidth:60 forSegmentAtIndex:0];             // a word next to three digits: the rest share what is left
     id c = [ud objectForKey:kWACountKey];
     NSInteger count = c ? [c integerValue] : 1;
     _countSeg.selectedSegmentIndex = (count < 0 || count > 3) ? 1 : count;
@@ -181,7 +182,7 @@ static NSUInteger WAComposedLength(NSString *s) {
     CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
     if (W < 100 || H < 150) return;
 
-    CGFloat segW = 164;
+    CGFloat segW = 180;
     _thumb.frame = CGRectMake(kPad, kPad, 30, kTopH);
     _countSeg.frame = CGRectMake(W - kPad - segW, kPad + (kTopH - kRowH) / 2, segW, kRowH);
     CGFloat tx = kPad + 30 + 8, tw = CGRectGetMinX(_countSeg.frame) - tx - 8;

@@ -198,6 +198,17 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
                     reach = MAX(reach, [row[@"maxX"] doubleValue]);
                 }
 
+        // Under a bubble line that starts at the same x, one line step down: the bubble's own last line. A short
+        // one can land at dead centre ("...My legs / filed a complaint.") and used to be dropped as a date.
+        BOOL continues = NO;
+        for (NSInteger j = i - 1; j >= 0 && !continues; j--) {
+            CGFloat dy = [ln[@"top"] doubleValue] - [lines[(NSUInteger)j][@"top"] doubleValue];
+            if (dy >= 1.9 * lineH) break;
+            WMSpeaker above = (WMSpeaker)[who[(NSUInteger)j] integerValue];
+            continues = (above == WMSpeakerMe || above == WMSpeakerThem) && dy > 0.3 * lineH
+                     && fabs([lines[(NSUInteger)j][@"minX"] doubleValue] - minX) < 0.025;
+        }
+
         WMSpeaker w;
         if ([self isSystemNotice:raw] || t.length == 0 || [self isSystemNotice:t])
             w = WMSpeakerNotice;
@@ -209,7 +220,7 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
             w = WMSpeakerQuoteName;                                // the name above a quote: not a message
         else if (symmetric[i] && ([lc containsString:@"encrypt"] || [lc containsString:@"learn more"]))
             w = WMSpeakerNotice;                                   // banner, any wording
-        else if (fabs(c - 0.5) < 0.02 && maxX - minX < 0.45 && !timeOnRow)
+        else if (fabs(c - 0.5) < 0.02 && maxX - minX < 0.45 && !timeOnRow && !continues)
             w = WMSpeakerNotice;                                   // a short row at dead centre (dates). 7% off
                                                                    // centre at any width used to count, which
                                                                    // swallowed ordinary bubble lines
