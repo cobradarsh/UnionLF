@@ -7,8 +7,9 @@
     injected into the dating app.                                                */
 
 #import "WPlus.h"
+#import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.60";
+NSString *const kWPVersion = @"1.0.61";
 
 // ── palette: the Android Wingman look (purple accent, deep-night sheet / clean light sheet)
 static UIColor *WPHex(uint32_t rgb) {
@@ -247,7 +248,8 @@ static void WPShowAfterCover(void) {
     UISegmentedControl *_provider;
     UITextField *_key, *_city;
     UITextView  *_style;
-    UILabel     *_status, *_model;
+    UILabel     *_status, *_model, *_transLabel, *_themeNote;
+    UIImageView *_bubbleSample;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -340,6 +342,45 @@ static void WPShowAfterCover(void) {
     [auto_ addTarget:self action:@selector(_autoScrollChanged:) forControlEvents:UIControlEventValueChanged];
     [sc addSubview:auto_]; y += 52;
 
+    // The floating bubble: how see-through it is, and whether it is drawn like the icon theme in use. A sample
+    // sits on a patch of colour so the transparency shows.
+    UILabel *bh = [[UILabel alloc] initWithFrame:CGRectMake(m, y, W-2*m, 20)];
+    bh.text = @"Floating bubble"; bh.font = [UIFont boldSystemFontOfSize:14];
+    [sc addSubview:bh]; y += 28;
+    UIView *patch = [[UIView alloc] initWithFrame:CGRectMake(W - m - 68, y, 68, 68)];
+    patch.layer.cornerRadius = 14; patch.clipsToBounds = YES;
+    CAGradientLayer *pg = [CAGradientLayer layer];
+    pg.frame = patch.bounds;
+    pg.colors = @[ (id)WPHex(0x4FC3F7).CGColor, (id)WPHex(0xF06292).CGColor, (id)WPHex(0xFFD54F).CGColor ];
+    pg.startPoint = CGPointMake(0, 0); pg.endPoint = CGPointMake(1, 1);
+    [patch.layer addSublayer:pg];
+    [sc addSubview:patch];
+    _bubbleSample = [[UIImageView alloc] initWithFrame:CGRectMake(8, 8, 52, 52)];
+    [patch addSubview:_bubbleSample];
+    _transLabel = [[UILabel alloc] initWithFrame:CGRectMake(m, y + 4, W-2*m-80, 20)];
+    _transLabel.font = [UIFont systemFontOfSize:15];
+    [sc addSubview:_transLabel];
+    UISlider *tr = [[UISlider alloc] initWithFrame:CGRectMake(m, y + 32, W-2*m-80, 32)];
+    tr.minimumValue = 0; tr.maximumValue = 0.85; tr.value = (float)(1 - s.plusBubbleOpacity);
+    tr.minimumTrackTintColor = WP_ACCENT;
+    [tr addTarget:self action:@selector(_transparencyMoved:) forControlEvents:UIControlEventValueChanged];
+    [tr addTarget:self action:@selector(_transparencySet:)
+        forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    [sc addSubview:tr]; y += 80;
+    UILabel *tl = [[UILabel alloc] initWithFrame:CGRectMake(m, y, W-2*m-64, 22)];
+    tl.text = @"Match my icon theme"; tl.font = [UIFont systemFontOfSize:15];
+    [sc addSubview:tl];
+    _themeNote = [[UILabel alloc] initWithFrame:CGRectMake(m, y + 22, W-2*m-64, 18)];
+    _themeNote.font = [UIFont systemFontOfSize:12]; _themeNote.textColor = WP_SUBTEXT;
+    [sc addSubview:_themeNote];
+    UISwitch *match = [[UISwitch alloc] init];
+    CGSize ms = match.intrinsicContentSize;
+    match.frame = CGRectMake(W - m - ms.width, y + (40 - ms.height) / 2, ms.width, ms.height);
+    match.on = s.plusBubbleThemed; match.onTintColor = WP_ACCENT;
+    [match addTarget:self action:@selector(_themeMatchChanged:) forControlEvents:UIControlEventValueChanged];
+    [sc addSubview:match]; y += 52;
+    [self _showBubbleSample:(CGFloat)tr.value];
+
     UIButton *apps = [UIButton buttonWithType:UIButtonTypeSystem];
     apps.frame = CGRectMake(m, y, W-2*m, 40);
     [apps setTitle:@"Choose apps that show the bubble…" forState:UIControlStateNormal];
@@ -366,6 +407,27 @@ static void WPShowAfterCover(void) {
     [self.navigationController pushViewController:[[WPModelPickerVC alloc] initWithProvider:p] animated:YES];
 }
 - (void)_autoScrollChanged:(UISwitch *)sw { [[WMSettings shared] setValue:@(sw.on) forSettingKey:@"autoScroll"]; }
+// The sample bubble, its transparency in words, and which theme (if any) it is drawn like.
+- (void)_showBubbleSample:(CGFloat)transparency {
+    _bubbleSample.image = [WPLook bubbleImageOfSize:52 recording:NO];
+    _bubbleSample.alpha = 1 - transparency;
+    _transLabel.text = [NSString stringWithFormat:@"Transparency  %d%%", (int)lround(transparency * 100)];
+    NSString *theme = [WPLook themeName];
+    if (theme) _themeNote.text = [@"Drawn like " stringByAppendingString:theme];
+    else _themeNote.text = [WMSettings shared].plusBubbleThemed ? @"No SnowBoard icon theme found: classic look"
+                                                               : @"Classic Wingman look";
+}
+- (void)_transparencyMoved:(UISlider *)sl { [self _showBubbleSample:(CGFloat)sl.value]; }
+- (void)_transparencySet:(UISlider *)sl {                  // saved when the finger lifts, not on every step
+    [[WMSettings shared] setValue:@(1 - sl.value) forSettingKey:@"plusBubbleOpacity"];
+    [[WPBubble shared] refreshLook];
+}
+- (void)_themeMatchChanged:(UISwitch *)sw {
+    [[WMSettings shared] setValue:@(sw.on) forSettingKey:@"plusBubbleThemed"];
+    [WPLook reload];
+    [[WPBubble shared] refreshLook];
+    [self _showBubbleSample:1 - _bubbleSample.alpha];
+}
 - (void)_providerChanged {
     WMSettings *s = [WMSettings shared];
     WMAPIProvider p = [self _p];

@@ -72,11 +72,22 @@
 + (void)giveKeyboardBack;                            // call whenever the overlay hides; the app gets focus back
 @end
 
+// ── the bubble's look: classic Wingman, or drawn in the colours of the SnowBoard icon theme in use ──
+@interface WPLook : NSObject
++ (void)reload;                                  // read the setting and the theme again
++ (UIImage *)bubbleImageOfSize:(CGFloat)side recording:(BOOL)recording;   // disc, ring and wing (no count)
++ (UIColor *)countColor;                         // for the frame count written on the capturing disc
++ (CGFloat)bubbleAlpha;                          // 1 = solid; from the transparency setting
++ (NSString *)themeName;                         // the theme the look was taken from, or nil (classic)
++ (NSString *)diagnostics;                       // one line for the self-test log
+@end
+
 // ── floating bubble (a SpringBoard window above the front app) ──
 @interface WPBubble : NSObject
 + (instancetype)shared;
 - (void)start;                 // build once SpringBoard's UI is up
 - (void)evaluateVisibility;    // show over enabled apps, hide elsewhere
+- (void)refreshLook;           // after the transparency or theme setting changed
 - (void)beginAppendTo:(WPSheet *)sheet;  // hide the sheet; next tap adds a screen to it
 @property (nonatomic, strong) UIWindow *window;
 // Self-test only: one auto-scroll capture of the screen in front, forced on whatever the app; reports how it

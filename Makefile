@@ -16,7 +16,7 @@ TWEAK_NAME = WingmanPlus
 
 # WPScroll.m synthesizes the auto-scroll swipe (back in the build since 1.0.39, rebuilt on a working injector's
 # recipe); WPSelfTest.m runs on-device checks written to /var/mobile/Library/WingmanPlus/cmd over USB SSH.
-WingmanPlus_FILES  = Tweak.x WPBubble.m WPCapture.m WPFocus.m WPHost.m WPSheet.m WMAPIClient.m WMPrompts.m WMSettings.m WMApps.m WMOCR.m WMModels.m WPScroll.m WPSelfTest.m
+WingmanPlus_FILES  = Tweak.x WPBubble.m WPCapture.m WPFocus.m WPHost.m WPSheet.m WMAPIClient.m WMPrompts.m WMSettings.m WMApps.m WMOCR.m WMModels.m WPScroll.m WPSelfTest.m WPLook.m
 WingmanPlus_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 WingmanPlus_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore Vision
 

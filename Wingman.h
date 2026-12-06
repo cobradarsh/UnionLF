@@ -115,6 +115,9 @@ static NSInteger const kWMQuickReplyCount = 5;
 @property (nonatomic, readonly) BOOL autoDetectApps;
 @property (nonatomic, readonly) BOOL autoScroll;              // hold the bubble on a profile: it scrolls itself
 @property (nonatomic, readonly, copy) NSArray<NSString *> *manualApps;
+@property (nonatomic, readonly) CGFloat plusBubbleOpacity;   // Wingman Plus bubble: 1 = solid ... 0.15 = nearly see-through
+@property (nonatomic, readonly) BOOL plusBubbleThemed;       // Wingman Plus bubble: drawn like the SnowBoard icon theme in use
++ (NSString *)jailbreakRoot;                                 // RootHide's hidden root (or nil): where themes and tweak settings live
 @property (nonatomic, readonly) BOOL bubbleOnRight;
 @property (nonatomic, readonly) CGFloat bubbleAlpha;
 @property (nonatomic, readonly, copy) NSString *deepseekBaseURL;  // without /chat/completions

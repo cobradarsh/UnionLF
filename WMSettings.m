@@ -32,8 +32,17 @@ static NSString *WMJBRoot(void) {
         if (dladdr((const void *)&WMAnchor, &info) && info.dli_fname) {
             NSString *p = @(info.dli_fname);
             NSRange r = [p rangeOfString:@"/Library/MobileSubstrate/"];
+            if (r.location == NSNotFound) r = [p rangeOfString:@"/usr/lib/TweakInject/"];
             if (r.location != NSNotFound && r.location > 0)
                 root = [p substringToIndex:r.location];
+            if (!root) {                                 // any other way in: up to RootHide's own folder
+                NSRange j = [p rangeOfString:@"/.jbroot-"];
+                if (j.location != NSNotFound) {
+                    NSRange rest = NSMakeRange(j.location + 1, p.length - j.location - 1);
+                    NSRange slash = [p rangeOfString:@"/" options:0 range:rest];
+                    if (slash.location != NSNotFound) root = [p substringToIndex:slash.location];
+                }
+            }
         }
     });
     return root;
@@ -286,6 +295,17 @@ static NSString *WMModelKey(WMAPIProvider p) {
     }
     return out.array;
 }
+
++ (NSString *)jailbreakRoot { return WMJBRoot(); }
+
+// Wingman Plus: how solid the floating bubble is (1 = solid; never under 0.15, so it can't get lost) and
+// whether it is drawn like the SnowBoard icon theme in use.
+- (CGFloat)plusBubbleOpacity {
+    id v = _prefs[@"plusBubbleOpacity"];
+    CGFloat a = v ? [v floatValue] : 1.0;
+    return MAX(0.15, MIN(1.0, a));
+}
+- (BOOL)plusBubbleThemed { id v = _prefs[@"plusBubbleThemed"]; return v ? [v boolValue] : YES; }
 
 - (BOOL)bubbleOnRight { id v = _prefs[@"bubbleOnRight"]; return v ? [v boolValue] : YES; }
 - (CGFloat)bubbleAlpha {

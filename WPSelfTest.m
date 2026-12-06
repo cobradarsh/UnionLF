@@ -18,6 +18,8 @@
       bubble   bring the bubble up over Settings the way a capture does, check that it is really drawn (the
                screen changed where it sits) and that a synthetic tap on it arrives (the tap ends the
                capture); Settings only, no sheet opens
+      look     how the bubble is drawn: the SnowBoard theme found and the colours read off it, the
+               transparency; writes log/bubble_idle.png and log/bubble_capturing.png (the bubble only)
       hid      list the touch digitizers and the sender ID auto-scroll will use                              */
 
 #import "WPlus.h"
@@ -41,6 +43,7 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
 + (void)_state;
 + (void)_cover;
 + (void)_bubble;
++ (void)_look;
 + (void)_coverStep:(int)step;
 + (NSString *)_stateLine;
 + (NSString *)_windows;
@@ -117,7 +120,8 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
         else if ([cmd isEqualToString:@"state"]) [self _state];
         else if ([cmd isEqualToString:@"cover"]) [self _cover];
         else if ([cmd isEqualToString:@"bubble"]) [self _bubble];
-        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover or bubble)"];
+        else if ([cmd isEqualToString:@"look"]) [self _look];
+        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble or look)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -334,6 +338,22 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
             [WPScroll swipeFrom:p to:p duration:0.05 hold:0.0];    // down and up on the spot: a tap
         });
     });
+}
+
++ (void)_look {
+    [WPLook reload];
+    [[WPBubble shared] refreshLook];
+    [self _log:[@"look: " stringByAppendingString:[WPLook diagnostics]]];
+    NSString *dir = [kWPTestDir stringByAppendingPathComponent:@"log"];
+    int wrote = 0;
+    for (int rec = 0; rec < 2; rec++) {
+        UIImage *img = [WPLook bubbleImageOfSize:52 recording:(rec == 1)];
+        NSData *png = img ? UIImagePNGRepresentation(img) : nil;
+        NSString *name = rec ? @"bubble_capturing.png" : @"bubble_idle.png";
+        if (png && [png writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES]) wrote++;
+    }
+    [self _log:[NSString stringWithFormat:@"look: %d pictures of the bubble written (log/bubble_idle.png, log/bubble_capturing.png)",
+                wrote]];
 }
 
 + (void)_ocrFiles {

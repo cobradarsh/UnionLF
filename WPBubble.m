@@ -8,17 +8,16 @@
 
 #import "WPlus.h"
 
-// Same bubble as the Android app: a deep-night disc with a purple ring and the 🪽 glyph.
-static UIColor *WPBubbleAccent(void) { return [UIColor colorWithRed:0x7C/255.0 green:0x5C/255.0 blue:0xFF/255.0 alpha:1]; }
-static UIColor *WPBubbleIdle(void)   { return [UIColor colorWithRed:0x1B/255.0 green:0x1B/255.0 blue:0x26/255.0 alpha:0.93]; }
+// How the bubble is drawn (classic disc, or in the colours of the icon theme in use) lives in WPLook.m.
 
 static CGFloat   const kBubbleSize = 52;
 static NSString *const kPosKey     = @"com.adarsh.wingmanplus.bubblePos";
-// Above the app, its keyboard and the status bar (999), and BELOW SpringBoard's cover sheet window (1050: the lock
-// screen and Notification Centre) and Control Centre (1080); levels read on iOS 16.5 with the `state` self-test.
-// So iOS itself slides those over the bubble and the hint, with no delay. Up to 1.0.59 they sat at 100000, on top
-// of everything, and were only taken away by the visibility check a moment later.
-static UIWindowLevel const kBubbleLevel = 1040;
+// Above the app, its keyboard and the status bar (999), and BELOW what SpringBoard puts up for the lock screen and
+// Notification Centre: the wallpaper window, lifted to 1035 while they show, and the cover sheet window at 1050;
+// Control Centre is 1080. Levels read on iOS 16.5 with the `state` self-test. So iOS itself slides those over the
+// bubble and the hint, with no delay. Up to 1.0.59 they sat at 100000, on top of everything, and were only taken
+// away by the visibility check a moment later.
+static UIWindowLevel const kBubbleLevel = 1020;
 static NSTimeInterval const kScrollIdleSeconds = 90;  // a forgotten scroll-capture finishes this long after its last new screen
 static NSTimeInterval const kScrollMaxSeconds  = 300; // ...and no session runs longer than this
 static NSUInteger     const kScrollMaxFrames   = 12;  // frames kept per capture; past it the most repetitive one makes room
@@ -35,6 +34,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 
 @interface WPBubble ()
 @property (nonatomic, strong) UIView *dot;
+@property (nonatomic, strong) UIImageView *art;     // the disc, ring and wing as WPLook draws them
 @property (nonatomic, strong) UILabel *glyph;        // the 🪽 (idle) / frame count (capturing)
 @property (nonatomic) CGPoint grabOffset;
 @property (nonatomic) BOOL capturing;
@@ -95,22 +95,21 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     _window.rootViewController.view.backgroundColor = UIColor.clearColor;
 
     _dot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kBubbleSize, kBubbleSize)];
-    _dot.backgroundColor = WPBubbleIdle();
-    _dot.layer.borderWidth = 2;
-    _dot.layer.borderColor = WPBubbleAccent().CGColor;
-    _dot.layer.cornerRadius = kBubbleSize / 2;
+    _dot.backgroundColor = UIColor.clearColor;
     _dot.layer.shadowColor = UIColor.blackColor.CGColor;
     _dot.layer.shadowOffset = CGSizeMake(0, 2);
     _dot.layer.shadowOpacity = 0.4;
     _dot.layer.shadowRadius = 5;
     [_window.rootViewController.view addSubview:_dot];
 
-    _glyph = [[UILabel alloc] initWithFrame:_dot.bounds];
-    _glyph.text = @"🪽";
-    _glyph.textColor = UIColor.whiteColor;
-    _glyph.font = [UIFont systemFontOfSize:24];
+    _art = [[UIImageView alloc] initWithFrame:_dot.bounds];
+    [_dot addSubview:_art];
+
+    _glyph = [[UILabel alloc] initWithFrame:_dot.bounds];      // the frame count, only while capturing
+    _glyph.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
     _glyph.textAlignment = NSTextAlignmentCenter;
     [_dot addSubview:_glyph];
+    [self _applyLook];
 
     [_dot addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_tap)]];
     [_dot addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_pan:)]];
@@ -384,20 +383,21 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     [sheet presentGlobally];
 }
 
-- (void)_setRecordingLook:(BOOL)on {
-    _dot.backgroundColor = on ? WPBubbleAccent() : WPBubbleIdle();        // purple = capturing, night = idle
-    _dot.layer.borderColor = (on ? UIColor.whiteColor : WPBubbleAccent()).CGColor;
+- (void)_setRecordingLook:(BOOL)on { [self _applyLook]; }
+
+// Classic or in the theme's colours, idle or capturing, and as see-through as Settings says (solid while it
+// counts frames, so the number can be read).
+- (void)_applyLook {
+    _art.image = [WPLook bubbleImageOfSize:kBubbleSize recording:_scrolling];
+    _dot.alpha = _scrolling ? 1.0 : [WPLook bubbleAlpha];
+    _glyph.textColor = [WPLook countColor];
     [self _updateCount];
 }
 
+- (void)refreshLook { if (_built) [self _applyLook]; }
+
 - (void)_updateCount {
-    if (_scrolling) {
-        _glyph.text = [NSString stringWithFormat:@"%lu", (unsigned long)_scrollFrames.count];
-        _glyph.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
-    } else {
-        _glyph.text = @"🪽";
-        _glyph.font = [UIFont systemFontOfSize:24];
-    }
+    _glyph.text = _scrolling ? [NSString stringWithFormat:@"%lu", (unsigned long)_scrollFrames.count] : @"";
 }
 
 - (void)_toast:(NSString *)msg {
