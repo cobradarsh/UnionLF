@@ -57,6 +57,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.adarsh.wingmanapp
         PRODUCT_NAME: Wingman
+        TARGETED_DEVICE_FAMILY: "1"                 # iPhone only
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: WingmanKeyboard
@@ -94,6 +95,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.adarsh.wingmanapp.keyboard
         PRODUCT_NAME: WingmanKeyboard
+        TARGETED_DEVICE_FAMILY: "1"
         APPLICATION_EXTENSION_API_ONLY: YES
         # Wingman.h (shared with the tweak) has one helper that names UIApplication; this leaves it out.
         GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "WM_APP_EXTENSION=1"]
