@@ -46,8 +46,7 @@
           [kb.infoDictionary[@"WAAppGroup"] isEqual:[NSBundle mainBundle].infoDictionary[@"WAAppGroup"]]);
 
     // 2. settings
-    [o appendString:@"2. settings
-"];
+    [o appendString:@"2. settings\n"];
     WMSettings *s = [WMSettings shared];
     NSString *oldCity = s.myCity;
     [s setValue:@"Testville" forSettingKey:@"myCity"];
