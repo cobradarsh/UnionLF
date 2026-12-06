@@ -113,9 +113,12 @@ static BOOL WPLockStateLocked(void) {
     @try {
         BOOL known = NO;
         BOOL locked = WPFlag(WPShared(@"SBLockScreenManager"), @"isUILocked", &known);
-        if (locked || (!known && WPLockStateLocked())) return @"the lock screen";
+        // One name for both: they are the same cover sheet, and with Notification Centre pulled down over an app
+        // iOS 16.5 reports the UI as locked too (seen with the `cover` self-test).
+        if (locked || (!known && WPLockStateLocked())) return @"the lock screen or Notification Centre";
         id sheet = WPShared(@"SBCoverSheetPresentationManager");
-        if (WPFlag(sheet, @"isVisible", NULL) || WPFlag(sheet, @"isPresented", NULL)) return @"Notification Centre";
+        if (WPFlag(sheet, @"isVisible", NULL) || WPFlag(sheet, @"isPresented", NULL))
+            return @"the lock screen or Notification Centre";
         id cc = WPShared(@"SBControlCenterController");
         if (WPFlag(cc, @"isVisible", NULL) || WPFlag(cc, @"isPresented", NULL)) return @"Control Centre";
     } @catch (__unused id e) {}

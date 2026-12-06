@@ -14,7 +14,11 @@ static UIColor *WPBubbleIdle(void)   { return [UIColor colorWithRed:0x1B/255.0 g
 
 static CGFloat   const kBubbleSize = 52;
 static NSString *const kPosKey     = @"com.adarsh.wingmanplus.bubblePos";
-static UIWindowLevel const kBubbleLevel = 100000;   // above status bar / app
+// Above the app, its keyboard and the status bar (999), and BELOW SpringBoard's cover sheet window (1050: the lock
+// screen and Notification Centre) and Control Centre (1080); levels read on iOS 16.5 with the `state` self-test.
+// So iOS itself slides those over the bubble and the hint, with no delay. Up to 1.0.59 they sat at 100000, on top
+// of everything, and were only taken away by the visibility check a moment later.
+static UIWindowLevel const kBubbleLevel = 1040;
 static NSTimeInterval const kScrollIdleSeconds = 90;  // a forgotten scroll-capture finishes this long after its last new screen
 static NSTimeInterval const kScrollMaxSeconds  = 300; // ...and no session runs longer than this
 static NSUInteger     const kScrollMaxFrames   = 12;  // frames kept per capture; past it the most repetitive one makes room

@@ -18,7 +18,7 @@
 + (NSString *)frontmostBundleID;                 // the app currently in front, or nil
 + (NSString *)frontmostAppName;                  // its name as the home screen shows it, or nil
 + (BOOL)wingmanEnabledForFrontmost;              // YES if the front app should show the bubble
-+ (NSString *)coverOverApp;                      // "the lock screen", "Notification Centre", "Control Centre" over the app, or nil
++ (NSString *)coverOverApp;                      // "the lock screen or Notification Centre" / "Control Centre" over the app, or nil
 + (NSString *)coverDiagnostics;                  // the raw SpringBoard flags behind it (self-test log)
 + (NSArray<NSDictionary *> *)installedApps;      // @[ @{ @"id":bundleID, @"name":display } ], user apps, A–Z
 + (NSArray<NSString *> *)recentFrontmostApps;    // bundle ids recently seen in front, newest first (exact)

@@ -8,7 +8,7 @@
 
 #import "WPlus.h"
 
-NSString *const kWPVersion = @"1.0.59";
+NSString *const kWPVersion = @"1.0.60";
 
 // ── palette: the Android Wingman look (purple accent, deep-night sheet / clean light sheet)
 static UIColor *WPHex(uint32_t rgb) {
@@ -472,7 +472,7 @@ static void WPShowAfterCover(void) {
     gWPWindow = scene ? [[WPSheetWindow alloc] initWithWindowScene:scene]
                       : [[WPSheetWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     gWPWindow.frame = [UIScreen mainScreen].bounds;
-    gWPWindow.windowLevel = 100001;                 // just above the bubble
+    gWPWindow.windowLevel = 100001;                 // above everything (its keyboard relies on that); setCovered: hides it under a cover
     gWPWindow.rootViewController = nav;
     gWPCoverHid = gWPCovered;                        // opened behind the lock screen: appears when that has gone
     if (!gWPCovered) {
