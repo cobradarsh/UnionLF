@@ -111,13 +111,13 @@
           fabs((double)CGImageGetHeight(cut.CGImage) - 0.6 * (double)CGImageGetHeight(sample.CGImage)) < 2);
 
     CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
-    NSMutableString *seen = [NSMutableString string];        // every line the reader found and what it took it for
-    [WMOCR setDebugSink:seen];                               // (the made-up sample only, never a real chat)
+    NSMutableString *readerView = [NSMutableString string];        // every line the reader found and what it took it for
+    [WMOCR setDebugSink:readerView];                               // (the made-up sample only, never a real chat)
     [WMOCR transcriptFromFrames:@[sample] fast:NO completion:^(NSString *transcript, NSInteger count) {
         [WMOCR setDebugSink:nil];
         [o appendFormat:@"6. reading the sample chat: %ld lines in %.1f s\n", (long)count, CFAbsoluteTimeGetCurrent() - t0];
         for (NSString *l in [transcript componentsSeparatedByString:@"\n"]) if (l.length) [o appendFormat:@"     %@\n", l];
-        if (![transcript containsString:@"complaint"] || count != 6) [o appendFormat:@"   line by line:\n%@", seen];
+        if (![transcript containsString:@"complaint"] || count != 6) [o appendFormat:@"   line by line:\n%@", readerView];
         check(@"the chat was read", count >= 4);
         check(@"both sides were told apart", [transcript containsString:@"THEM:"] && [transcript containsString:@"ME:"]);
         check(@"a short last line of my own bubble is kept", [transcript containsString:@"complaint"]);
