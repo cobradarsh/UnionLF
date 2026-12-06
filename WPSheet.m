@@ -8,7 +8,7 @@
 
 #import "WPlus.h"
 
-NSString *const kWPVersion = @"1.0.58";
+NSString *const kWPVersion = @"1.0.59";
 
 // ── palette: the Android Wingman look (purple accent, deep-night sheet / clean light sheet)
 static UIColor *WPHex(uint32_t rgb) {
@@ -100,6 +100,20 @@ static void WPTakeKeyboardSoon(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (w && gWPWindow == w && !w.hidden) [WPFocus takeKeyboardForWindow:w];
     });
+}
+
+// The lock screen, Notification Centre or Control Centre over the app: nothing of the sheet may show there (the
+// replies are private, and up to 1.0.58 it sat on top of the notifications). The window is hidden, not closed,
+// and comes back once the cover has gone and the app it was opened over is still in front.
+static BOOL gWPCovered;       // something lies over the app right now (told by the bubble's visibility check)
+static BOOL gWPCoverHid;      // the sheet window is hidden for that reason and no other
+
+static void WPShowAfterCover(void) {
+    gWPCoverHid = NO;
+    if (!gWPWindow) return;
+    gWPWindow.hidden = NO;
+    [gWPWindow makeKeyAndVisible];
+    WPTakeKeyboardSoon();
 }
 
 #pragma mark - app picker
@@ -460,9 +474,47 @@ static void WPTakeKeyboardSoon(void) {
     gWPWindow.frame = [UIScreen mainScreen].bounds;
     gWPWindow.windowLevel = 100001;                 // just above the bubble
     gWPWindow.rootViewController = nav;
-    [gWPWindow makeKeyAndVisible];
-    WPTakeKeyboardSoon();                            // so the context and key boxes get a keyboard
+    gWPCoverHid = gWPCovered;                        // opened behind the lock screen: appears when that has gone
+    if (!gWPCovered) {
+        [gWPWindow makeKeyAndVisible];
+        WPTakeKeyboardSoon();                        // so the context and key boxes get a keyboard
+    }
     [self _watchHostApp];
+}
+
+// The cover has gone. Back on screen at once when the app the sheet was opened over is still in front; if another
+// app came up from under the cover, the host check decides (it closes the sheet, or shows it if that was one odd
+// answer from SpringBoard).
+- (void)_coverGone {
+    if (_hostTimer && ![[WPHost frontmostBundleID] isEqualToString:_hostApp]) return;
+    WPShowAfterCover();
+}
+
+// Told by the bubble's visibility check, four times a second, whether the lock screen, Notification Centre or
+// Control Centre lies over the app.
++ (void)setCovered:(BOOL)covered {
+    if (covered == gWPCovered) return;
+    gWPCovered = covered;
+    if (!gWPWindow) { gWPCoverHid = NO; return; }
+    if (covered) {
+        if (gWPWindow.hidden) return;                // already out of sight (waiting for another screen)
+        [gWPWindow endEditing:YES];
+        [WPFocus giveKeyboardBack];                  // whatever is in front now gets the keyboard
+        gWPWindow.hidden = YES;
+        gWPCoverHid = YES;
+        return;
+    }
+    if (!gWPCoverHid) return;
+    UINavigationController *nav = (UINavigationController *)gWPWindow.rootViewController;
+    id root = [nav isKindOfClass:[UINavigationController class]] ? nav.viewControllers.firstObject : nil;
+    if ([root isKindOfClass:[WPSheet class]]) [(WPSheet *)root _coverGone];
+    else WPShowAfterCover();
+}
+
++ (NSString *)windowState {
+    if (!gWPWindow) return @"none";
+    if (!gWPWindow.hidden) return @"shown";
+    return gWPCoverHid ? @"hidden under the cover" : @"hidden";
 }
 
 - (void)_watchHostApp {
@@ -485,7 +537,11 @@ static void WPTakeKeyboardSoon(void) {
         _hostTimer = nil;
         return;
     }
-    if ([[WPHost frontmostBundleID] isEqualToString:_hostApp]) { _hostMisses = 0; return; }
+    if ([[WPHost frontmostBundleID] isEqualToString:_hostApp]) {
+        _hostMisses = 0;
+        if (gWPCoverHid && !gWPCovered) WPShowAfterCover();   // the cover has gone and the app is still here
+        return;
+    }
     if (++_hostMisses >= 2) [self _close];
 }
 
@@ -496,6 +552,7 @@ static void WPTakeKeyboardSoon(void) {
     [WPFocus giveKeyboardBack];                      // the app in front gets its keyboard back
     gWPWindow.hidden = YES;
     gWPWindow = nil;                                 // let it deallocate
+    gWPCoverHid = NO;
 }
 
 - (void)viewDidLoad {
@@ -577,11 +634,11 @@ static void WPTakeKeyboardSoon(void) {
     [gWPWindow endEditing:YES];
     [WPFocus giveKeyboardBack];      // the app is used while the sheet is hidden
     gWPWindow.hidden = YES;
+    gWPCoverHid = NO;                // hidden for another screen now, whatever lies over the app
 }
 - (void)reshowAfterAppend {
-    gWPWindow.hidden = NO;
-    [gWPWindow makeKeyAndVisible];
-    WPTakeKeyboardSoon();
+    if (gWPCovered) gWPCoverHid = YES;               // comes back when the lock screen / notifications have gone
+    else { gWPWindow.hidden = NO; [gWPWindow makeKeyAndVisible]; WPTakeKeyboardSoon(); }
     [self _rebuild];                 // refresh the captured-screen count
 }
 

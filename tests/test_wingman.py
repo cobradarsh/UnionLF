@@ -179,5 +179,81 @@ for t, want in [("🔒 Messages and calls are now end-to-end", True),
                 ("5 marks", False), ("may be later", False), ("10 minutes", False), ("Lmk", False)]:
     check(f"{'drop' if want else 'keep'}: {t[:52]}", notice(t), want)
 
+# ───────────────────────── 5. lock screen / Notification Centre ─────────────────────────
+class SheetUnderCover:
+    """WPSheet's window while the lock screen, Notification Centre or Control Centre lies over the app:
+    setCovered:, presentGlobally, _coverGone, _checkHostApp, _close, dismissForAppend, reshowAfterAppend."""
+    def __init__(self, front):
+        self.window = None            # None, "shown" or "hidden"
+        self.covered = self.cover_hid = False
+        self.front = front            # the app SpringBoard reports in front (it stays put under a cover)
+        self.host = None; self.misses = 0
+    def _show_after_cover(self):
+        self.cover_hid = False
+        if self.window is not None: self.window = "shown"
+    def present(self):
+        self.window = "hidden" if self.covered else "shown"
+        self.cover_hid = self.covered
+        self.host = self.front; self.misses = 0
+    def set_covered(self, covered):
+        if covered == self.covered: return
+        self.covered = covered
+        if self.window is None: self.cover_hid = False; return
+        if covered:
+            if self.window == "hidden": return
+            self.window = "hidden"; self.cover_hid = True; return
+        if not self.cover_hid: return
+        if self.host and self.front != self.host: return      # _coverGone: the host check decides
+        self._show_after_cover()
+    def check_host(self):                                     # every 0.3 s
+        if self.window is None or not self.host: return
+        if self.front == self.host:
+            self.misses = 0
+            if self.cover_hid and not self.covered: self._show_after_cover()
+            return
+        self.misses += 1
+        if self.misses >= 2: self.close()
+    def close(self): self.window = None; self.cover_hid = False
+    def dismiss_for_append(self): self.window = "hidden"; self.cover_hid = False
+    def reshow_after_append(self):
+        if self.covered: self.cover_hid = True
+        else: self.window = "shown"
+
+print("\n5. Reply sheet under the lock screen / Notification Centre")
+s = SheetUnderCover("whatsapp"); s.present(); s.set_covered(True)
+check("locked with the sheet open: hidden", s.window, "hidden")
+s.check_host(); s.check_host(); s.check_host()
+check("still there (hidden) while locked", s.window, "hidden")
+s.set_covered(False)
+check("unlocked back into the app: shown again", s.window, "shown")
+
+s = SheetUnderCover("hinge"); s.set_covered(True); s.present()
+check("capture ended by the lock screen: sheet opens hidden", s.window, "hidden")
+s.set_covered(False)
+check("... and appears when the cover has gone", s.window, "shown")
+
+s = SheetUnderCover("hinge"); s.present(); s.dismiss_for_append(); s.set_covered(True); s.set_covered(False)
+check("waiting for another screen: a cover coming and going doesn't bring it back", s.window, "hidden")
+s.set_covered(True); s.reshow_after_append()
+check("screen added while covered: stays hidden", s.window, "hidden")
+s.set_covered(False)
+check("... shown once the cover has gone", s.window, "shown")
+
+s = SheetUnderCover("whatsapp"); s.present(); s.set_covered(True); s.front = "instagram"; s.set_covered(False)
+check("cover lifts onto another app: not shown", s.window, "hidden")
+s.check_host(); s.check_host()
+check("... and closed by the host check", s.window, None)
+
+s = SheetUnderCover("whatsapp"); s.present(); s.set_covered(True); s.front = None; s.set_covered(False)
+check("one odd answer as the cover lifts: not shown yet", s.window, "hidden")
+s.front = "whatsapp"; s.check_host()
+check("... shown by the next host check", s.window, "shown")
+
+s = SheetUnderCover("whatsapp"); s.present(); s.set_covered(True); s.close(); s.set_covered(False)
+check("closed while covered: nothing comes back", (s.window, s.cover_hid), (None, False))
+
+s = SheetUnderCover(None); s.present(); s.set_covered(True); s.set_covered(False)
+check("opened over no app we can name: shown again straight away", s.window, "shown")
+
 print("\n" + ("ALL PASSED" if FAIL == 0 else f"{FAIL} FAILED"))
 sys.exit(1 if FAIL else 0)

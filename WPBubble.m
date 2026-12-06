@@ -56,6 +56,8 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 @property (nonatomic) CFAbsoluteTime fingerUpAt;     // when it lifted
 @property (nonatomic, copy) NSString *endReason;     // why the capture ended (self-test log)
 @property (nonatomic, copy) void (^testDone)(NSUInteger, NSInteger, NSString *);   // self-test: report, no sheet
+@property (nonatomic, copy) NSString *cover;         // what lies over the app right now (the lock screen, ...), or nil
+@property (nonatomic, weak) UIWindow *toastWindow;   // the hint on screen, if there is one
 @end
 
 @implementation WPBubble
@@ -123,6 +125,21 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 // (confirmed by wingmanplus_loaded.txt). Attaching the window to SpringBoard's main
 // scene (WPHost mainScene, the same one the sheet uses) is what makes it render.
 - (void)evaluateVisibility {
+    // Nothing of Wingman shows while the lock screen, Notification Centre or Control Centre lies over the app. The
+    // app underneath still counts as "in front" then, so up to 1.0.58 the bubble floated on top of all three.
+    NSString *cover = [WPHost coverOverApp];
+    if (cover != _cover && ![cover isEqualToString:_cover])
+        [WPSelfTest remember:cover ? [@"covered by " stringByAppendingString:cover] : @"cover gone"];
+    _cover = cover;
+    [WPSheet setCovered:(cover != nil)];
+    if (cover) {
+        if (_built) _window.hidden = YES;
+        _toastWindow.hidden = YES;
+        // A capture ends with what it has. Not from inside a tick or a shot (this runs while they wait for the
+        // screen to settle): the next tick ends it.
+        if (_scrolling && !_busy && !_capturing) { _endReason = cover; [self _finishScrollCapture]; }
+        return;
+    }
     // Show only over the apps that should get Wingman (dating + chat auto-detected,
     // plus anything picked in Settings); hidden on the home screen and everywhere else.
     // Stay visible during a scroll-capture session (it's in a dating app anyway).
@@ -135,6 +152,9 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     if (!_capturing && !_busy) _window.hidden = NO;   // don't un-hide mid clean shot
 }
 
+// After a clean shot: back on screen, unless the lock screen or Notification Centre came up meanwhile.
+- (void)_unhideBubble { if (!_cover) _window.hidden = NO; }
+
 #pragma mark - tap -> capture -> sheet
 
 - (void)beginAppendTo:(WPSheet *)sheet {
@@ -145,11 +165,12 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 
 - (void)_tap {
     if (_capturing) return;
+    if ([WPHost coverOverApp]) return;                         // never a shot of the lock screen or the notifications
     if (_scrolling) { [self _finishScrollCapture]; return; }   // tap ends an active session
     _capturing = YES;
     __weak typeof(self) ws = self;
     UIImage *shot = [WPCapture captureScreenHiding:^{ ws.window.hidden = YES; }
-                                           restore:^{ ws.window.hidden = NO; }];
+                                           restore:^{ [ws _unhideBubble]; }];
     _capturing = NO;
     if (!shot) { [self _toast:@"Couldn't read the screen. Try again."]; return; }
     if (_pendingSheet) {
@@ -173,6 +194,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     if (g.state != UIGestureRecognizerStateBegan) return;
     _fingerOnBubble = YES;
     if (_capturing || _scrolling) return;
+    if ([WPHost coverOverApp]) return;
     [WPScroll watchForRealTouch];        // this finger tells auto-scroll which touchscreen to speak for
     [self _startScrollCapture];
 }
@@ -184,10 +206,13 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     _scrollFrames = [NSMutableArray array];
     [self _setRecordingLook:YES];
     [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
-    // The starting screen first and the hint after it, so the hint can't end up in the screenshot.
+    // The starting screen first and the hint after it, so the hint can't end up in the screenshot. Busy while
+    // the shot waits for the bubble to leave the screen, so the visibility check leaves it hidden.
     __weak typeof(self) ws = self;
+    _busy = YES;
     UIImage *first = [WPCapture captureScreenHiding:^{ ws.window.hidden = YES; }
-                                            restore:^{ ws.window.hidden = NO; }];
+                                            restore:^{ [ws _unhideBubble]; }];
+    _busy = NO;
     if (first) [_scrollFrames addObject:first];
     _judge = [[WPScrollJudge alloc] initWithFirst:(first ? [WPCapture signatureOf:first] : nil) now:now];
     // In a dating app the bubble scrolls the profile itself; if the app doesn't move, it hands over to you.
@@ -231,6 +256,10 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 // repeats one screen over and over nor stops the screens after it from being kept.
 - (void)_scrollTick {
     if (!_scrolling || _busy) return;
+    // The lock screen, Notification Centre or Control Centre came up: the capture ends with what it has, so no
+    // frame of them is ever kept and no swipe of ours lands on them.
+    NSString *cover = [WPHost coverOverApp];
+    if (cover) { _endReason = cover; [self _finishScrollCapture]; return; }
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     // Only a forgotten session ends by itself. Reaching the frame limit used to end it too: a video filled the
     // limit with repeats of one screen, and the capture stopped in the middle of the profile.
@@ -259,7 +288,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
         if (keep) {
             __weak typeof(self) ws = self;
             clean = [WPCapture captureScreenHiding:^{ ws.window.hidden = YES; }
-                                           restore:^{ ws.window.hidden = NO; }];
+                                           restore:^{ [ws _unhideBubble]; }];
         }
         if (clean && _scrollFrames) {
             if (drop != NSNotFound && drop >= 0 && (NSUInteger)drop < _scrollFrames.count)
@@ -290,6 +319,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 // fixed amount, so consecutive screens overlap a little and nothing is skipped.
 - (void)_autoSwipe {
     if (!_scrolling || !_autoScroll || _swiping) return;
+    if ([WPHost coverOverApp]) return;                         // no swipe on the lock screen; the next tick ends the capture
     // Not while your finger is still on the bubble: a synthetic finger from the same touchscreen would join that
     // touch (which began on the bubble) instead of starting its own on the page.
     if (_fingerOnBubble || CFAbsoluteTimeGetCurrent() - _fingerUpAt < 0.35) {
@@ -367,6 +397,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 }
 
 - (void)_toast:(NSString *)msg {
+    if ([WPHost coverOverApp]) return;                         // no hint over the lock screen or the notifications
     CGRect b = [UIScreen mainScreen].bounds;
     UILabel *t = [[UILabel alloc] init];
     t.text = msg; t.textColor = UIColor.whiteColor;
@@ -385,6 +416,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     w.rootViewController = [UIViewController new];
     [w.rootViewController.view addSubview:t];
     w.hidden = NO;
+    _toastWindow = w;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kToastSeconds*NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{ w.hidden = YES; (void)w; });
 }

@@ -10,6 +10,10 @@
 
 static NSTimer *gVisTimer;
 
+static void WPEvaluate(void) {
+    @try { [[WPBubble shared] evaluateVisibility]; } @catch (__unused id e) {}
+}
+
 static void WPStart(void) {
     if (gVisTimer) return;                                   // already running
     NSString *bid = [NSBundle mainBundle].bundleIdentifier ?: @"";
@@ -17,10 +21,20 @@ static void WPStart(void) {
     @try {
         [[WPBubble shared] start];
         [WPSelfTest start];                                   // on-device checks over USB SSH
-        // Show over enabled apps, hide elsewhere; re-checked once a second.
-        gVisTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) {
-            @try { [[WPBubble shared] evaluateVisibility]; } @catch (__unused id e) {}
-        }];
+        // Show over enabled apps; hide elsewhere and under the lock screen, Notification Centre and Control
+        // Centre. Four times a second (once a second up to 1.0.58) and in every run-loop mode, a finger
+        // dragging included, so the bubble is gone while the cover is still coming down.
+        gVisTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { WPEvaluate(); }];
+        gVisTimer.tolerance = 0.05;
+        [[NSRunLoop mainRunLoop] addTimer:gVisTimer forMode:NSRunLoopCommonModes];
+        // SpringBoard announces its cover sheet (lock screen, Notification Centre) coming and going; where
+        // these names exist the check runs at once instead of at the next timer beat.
+        for (NSString *name in @[ @"SBCoverSheetWillPresentNotification", @"SBCoverSheetDidPresentNotification",
+                                  @"SBCoverSheetWillDismissNotification", @"SBCoverSheetDidDismissNotification" ]) {
+            [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil
+                                                               queue:[NSOperationQueue mainQueue]
+                                                          usingBlock:^(NSNotification *n) { WPEvaluate(); }];
+        }
     } @catch (__unused id e) {}
 }
 

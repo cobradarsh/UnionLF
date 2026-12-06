@@ -6,6 +6,7 @@
 
 #import "WPlus.h"
 #import <objc/message.h>
+#include <notify.h>
 
 // minimal private surface we rely on (all resolved defensively)
 @interface LSApplicationProxy : NSObject
@@ -22,6 +23,37 @@
 // lists them so an app can be enabled by the EXACT id the detector sees, even an unusual one
 // (TrollStore builds, dual installs). Main thread only (the 1 s timer and the picker).
 static NSMutableArray<NSString *> *gRecentFront;
+
+// A no-argument YES/NO getter of a SpringBoard object, looked up at run time. *known is set when the object has it.
+static BOOL WPFlag(id obj, NSString *name, BOOL *known) {
+    SEL s = NSSelectorFromString(name);
+    if (!obj || !s || ![obj respondsToSelector:s]) return NO;
+    if (known) *known = YES;
+    return ((BOOL (*)(id, SEL))objc_msgSend)(obj, s);
+}
+
+// A SpringBoard singleton by class name; not created here when the class can hand out "the one that exists".
+static id WPShared(NSString *cls) {
+    Class c = NSClassFromString(cls);
+    if (!c) return nil;
+    SEL s = NSSelectorFromString(@"sharedInstanceIfExists");
+    if (![c respondsToSelector:s]) s = NSSelectorFromString(@"sharedInstance");
+    if (![c respondsToSelector:s]) return nil;
+    return ((id (*)(id, SEL))objc_msgSend)((id)c, s);
+}
+
+// The lock state SpringBoard publishes for every process (not 0 = locked). Only asked when SBLockScreenManager
+// can't say.
+static BOOL WPLockStateLocked(void) {
+    static int token;
+    static BOOL have;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        have = notify_register_check("com.apple.springboard.lockstate", &token) == NOTIFY_STATUS_OK;
+    });
+    uint64_t state = 0;
+    return have && notify_get_state(token, &state) == NOTIFY_STATUS_OK && state != 0;
+}
 
 @implementation WPHost
 
@@ -72,6 +104,42 @@ static NSMutableArray<NSString *> *gRecentFront;
     if (bid.length == 0) return NO;                   // nothing in front -> no bubble
     [self _noteFront:bid];
     return [WMApps kindForBundleID:bid] != WMAppKindNone;
+}
+
+// What lies over the app in front, if anything: the lock screen, Notification Centre (the same cover sheet,
+// pulled down over an app) or Control Centre. The app underneath stays "frontmost" the whole time, which is why
+// up to 1.0.58 the bubble and the sheet stayed on screen over all three. nil = the app itself is what you see.
++ (NSString *)coverOverApp {
+    @try {
+        BOOL known = NO;
+        BOOL locked = WPFlag(WPShared(@"SBLockScreenManager"), @"isUILocked", &known);
+        if (locked || (!known && WPLockStateLocked())) return @"the lock screen";
+        id sheet = WPShared(@"SBCoverSheetPresentationManager");
+        if (WPFlag(sheet, @"isVisible", NULL) || WPFlag(sheet, @"isPresented", NULL)) return @"Notification Centre";
+        id cc = WPShared(@"SBControlCenterController");
+        if (WPFlag(cc, @"isVisible", NULL) || WPFlag(cc, @"isPresented", NULL)) return @"Control Centre";
+    } @catch (__unused id e) {}
+    return nil;
+}
+
+// The raw answers behind coverOverApp, for the self-test log: 1, 0, or ? when this iOS has no such getter.
++ (NSString *)coverDiagnostics {
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    @try {
+        NSArray<NSArray<NSString *> *> *asks = @[
+            @[ @"SBLockScreenManager", @"isUILocked" ], @[ @"SBLockScreenManager", @"isLockScreenVisible" ],
+            @[ @"SBCoverSheetPresentationManager", @"isVisible" ], @[ @"SBCoverSheetPresentationManager", @"isPresented" ],
+            @[ @"SBCoverSheetPresentationManager", @"isTransitioning" ],
+            @[ @"SBControlCenterController", @"isVisible" ], @[ @"SBControlCenterController", @"isPresented" ],
+        ];
+        for (NSArray<NSString *> *a in asks) {
+            BOOL known = NO;
+            BOOL v = WPFlag(WPShared(a[0]), a[1], &known);
+            [parts addObject:[NSString stringWithFormat:@"%@.%@=%@", a[0], a[1], known ? (v ? @"1" : @"0") : @"?"]];
+        }
+        [parts addObject:[NSString stringWithFormat:@"lockstate=%d", (int)WPLockStateLocked()]];
+    } @catch (__unused id e) {}
+    return [parts componentsJoinedByString:@" "];
 }
 
 + (NSArray<NSDictionary *> *)installedApps {

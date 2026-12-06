@@ -10,10 +10,16 @@
                screens and swipes and why it ended; Settings only, and no sheet opens
       ocrfile  read the images YOU put in .../WingmanPlus/test/ and write the transcript Wingman makes of each
                to log/ocrfile.txt. That file holds text from those images: delete both after checking.
+      state    what Wingman thinks is on screen: the app in front, whether the lock screen, Notification
+               Centre or Control Centre lies over it (with the raw SpringBoard flags), whether the bubble and
+               the sheet are showing, the last cover changes, and SpringBoard's windows by level
+      cover    pull Notification Centre and then Control Centre down over Settings with a synthetic swipe,
+               log how soon each is noticed, and swipe it away again; Settings only
       hid      list the touch digitizers and the sender ID auto-scroll will use                              */
 
 #import "WPlus.h"
 #import <Vision/Vision.h>
+#import <objc/message.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -21,6 +27,7 @@ extern NSString *const kWPVersion;      // WPSheet.m
 
 static NSString *const kWPTestDir = @"/var/mobile/Library/WingmanPlus";
 static dispatch_source_t gWatch;
+static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in memory only (main thread)
 
 @interface WPSelfTest ()
 + (void)_check;
@@ -28,6 +35,11 @@ static dispatch_source_t gWatch;
 + (void)_scroll;
 + (void)_autocapture;
 + (void)_ocrFiles;
++ (void)_state;
++ (void)_cover;
++ (void)_coverStep:(int)step;
++ (NSString *)_stateLine;
++ (NSString *)_windows;
 + (void)_log:(NSString *)line;
 @end
 
@@ -49,6 +61,15 @@ static dispatch_source_t gWatch;
 }
 
 + (void)note:(NSString *)line { if (line.length) [self _log:line]; }
+
++ (void)remember:(NSString *)line {
+    if (line.length == 0) return;
+    static NSDateFormatter *f;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ f = [NSDateFormatter new]; f.dateFormat = @"HH:mm:ss"; gRemembered = [NSMutableArray array]; });
+    [gRemembered addObject:[NSString stringWithFormat:@"%@ %@", [f stringFromDate:[NSDate date]], line]];
+    while (gRemembered.count > 24) [gRemembered removeObjectAtIndex:0];
+}
 
 + (void)start {
     static dispatch_once_t once;
@@ -89,7 +110,9 @@ static dispatch_source_t gWatch;
         else if ([cmd isEqualToString:@"autocapture"]) [self _autocapture];
         else if ([cmd isEqualToString:@"ocrfile"]) [self _ocrFiles];
         else if ([cmd isEqualToString:@"hid"]) [self _log:[@"hid: " stringByAppendingString:[WPScroll diagnostics]]];
-        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture or hid)"];
+        else if ([cmd isEqualToString:@"state"]) [self _state];
+        else if ([cmd isEqualToString:@"cover"]) [self _cover];
+        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state or cover)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -162,6 +185,102 @@ static dispatch_source_t gWatch;
         [WPSelfTest _log:[NSString stringWithFormat:@"autocapture: %lu screens, %ld swipes, ended by: %@, in %.1f s",
                           (unsigned long)frames, (long)swipes, ended, CFAbsoluteTimeGetCurrent() - t0]];
     }];
+}
+
++ (NSString *)_stateLine {
+    UIWindow *bubble = [WPBubble shared].window;
+    return [NSString stringWithFormat:@"front=%@ cover=%@ bubble=%@ sheet=%@ | %@",
+            [WPHost frontmostBundleID] ?: @"(none)", [WPHost coverOverApp] ?: @"none",
+            bubble ? (bubble.hidden ? @"hidden" : @"shown") : @"not built", [WPSheet windowState],
+            [WPHost coverDiagnostics]];
+}
+
+// Every window SpringBoard has, highest level first: class names and levels only.
++ (NSString *)_windows {
+    NSMutableArray<NSString *> *rows = [NSMutableArray array];
+    @try {
+        SEL s = NSSelectorFromString(@"allWindowsIncludingInternalWindows:onlyVisibleWindows:");
+        NSArray<UIWindow *> *all = nil;
+        if ([UIWindow respondsToSelector:s])
+            all = ((id (*)(id, SEL, BOOL, BOOL))objc_msgSend)((id)[UIWindow class], s, YES, NO);
+        all = [all sortedArrayUsingComparator:^NSComparisonResult(UIWindow *a, UIWindow *b) {
+            if (a.windowLevel > b.windowLevel) return NSOrderedAscending;
+            return a.windowLevel < b.windowLevel ? NSOrderedDescending : NSOrderedSame;
+        }];
+        for (UIWindow *w in all)
+            [rows addObject:[NSString stringWithFormat:@"%g %@%@", (double)w.windowLevel, NSStringFromClass([w class]),
+                             w.hidden ? @" (hidden)" : @""]];
+    } @catch (__unused id e) {}
+    return rows.count ? [rows componentsJoinedByString:@", "] : @"(no list)";
+}
+
++ (void)_state {
+    [self _log:[@"state: " stringByAppendingString:[self _stateLine]]];
+    [self _log:[@"state: last cover changes: " stringByAppendingString:
+                gRemembered.count ? [gRemembered componentsJoinedByString:@"; "] : @"(none since the respring)"]];
+    [self _log:[@"state: windows by level: " stringByAppendingString:[self _windows]]];
+}
+
++ (void)_cover {
+    NSString *front = [WPHost frontmostBundleID] ?: @"(none)";
+    if (![front isEqualToString:@"com.apple.Preferences"]) {
+        [self _log:[NSString stringWithFormat:@"cover: skipped, %@ is in front (open Settings first)", front]];
+        return;
+    }
+    NSString *already = [WPHost coverOverApp];
+    if (already) {
+        [self _log:[NSString stringWithFormat:@"cover: skipped, %@ is already over the app | %@", already,
+                    [WPHost coverDiagnostics]]];
+        return;
+    }
+    [self _log:[@"cover: before: " stringByAppendingString:[self _stateLine]]];
+    [self _coverStep:0];
+}
+
+// Step 0: Notification Centre (a swipe down from the top edge, left of the island). Step 1: Control Centre (down
+// from the top right corner). Each is timed from the moment the swipe begins, then swiped away from the bottom
+// edge. Flags and timings only.
++ (void)_coverStep:(int)step {
+    if (step > 1) { [self _log:[@"cover: after: " stringByAppendingString:[self _stateLine]]]; return; }
+    NSString *front = [WPHost frontmostBundleID] ?: @"(none)";
+    if (![front isEqualToString:@"com.apple.Preferences"]) {
+        [self _log:[NSString stringWithFormat:@"cover: stopped, %@ is in front", front]];
+        return;
+    }
+    NSString *what = step == 0 ? @"Notification Centre" : @"Control Centre";
+    CGFloat x = step == 0 ? 0.25 : 0.92;
+    CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+    __block CFAbsoluteTime seenAt = 0;
+    __block NSString *seenAs = nil;
+    NSTimer *sampler = [NSTimer timerWithTimeInterval:0.04 repeats:YES block:^(NSTimer *t) {
+        if (seenAt > 0) return;
+        NSString *c = [WPHost coverOverApp];
+        if (c) { seenAt = CFAbsoluteTimeGetCurrent(); seenAs = c; }
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:sampler forMode:NSRunLoopCommonModes];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        BOOL sent = [WPScroll swipeFrom:CGPointMake(x, 0.001) to:CGPointMake(x, 0.80) duration:0.40 hold:0.15];
+        usleep(1200000);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [sampler invalidate];
+            NSString *now = [WPHost coverOverApp];
+            NSString *seen = seenAt > 0
+                ? [NSString stringWithFormat:@"seen as %@ %.2f s after the swipe began", seenAs, seenAt - t0]
+                : @"NOT SEEN during the swipe";
+            [self _log:[NSString stringWithFormat:@"cover: %@ pulled down (sent=%d): %@; now %@", what, (int)sent, seen,
+                        [self _stateLine]]];
+            if (!now) { [self _coverStep:step + 1]; return; }      // nothing came down: nothing to swipe away
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                [WPScroll swipeFrom:CGPointMake(0.5, 0.999) to:CGPointMake(0.5, 0.25) duration:0.30 hold:0.05];
+                usleep(1200000);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NSString *left = [WPHost coverOverApp];
+                    [self _log:[NSString stringWithFormat:@"cover: %@ swiped away: %@", what, [self _stateLine]]];
+                    if (!left) [self _coverStep:step + 1];         // still covered: leave the phone alone
+                });
+            });
+        });
+    });
 }
 
 + (void)_ocrFiles {
