@@ -831,6 +831,11 @@ static NSString *const kWMQuestionToMe =
      "comes with or after that answer. If a true answer needs a fact about me that neither the chat nor MY "
      "CONTEXT gives, invent nothing: answer playfully or leave it open, but answer.\n";
 
+// Said when my own last message was a question they have not answered: the same model answered it for them.
+static NSString *const kWMMyQuestionOpen =
+    @"- My last message asked THEM something and they have not answered it yet. It is my question: never answer "
+     "it myself and never ask it again. Follow on lightly, or give them an easy way back in.\n";
+
 // Reads the transcript the way WMOCR writes it: one message per line, "ME: ", "THEM: " or
 // "ME (replying to THEM's "..."): ". nil when no line carries a speaker.
 //   open     their messages after my last one (all of them when none of mine is on screen)
@@ -935,6 +940,7 @@ static NSString *const kWMQuestionToMe =
         [s appendString:@"- Nothing of theirs comes after it. Unless I plainly skipped a question of theirs, none "
                          "of their messages is waiting for an answer: do not reply to them again and do not "
                          "repeat mine. Write my natural next message, one that follows on from my own.\n"];
+        if (WMAsksSomething(mine)) [s appendString:kWMMyQuestionOpen];
     }
     return [s copy];
 }
@@ -1346,6 +1352,10 @@ static NSString *const kWMQuestionToMe =
                                      "THEM (replying to ME's \"coffee or something stronger?\"): Coffee first"];
     check(@"a question mark inside the quote of my own message does not count",
           [s containsString:@"they sent 1 message that"] && ![s containsString:@"There is a question to ME"]);
+    s = [self standingForTranscript:@"THEM: reached home\nME: good. call you tomorrow?"];
+    check(@"my own question still waiting is not answered for them",
+          [s containsString:@"I spoke last"] && [s containsString:@"My last message asked THEM something"]
+          && ![s containsString:@"There is a question to ME"]);
     s = [self standingForTranscript:@"THEM: hello there\nTHEM: anyone home"];
     check(@"none of my messages on screen is said so", [s containsString:@"No message of mine"]);
     s = [self standingForTranscript:@"THEM: first part\nand its second line\nME: ok"];

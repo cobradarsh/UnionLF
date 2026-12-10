@@ -333,6 +333,9 @@ check("a question they asked me is pointed out", asks_something(st["open"]), Tru
 st = standing_of('ME: coffee or something stronger?\nTHEM: depends\nME: fair\n'
                  'THEM (replying to ME\'s "coffee or something stronger?"): Coffee first')
 check("a question mark inside the quote of my own message does not count", (len(st["open"]), asks_something(st["open"])), (1, False))
+st = standing_of("THEM: reached home\nME: good. call you tomorrow?")
+check("my own question still waiting is told apart from a question to me",
+      (st["last"], asks_something(st["mine"]), asks_something(st["open"])), ("me", True, False))
 st = standing_of("THEM: first\nME: my answer\nTHEM: second one\nTHEM: third one")
 check("they spoke last: their two new messages are the ones to answer",
       (st["last"], st["open"], st["skipped"]), ("them", ["THEM: second one", "THEM: third one"], []))
