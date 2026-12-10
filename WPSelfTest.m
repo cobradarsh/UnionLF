@@ -44,6 +44,7 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
 + (void)_cover;
 + (void)_bubble;
 + (void)_look;
++ (void)_vibes;
 + (void)_coverStep:(int)step;
 + (NSString *)_stateLine;
 + (NSString *)_windows;
@@ -121,7 +122,8 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
         else if ([cmd isEqualToString:@"cover"]) [self _cover];
         else if ([cmd isEqualToString:@"bubble"]) [self _bubble];
         else if ([cmd isEqualToString:@"look"]) [self _look];
-        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble or look)"];
+        else if ([cmd isEqualToString:@"vibes"]) [self _vibes];
+        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble, look or vibes)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -356,6 +358,13 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
                 wrote]];
 }
 
+// Every vibe has a name, an emoji and a brief, and the code that works out which message a reply answers gives
+// the right reading for made-up chats. One line per check.
++ (void)_vibes {
+    for (NSString *line in [[WMPrompts selfCheck] componentsSeparatedByString:@"\n"])
+        if (line.length) [self _log:[@"vibes: " stringByAppendingString:line]];
+}
+
 + (void)_ocrFiles {
     NSString *dir = [kWPTestDir stringByAppendingPathComponent:@"test"];
     NSArray<NSString *> *names = [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil]
@@ -373,8 +382,10 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
             [WMOCR setDebugSink:raw];
             [WMOCR transcriptFromFrames:@[img] fast:YES completion:^(NSString *t, NSInteger count) {
                 [WMOCR setDebugSink:nil];
-                [report appendFormat:@"=== %@ (%ld messages)\n%@\n--- every line read (box, taken for)\n%@\n",
-                 name, (long)count, t ?: @"(nothing read)", raw];
+                [report appendFormat:@"=== %@ (%ld messages)\n%@\n--- what the prompt is told\n%@\n"
+                                      "--- every line read (box, taken for)\n%@\n",
+                 name, (long)count, t ?: @"(nothing read)",
+                 [WMPrompts standingForTranscript:t] ?: @"(no chat lines)", raw];
                 dispatch_semaphore_signal(done);
             }];
             dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));

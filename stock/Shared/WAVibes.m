@@ -8,14 +8,14 @@
 
 // ── copied from WPSheet.m: begin ──
 static WMReplyMode const kWPDatingModes[] = {
-    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeReviver,
-    WMReplyModeUndead,     WMReplyModePhoneConvo,
-    WMReplyModePlanDate,   WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
+    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence,
+    WMReplyModeFeelSpecial, WMReplyModeReviver, WMReplyModeUndead,     WMReplyModePhoneConvo,
+    WMReplyModePlanDate,   WMReplyModeCantTurnDown, WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
     WMReplyModeHilarify,   WMReplyModeAlphaPower,  WMReplyModeFlirty,   WMReplyModeHotInHere, WMReplyModeSensual,
     WMReplyModeLustful,    WMReplyModeDirty
 };
 static WMReplyMode const kWPGeneralModes[] = {
-    WMReplyModeAggressive, WMReplyModeDecentRoast, WMReplyModeRoastedToHell,
+    WMReplyModeAggressive, WMReplyModeDecentRoast, WMReplyModeRoastedToHell, WMReplyModeClapback, WMReplyModeYoMama,
     WMReplyModeInMyFavor,  WMReplyModeDefendMe,    WMReplyModeFactCheck, WMReplyModeFactsOnly, WMReplyModeDefuse, WMReplyModeExcuse,   WMReplyModeFunny,
     WMReplyModeGenZ,       WMReplyModeLyrical,     WMReplyModeExcited,  WMReplyModeThankful,
     WMReplyModeWishing,    WMReplyModeFormal,      WMReplyModeChill,    WMReplyModeEmojify,

@@ -93,6 +93,10 @@
     check(@"the dating switch reaches the prompt", [pd containsString:@"APP: Dating app"] && [pc containsString:@"APP: Messaging app"]);
     check(@"a dating prompt carries the 170 character limit", [pd containsString:@"170"]);
     check(@"typed words reach the prompt", [typed containsString:@"red saree"]);
+    NSString *vibeCheck = [WMPrompts selfCheck];      // which message a reply answers: the same checks the tweak runs
+    for (NSString *line in [vibeCheck componentsSeparatedByString:@"\n"]) if (line.length) [o appendFormat:@"   %@\n", line];
+    check(@"every vibe is told which message to answer, and the reading of who spoke last is right",
+          [vibeCheck containsString:@" 0 checks failed"] && ![vibeCheck containsString:@"FAIL"]);
 
     // 5. Photos
     NSArray<WAShot *> *shots = [WAShots latest:3];

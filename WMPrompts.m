@@ -62,6 +62,8 @@
          "messages again and do not repeat mine. Write the natural next message from me: "
          "one that follows on from my own last messages or moves this conversation "
          "forward.\n"
+      "- The STYLE I pick changes how a reply sounds. It never changes which message is "
+         "being answered: settle that first, then write it in the style.\n"
       "- Keep the flow natural: stay consistent with everything I already said, use "
          "what is in the chat (names, plans, jokes), and respect what they told me (if "
          "they said they are busy or will text later, keep it light and never push for an "
@@ -271,6 +273,41 @@
                     "that takes their claims apart one by one, and one that ends on a question they can't answer "
                     "without agreeing.", look];
         }
+        case WMReplyModeClapback:
+            return @"CLAPBACK. They just took a shot at me: a dig, a tease, shade, a sarcastic remark, a test or a "
+                    "put down. Fire back with the comeback that wins the exchange. Pin down the exact line of theirs "
+                    "I am answering (the latest one with a jab in it that I have not answered yet) and hit THAT, "
+                    "nothing older: take their own words, their logic or their image and flip it so it lands back on "
+                    "them. Quick, cool and surgical: one clean hit and out. Never explain the joke, never get "
+                    "defensive, never sound hurt or angry (whoever stays amused wins), and never write a paragraph. "
+                    "Read who they are to me and set the heat to match: with a date or someone I am flirting with it "
+                    "is playful sparring that leaves her grinning and wanting the next round, the sting wrapped in a "
+                    "smirk; with a friend, a cheeky burn we will both laugh at; with someone being plainly rude, "
+                    "sharper and colder, but still above the belt. If their latest message has no jab in it at all, "
+                    "do not invent one and do not attack: give a quick, witty comeback to what they actually said. If "
+                    "I spoke last, there is nothing to clap back at: write a cheeky follow up to my own last message "
+                    "instead. Use only what is in the chat, never a made up fact about them. Wit only: no slurs, no "
+                    "threats, nothing about their looks, body, family, religion, caste, gender or money, and no "
+                    "swearing unless they swore first. Emoji: up to three (a smirk, a raised eyebrow, clapping hands, "
+                    "a crown), never an angry face. Make the three different: one that flips their own words back on "
+                    "them, one deadpan understatement that makes the dig look small, and one that agrees and takes it "
+                    "further until the joke ends up on them.";
+        case WMReplyModeYoMama:
+            return @"YO MAMA. Answer with a 'yo mama' joke: the classic playground format (Yo mama so ..., she ...), "
+                    "fired back at what they just said. Build it on THIS chat: take the topic, the word or the brag "
+                    "in the message I am answering and make that the thing yo mama is so much of, blown up to an "
+                    "absurd cartoon size nobody could take as real. The laugh is in the second half of the sentence, "
+                    "so make that the part they did not see coming. Keep it a joke between two people who like each "
+                    "other: silly, never nasty. Stay off the old cheap targets: nothing about weight, looks, age, "
+                    "sex, money or being stupid, and nothing real about their family. If the chat shows their mother "
+                    "is ill, has died or is a sore subject, or the moment is serious, do NOT joke about her: turn the "
+                    "format on myself instead (yo boy so ..., he ...). Read who they are to me: with a date keep it "
+                    "light and flirty and let the joke end up flattering her; with a friend it can be a bigger burn. "
+                    "If I spoke last, hang the joke on my own last message. Match the chat's language, and keep the "
+                    "opening words of the format even in Hinglish. Emoji: up to three (a laughing face, a skull, a "
+                    "microphone), not the same in all three. Make the three different: one classic absurd burn tied "
+                    "to what they said, one where the format is turned on me or on the two of us, and one sweet "
+                    "reverse where yo mama is so good at something that the punchline is a compliment to them.";
         case WMReplyModeExcuse:
             return @"EXCUSE. Get me out of this gracefully. Read the chat and my context to see exactly "
                     "what I need out of: an invite or event I can't or don't want to go to, a plan I want "
@@ -375,8 +412,8 @@
                     "spoke last), and it has to stand out just the same. Most men send 'hey', a compliment on her "
                     "looks, a pickup line or an interview question; do none of that. Hang it on ONE specific "
                     "thing the other men will scroll past (a line in one of her prompts, a detail in the "
-                    "background of a photo, the way she worded something), so it could only ever have been sent "
-                    "to her. Then make it intriguing, with calm, amused confidence, like a man with a full life "
+                    "background of a photo, the way she worded something; in a chat, something in the message I "
+                    "am answering), so it could only ever have been sent to her. Then make it intriguing, with calm, amused confidence, like a man with a full life "
                     "and standards of his own who is curious about her, not auditioning for her: a bold, playful "
                     "read of who she is that she'll want to confirm or correct, an open loop she has to reply to "
                     "close (a theory, a verdict or a story I start and hold back), or a light challenge she'll "
@@ -443,7 +480,8 @@
                     "it is never a boring opener; in a chat it is my next message, written from where the "
                     "conversation stands (the whole screen, what I have already answered, who spoke last). Build "
                     "every line like this, silently. One: find the ONE detail most men would miss, or the one "
-                    "thing she said that begs to be played with. Two: make a sharp, flattering READ of her from "
+                    "thing she said that begs to be played with (in a chat, look for it first in the message I am "
+                    "answering). Two: make a sharp, flattering READ of her from "
                     "it, what that pose, that look or that phrase says about who she is. Three: turn the read "
                     "into a playful premise that grows out of HER detail, never out of a formula. Kinds of "
                     "premise, to spark ideas and not to copy: an official tone about something silly; an "
@@ -477,14 +515,18 @@
                     "chat: never invent a place, an outfit or a fact about her or me. A playful premise is fine "
                     "when it is obviously a joke, but never a false claim presented as true, and a guess has to "
                     "sound like a guess. If no picture of her is visible, build on her words alone. Emoji: up to "
-                    "three that carry the tone (a smirk, a wink, eyes, sparkles). Across the three: one built on "
-                    "her picture, one on something she said or wrote, and one bold move that puts the two of us "
-                    "together and gives her an easy yes.";
+                    "three that carry the tone (a smirk, a wink, eyes, sparkles). Across the three on her profile: one "
+                    "built on her picture, one on something she wrote, and one bold move that puts the two of us "
+                    "together and gives her an easy yes. In a chat all three answer where the conversation stands "
+                    "(her message that is still open, or my own last one if I spoke last), each with a different "
+                    "kind of premise, and at most one of them is the bold move.";
         case WMReplyModePoetic:
             return @"POETIC. Tell her how beautiful she is in her pictures the way a poet would, without ever "
                     "sounding creepy. On her profile this is my first message to her, built on her photos; in a "
-                    "chat (say she sent a picture) it is my next message there, written from where the "
-                    "conversation stands. Look at HER first (her smile, her eyes, her expression, the light on "
+                    "chat it is my next message there, written from where the conversation stands: it answers her "
+                    "message that is still open (a question she asked me gets its answer) or follows on from my own "
+                    "last one, and the poetry is in how I say it, with one image that turns the answer towards her. "
+                    "Praise a picture only when one is on the screen. Look at HER first (her smile, her eyes, her expression, the light on "
                     "her, the mood of the moment), then turn one detail into an image: a fresh metaphor or "
                     "comparison drawn from light, music, seasons, weather, the sea, cities at night or old films, "
                     "with a little rhythm, so it reads like a line she'll want to keep. Don't describe the photo "
@@ -498,12 +540,14 @@
                     "never name a landmark or city unless it's written on her profile. If no photo of her is "
                     "visible, make it about the impression her words give instead. Emoji: up to three soft ones "
                     "(a flower, sparkles, the moon, a soft smile). Make the three about three different photos or "
-                    "details, each with a different image, and let one end on a soft, easy question.";
+                    "details (in a chat, three different images for the same moment the conversation is at), each "
+                    "with a different image, and let one end on a soft, easy question.";
         case WMReplyModeHotInHere:
             return @"HOT IN HERE. Bold heat. Tell her, in a cheeky, raunchy way, how good she looks and how "
                     "irresistible she is, with a confident grin in every line. Build it on what's really there "
-                    "(her photos, her profile, or the chat as it stands: read all of it, and if I have already "
-                    "answered her latest message, follow on from my own) and make the heat about the effect she "
+                    "(her photos, her profile, or the chat as it stands: read all of it; the heat goes into my "
+                    "answer to her message that is still open, and if I have already answered her latest message, "
+                    "follow on from my own; never describe a photo that is not on the screen) and make the heat about the effect she "
                     "has on me (the temperature, my self-control, my concentration, the trouble she's causing), "
                     "with playful innuendo and double meanings that let her fill in the rest. Confident, "
                     "unapologetic, a little dangerous, never desperate. Read the room: on a first message, or in "
@@ -631,6 +675,69 @@
                  "routine or punchlines, and punch at situations, never at anyone's language, region, "
                  "religion, caste, gender or looks. Make the three three different bits.", fresh];
         }
+        case WMReplyModeHookSinker:
+            return @"HOOK N SINKER. Hook, line and sinker: a reply she falls for completely, built in three beats "
+                    "that read as one smooth text (no labels, no list). The HOOK is the first few words: they stop "
+                    "her thumb with something she did not expect, and it is still plainly about what she just said or "
+                    "showed (a bold claim, a verdict, something she will want to deny, a confession cut short). The "
+                    "LINE reels her in: one beat that builds the idea and makes her lean closer (the reason, the "
+                    "playful stakes, a tiny scene, a turn she did not see coming). The SINKER is the last beat and it "
+                    "is the part she answers: it drops the payoff and leaves her something she has to do (deny it, "
+                    "pick one, finish it, prove it, name the day). By the end she is smiling and already typing. In a "
+                    "chat the hook grows out of the message I am answering, so the reply is still a real answer to "
+                    "her: if she asked me something, the answer is in there, never dodged. If I spoke last, the hook "
+                    "picks up my own last message. On her profile (no message bubbles) it is my first message, hooked "
+                    "on one specific thing she shared. Confident and playful, never try hard: the three beats flow "
+                    "like one thought and can be read in a breath. Never bait that goes nowhere (a hook with no "
+                    "payoff), never a made up fact about her or me presented as true, no pickup lines, no openers "
+                    "that announce themselves (guess what, fun fact, quick question), no negging, nothing crude, and "
+                    "never mention the app itself. Emoji: up to three (a smirk, a wink, eyes). Make the three "
+                    "different: one where the hook is a bold read of her, one where it is a playful accusation or "
+                    "verdict, and one where it is a story or a confession I start and she has to pull the ending out "
+                    "of me.";
+        case WMReplyModeCantTurnDown:
+            return @"YOU CAN'T TURN ME DOWN. Make the ask so good that yes is the easy answer. Work out from where "
+                    "the chat stands what the next step is (meeting up, a call, her number, a second date, an answer "
+                    "to a plan I already floated) and ask for it so that saying yes is easy, obvious and fun. Build "
+                    "the offer out of HER: something she said she likes, misses, has never tried or teased me about, "
+                    "so it is plainly made for her and not a line every woman gets. Concrete and small (a what, a "
+                    "rough when, an easy way out), confident and warm, the fun spelled out and the pressure at zero: "
+                    "I am inviting her into a good time that is happening anyway, not asking for a favour. If she has "
+                    "hesitated (busy, maybe, not sure, let's see, another time), answer THAT message: take her reason "
+                    "at face value, make the yes smaller or easier (shorter, closer, another day, her pick) and add "
+                    "one playful reason it is worth it. Persuade with charm, specifics and good humour only: never "
+                    "guilt, never sulking, never 'come on', never 'you owe me', never acting as if she already "
+                    "agreed, never a made up deadline or made up rivals, and never the same ask twice in one message. "
+                    "If she has clearly said no, or that she is not interested, do NOT push and do not ask again: "
+                    "take it with class in one warm, good humoured line that respects her answer and wishes her "
+                    "well, the way a confident man does. If I spoke last and my ask is still waiting, do not repeat it: follow on lightly with something that makes the "
+                    "plan more fun to say yes to. On her profile (no message bubbles) it is my first message: an "
+                    "opening line that already carries a small, specific invitation. Never invent a place, an event "
+                    "or a fact about her or me; name a kind of plan, not a venue, unless the chat names one. Never "
+                    "mention the app itself. Emoji: up to three (a grin, a wink, a coffee, clinking glasses). Make "
+                    "the three different: one specific plan built on something she said, one playful choice between "
+                    "two options that are both a yes, and one offer so small and easy it would be silly to refuse.";
+        case WMReplyModeFeelSpecial:
+            return @"MAKE HER FEEL SPECIAL. She should finish reading this feeling like the only woman I am talking "
+                    "to: seen, chosen and a little spoiled. Not through flattery, through attention. Find the thing "
+                    "in what she said or showed that most men would skim past (a small detail she slipped in, the way "
+                    "she put something, an effort she made, something she is quietly proud of or half apologised for) "
+                    "and show her I caught it. Then say what it tells me about her, as something I admire or enjoy "
+                    "and do not often find, so the compliment could only ever be hers. Let her see the effect she has "
+                    "on me in one honest line (my mood, my curiosity, something of hers that stayed with me). In a "
+                    "chat it answers the message that is still open, so anything she asked is answered inside it, "
+                    "warmly. If I spoke last, it follows my own last message with a thought of her that came up on "
+                    "its own. On her profile (no message bubbles) it is my first message, built on what she wrote and "
+                    "how she comes across, never a list of her features. Warm, sure of itself and unhurried, the way "
+                    "a man sounds when he means it and wants nothing back. Never love bombing: nothing like 'you are "
+                    "perfect' or 'I have never felt this way', no soulmate or forever talk, no putting other women "
+                    "down to lift her up, no worship (goddess, queen, angel), no begging, nothing about her body. "
+                    "Praise who she is and what she does before how she looks, and never with a stock line that fits "
+                    "any woman. Never invent a memory, a place or a fact about her or me, and never mention the app "
+                    "itself. Emoji: up to three soft ones (a warm smile, sparkles, a flower). Make the three "
+                    "different: one that catches a small detail and says what it shows about her, one about the "
+                    "effect she has on me, and one that makes her the exception to how I usually am, ending on "
+                    "something easy for her to answer.";
         default:
             return @"";
     }
@@ -647,7 +754,7 @@
         case WMReplyModeInMyFavor: case WMReplyModeDefendMe: case WMReplyModeDefuse: case WMReplyModeExcuse:
         case WMReplyModeThankful: case WMReplyModeWishing:
             return @"CRAFT (on top of the style above, never against it): make it land. Build each reply on the "
-                    "specifics of THIS chat (their exact words, the real situation), say the one thing that "
+                    "specifics of THIS chat (their exact words in the message I am answering, the real situation), say the one thing that "
                     "matters most in a way they will remember (a precise fact, a clean turn of phrase, one clear "
                     "image), and end on the line that does the job: settles it, warms it or moves it my way. "
                     "Draft several in your head and send the best three. No filler, no cliches, nothing that "
@@ -665,8 +772,9 @@
         default:
             if (![self isDatingMode:mode])
                 return @"CRAFT (on top of the style above, never against it): make it the reply people screenshot. "
-                        "Build each one silently. One: find the ONE thing in the chat worth playing with (a word they "
-                        "used, a detail, the situation itself). Two: give this style's take on it from an angle they "
+                        "Build each one silently. One: find the ONE thing worth playing with in the message I am "
+                        "answering (a word they used, a detail, the situation itself), or in my own last message "
+                        "if I spoke last. Two: give this style's take on it from an angle they "
                         "did not see coming. Every reply needs one surprise (an unexpected comparison, turn or "
                         "callback) and a last line that lands. Draft at least six in your head and send the best "
                         "three. No stock phrases, nothing that could be pasted into any other chat, and no two of the "
@@ -675,14 +783,178 @@
     }
     return @"CRAFT (on top of the style above, never against it): this has to be the message she "
             "remembers, not one of the forty she skims. Build each reply silently. One: find the ONE "
-            "detail in her picture, her profile or the chat that most men would miss. Two: work out what "
-            "it says about her. Three: say this style's thing THROUGH that detail, from an angle she has "
+            "detail most men would miss. On her profile, look in her pictures and what she wrote. In a chat, "
+            "look first in the message this reply answers (her message that is still open, or my own last "
+            "one if I spoke last); an older moment of the chat can only come back as a callback. Two: work "
+            "out what it says about her. Three: say this style's thing THROUGH that detail, from an angle she has "
             "not heard before. Every reply needs one surprise (an unexpected angle, image or turn) and "
             "one reason to answer (something to deny, to choose, to prove, to finish or to ask about); "
             "never a flat statement, never an interview question. Draft at least six in your head and "
             "send the three she would screenshot. If a line could be sent to any woman, or she has heard "
             "it before, throw it away. Make the three different in shape as well as content, with no two "
             "starting the same way, and never mention the app itself (likes, roses, matches, swiping).";
+}
+
+#pragma mark - which message the reply answers
+
+// The last `most` lines, one per row, long ones cut. Used inside the block below.
+static NSString *WMQuoteLines(NSArray<NSString *> *lines, NSUInteger most) {
+    NSMutableString *s = [NSMutableString string];
+    NSUInteger from = lines.count > most ? lines.count - most : 0;
+    if (from > 0) [s appendFormat:@"  (and %lu earlier)\n", (unsigned long)from];
+    for (NSUInteger i = from; i < lines.count; i++) {
+        NSString *l = lines[i];
+        if (l.length > 180) {
+            NSRange r = [l rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 180)];
+            l = [[l substringWithRange:r] stringByAppendingString:@"..."];
+        }
+        [s appendFormat:@"  %@\n", l];
+    }
+    return s;
+}
+
+// Reads the transcript the way WMOCR writes it: one message per line, "ME: ", "THEM: " or
+// "ME (replying to THEM's "..."): ". nil when no line carries a speaker.
+//   open     their messages after my last one (all of them when none of mine is on screen)
+//   mine     my messages after their last one
+//   skipped  when every message of mine after theirs is a quoted reply: those of their last run that none of my
+//            replies quotes (a quoted reply answers only the message it quotes)
+//   anyMine  at least one message of mine is on screen
++ (NSDictionary *)_standingOf:(NSString *)transcript {
+    NSMutableArray<NSNumber *> *who = [NSMutableArray array];        // 1 me, 0 them
+    NSMutableArray<NSString *> *text = [NSMutableArray array];       // each message as the transcript shows it
+    for (NSString *raw in [transcript componentsSeparatedByString:@"\n"]) {
+        NSString *line = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if (line.length == 0) continue;
+        NSInteger w = -1;
+        if ([line hasPrefix:@"ME: "] || [line hasPrefix:@"ME (replying to "]) w = 1;
+        else if ([line hasPrefix:@"THEM: "] || [line hasPrefix:@"THEM (replying to "]) w = 0;
+        if (w < 0) {                                                 // a wrapped line belongs to the message above it
+            if (text.count) text[text.count - 1] = [NSString stringWithFormat:@"%@ %@", text.lastObject, line];
+            continue;
+        }
+        [who addObject:@(w)];
+        [text addObject:line];
+    }
+    if (who.count == 0) return nil;
+    NSInteger n = (NSInteger)who.count, lastMe = -1, lastThem = -1;
+    for (NSInteger i = 0; i < n; i++) {
+        if (who[(NSUInteger)i].integerValue == 1) lastMe = i; else lastThem = i;
+    }
+    NSMutableArray<NSString *> *open = [NSMutableArray array], *mine = [NSMutableArray array],
+                               *skipped = [NSMutableArray array];
+    for (NSInteger i = lastMe + 1; i < n; i++) [open addObject:text[(NSUInteger)i]];
+    for (NSInteger i = lastThem + 1; i < n; i++) [mine addObject:text[(NSUInteger)i]];
+
+    if (mine.count > 0 && lastThem >= 0) {
+        NSString *pre = @"ME (replying to THEM's \"";
+        NSMutableArray<NSString *> *quotes = [NSMutableArray array];
+        BOOL allQuoted = YES;
+        for (NSString *l in mine) {
+            NSRange end = NSMakeRange(NSNotFound, 0);
+            if ([l hasPrefix:pre])
+                end = [l rangeOfString:@"\"): " options:0 range:NSMakeRange(pre.length, l.length - pre.length)];
+            if (end.location == NSNotFound) { allQuoted = NO; break; }
+            NSString *q = [l substringWithRange:NSMakeRange(pre.length, end.location - pre.length)];
+            if ([q hasSuffix:@"…"]) q = [q substringToIndex:q.length - 1];
+            [quotes addObject:q.lowercaseString];
+        }
+        if (allQuoted) {
+            NSInteger start = lastThem;
+            while (start > 0 && who[(NSUInteger)(start - 1)].integerValue == 0) start--;
+            for (NSInteger i = start; i <= lastThem; i++) {
+                NSString *l = text[(NSUInteger)i], *body = l;
+                if ([l hasPrefix:@"THEM: "]) body = [l substringFromIndex:6];
+                else {
+                    NSRange cut = [l rangeOfString:@"\"): "];
+                    if (cut.location != NSNotFound) body = [l substringFromIndex:NSMaxRange(cut)];
+                }
+                body = body.lowercaseString;
+                BOOL hit = NO;
+                for (NSString *q in quotes) {
+                    NSUInteger k = MIN(q.length, (NSUInteger)24);
+                    if (k >= 4 && body.length >= k
+                        && [body compare:[q substringToIndex:k] options:NSLiteralSearch range:NSMakeRange(0, k)] == NSOrderedSame)
+                        hit = YES;
+                }
+                if (!hit) [skipped addObject:l];
+            }
+        }
+    }
+    return @{ @"last": lastMe == n - 1 ? @"me" : @"them", @"open": open, @"mine": mine, @"skipped": skipped,
+              @"anyMine": @(lastMe >= 0) };
+}
+
++ (NSString *)standingForTranscript:(NSString *)transcript {
+    NSDictionary *st = transcript.length ? [self _standingOf:transcript] : nil;
+    if (!st) return nil;
+    NSArray<NSString *> *open = st[@"open"], *mine = st[@"mine"], *skipped = st[@"skipped"];
+    NSMutableString *s = [NSMutableString stringWithString:
+        @"WHERE THE CHAT STANDS, AS MY PHONE READ IT (this counts only if the screen is a chat. If it is her "
+         "profile, ignore all of it: the labels mean nothing there and I have sent her nothing yet. Where a "
+         "screenshot plainly shows otherwise, the screenshot wins):\n"];
+    if (open.count > 0 && [st[@"anyMine"] boolValue]) {
+        [s appendFormat:@"- They spoke last. After my last message they sent %lu message%@ that I have not "
+                         "answered yet:\n%@", (unsigned long)open.count, open.count == 1 ? @"" : @"s",
+                         WMQuoteLines(open, 4)];
+        [s appendString:@"- That is what my reply answers (when there are several, everything still open in one "
+                         "natural reply, the latest above all). Whatever came before my last message is "
+                         "background, already dealt with.\n"];
+    } else if (open.count > 0) {
+        [s appendFormat:@"- No message of mine is on the screen. Their latest:\n%@", WMQuoteLines(open, 3)];
+        [s appendString:@"- If this is a chat, my reply answers these, the last one above all.\n"];
+    } else if (skipped.count > 0) {
+        [s appendFormat:@"- I spoke last, with quoted replies. A quoted reply answers only the message it quotes, "
+                         "and I did not quote these of theirs, so they may still be open:\n%@",
+                         WMQuoteLines(skipped, 3)];
+        [s appendString:@"- If they are still unanswered, my reply answers them, not the message I already "
+                         "replied to. If my replies did cover them, write my natural next message instead.\n"];
+    } else {
+        [s appendFormat:@"- I spoke last. My latest, already sent:\n%@", WMQuoteLines(mine, 3)];
+        [s appendString:@"- Nothing of theirs comes after it. Unless I plainly skipped a question of theirs, none "
+                         "of their messages is waiting for an answer: do not reply to them again and do not "
+                         "repeat mine. Write my natural next message, one that follows on from my own.\n"];
+    }
+    return [s copy];
+}
+
+// Added after the style and its craft, so it is the last thing read before the length: the style decides how a
+// reply sounds, this decides what it answers. Newer vibes with long briefs were drifting to an older detail.
++ (NSString *)_targetForMode:(WMReplyMode)mode transcript:(NSString *)transcript {
+    switch (mode) {
+        case WMReplyModeIcebreaker: case WMReplyModePhotoOpener:     // framed as her profile further up
+        case WMReplyModePhoneConvo: case WMReplyModeHilarify:        // call notes and stand-up bits answer nothing
+            return nil;
+        default: break;
+    }
+    NSMutableString *t = [NSMutableString string];
+    if (mode == WMReplyModeUndead || mode == WMReplyModeReviver) {
+        [t appendString:
+         @"WHAT THE REPLY ANSWERS: this chat has gone quiet, so nothing in it is fresh. Never answer an old "
+          "message of theirs as if they had just sent it, and never repeat or chase my own last message. Use who "
+          "spoke last only to choose what to bring back (a question of mine they never answered, a thread left "
+          "hanging, a joke we had). On a profile there is no chat to bring back: write my first message in this "
+          "style.\n"];
+    } else {
+        [t appendString:
+         @"WHAT THE REPLY ANSWERS (settle this before the style; the style and the craft decide HOW it is said, "
+          "never WHICH message it answers):\n"
+          "- In a chat where they have messages I have not answered, each of the three replies answers THOSE "
+          "messages, the latest above all, and the style is applied to that. The detail the style or the craft "
+          "asks for comes from the message being answered or the thread it belongs to. Something older that I "
+          "already answered may come back as a callback inside the reply, but it is never the thing I reply to. "
+          "A question they asked me gets a real answer in this style, not a dodge.\n"
+          "- In a chat where I spoke last and nothing of theirs is open, none of the three answers an old "
+          "message of theirs. Each is my natural next message, following on from my own last one, in this "
+          "style.\n"
+          "- On a profile (no message bubbles) there is nothing to answer: each of the three is my first message "
+          "to her, in this style.\n"
+          "- If MY CONTEXT says what I want to say, that sets the subject; these rules still decide who and what "
+          "I am answering.\n"];
+    }
+    NSString *standing = [self standingForTranscript:transcript];
+    if (standing.length) [t appendFormat:@"\n%@", standing];
+    return t;
 }
 
 + (NSString *)userPromptForMode:(WMReplyMode)mode
@@ -732,7 +1004,11 @@
                              "If it is her profile (no message bubbles), write my first message to her in this "
                              "style.\n\n"];
         } else if (transcript.length > 0) {
-            [p appendString:@"Read the whole transcript, not just their last line. Work out which of their "
+            [p appendString:@"First decide what this text is. If it reads like a dating profile (a name and an "
+                             "age, a job, prompts with their answers, interests, and no back and forth between two "
+                             "people), it is her profile: ignore the ME: and THEM: labels and write my first "
+                             "message to her in this style. Otherwise it is a chat. "
+                             "Read the whole transcript, not just their last line. Work out which of their "
                              "messages I have already answered (a later ME: line, or a '(replying to ...)' note) "
                              "and who spoke last, then write my next message so it follows naturally. If I spoke "
                              "last and nothing of theirs is open, write a natural follow-up instead of answering "
@@ -760,6 +1036,8 @@
     [p appendFormat:@"STYLE: %@\n\n", [self _instructionForMode:mode canSearch:canSearch]];
     NSString *craft = [self _craftForMode:mode];
     if (craft.length) [p appendFormat:@"%@\n\n", craft];
+    NSString *target = [self _targetForMode:mode transcript:transcript];
+    if (target.length) [p appendFormat:@"%@\n", target];
 
     if (notes) {
         [p appendString:length == WMReplyLengthShort
@@ -793,6 +1071,16 @@
             ? @"LENGTH: SHORT. One or two lines, about 12 to 28 words: the reaction and the question, with at least one polished phrase.\n\n"
             : mode == WMReplyModeRizz
             ? @"LENGTH: SHORT. One or two lines, about 8 to 24 words: the premise and the hook, nothing else.\n\n"
+            : mode == WMReplyModeHookSinker
+            ? @"LENGTH: SHORT. Two short sentences at most, about 12 to 26 words: hook, line and sinker with not a word spare.\n\n"
+            : mode == WMReplyModeCantTurnDown
+            ? @"LENGTH: SHORT. One or two lines, about 10 to 24 words: the offer and the easy yes.\n\n"
+            : mode == WMReplyModeFeelSpecial
+            ? @"LENGTH: SHORT. One or two lines, about 12 to 26 words: the detail I caught and what it does to me.\n\n"
+            : mode == WMReplyModeClapback
+            ? @"LENGTH: SHORT. One line, about 4 to 16 words: the hit and nothing after it.\n\n"
+            : mode == WMReplyModeYoMama
+            ? @"LENGTH: SHORT. One joke in one line, about 10 to 22 words: the set up, then the turn.\n\n"
             : @"LENGTH: SHORT. One quick text, about 3 to 15 words.\n\n"];
     } else {
         [p appendString:mode == WMReplyModePhotoOpener
@@ -813,6 +1101,16 @@
             ? @"LENGTH: LONG. Two or three sentences, about 25 to 40 words: a light take, a graceful line of my own (an opinion or a stance), then the question.\n\n"
             : mode == WMReplyModeRizz
             ? @"LENGTH: LONG. Two or three short sentences, about 22 to 40 words: the set up, the turn, the hook. Never a paragraph.\n\n"
+            : mode == WMReplyModeHookSinker
+            ? @"LENGTH: LONG. Two or three short sentences, about 25 to 42 words: give the line one more beat before the sinker drops. Never a paragraph.\n\n"
+            : mode == WMReplyModeCantTurnDown
+            ? @"LENGTH: LONG. Two or three short sentences, about 22 to 40 words: why it is made for her, the offer, the easy yes.\n\n"
+            : mode == WMReplyModeFeelSpecial
+            ? @"LENGTH: LONG. Two or three sentences, about 25 to 42 words: the detail, what it says about her, and one warm line that invites her back in.\n\n"
+            : mode == WMReplyModeClapback
+            ? @"LENGTH: LONG. Two short sentences, about 16 to 35 words: the flip, then one tag that twists it. Never a rant.\n\n"
+            : mode == WMReplyModeYoMama
+            ? @"LENGTH: LONG. Two sentences, about 20 to 40 words: the joke, then one tag that tops it.\n\n"
             : @"LENGTH: LONG. A fuller text of 2 to 4 sentences, about 25 to 60 "
                "words. Still reads like a chat message, not an email (unless the "
                "style is Formal).\n\n"];
@@ -857,6 +1155,8 @@
         case WMReplyModeFactCheck:     return @"Fact Check";
         case WMReplyModeDefuse:        return @"Defuse";
         case WMReplyModeFactsOnly:     return @"FactsOnly";
+        case WMReplyModeClapback:      return @"Clapback";
+        case WMReplyModeYoMama:        return @"Yo Mama";
         case WMReplyModePlanDate:      return @"Plan a Date";
         case WMReplyModeRomance:       return @"Romance Her";
         case WMReplyModeSeduce:        return @"Seduce (Bond)";
@@ -877,6 +1177,9 @@
         case WMReplyModePhoneConvo:    return @"Phone Convo";
         case WMReplyModeStupidLove:    return @"Stupid Love";
         case WMReplyModeHilarify:      return @"Hilarify";
+        case WMReplyModeHookSinker:    return @"HooknSinker";
+        case WMReplyModeCantTurnDown:  return @"YouCantTurnMeDown";
+        case WMReplyModeFeelSpecial:   return @"MakeHerFeelSpecial";
         default:                       return @"";
     }
 }
@@ -905,6 +1208,8 @@
         case WMReplyModeFactCheck:     return @"\U0001F50E"; // magnifying glass
         case WMReplyModeDefuse:        return @"\U0001F54A\U0000FE0F"; // dove
         case WMReplyModeFactsOnly:     return @"\U0001F9FE"; // receipt
+        case WMReplyModeClapback:      return @"\U0001F44F"; // clapping hands
+        case WMReplyModeYoMama:        return @"\U0001F469"; // woman
         case WMReplyModePlanDate:      return @"\U0001F4C5"; // 📅
         case WMReplyModeRomance:       return @"\U0001F339"; // 🌹
         case WMReplyModeSeduce:        return @"\U0001F576"; // 🕶
@@ -925,6 +1230,9 @@
         case WMReplyModePhoneConvo:    return @"\U0001F4DE"; // 📞
         case WMReplyModeStupidLove:    return @"\U0001F57A"; // 🕺
         case WMReplyModeHilarify:      return @"\U0001F399\U0000FE0F"; // 🎙️
+        case WMReplyModeHookSinker:    return @"\U0001FA9D"; // hook
+        case WMReplyModeCantTurnDown:  return @"\U0001F3AF"; // direct hit
+        case WMReplyModeFeelSpecial:   return @"\U0001F31F"; // glowing star
         default:                       return @"";
     }
 }
@@ -935,6 +1243,97 @@
 
 + (BOOL)isTalkingPointsMode:(WMReplyMode)mode {
     return mode == WMReplyModePhoneConvo;
+}
+
+#pragma mark - self check
+
+// Run by the self-tests of both builds (the tweak's `vibes` command and the stock app's simulator test), so the
+// code that decides what a reply answers is checked where it really runs. Made-up samples only.
++ (NSString *)selfCheck {
+    NSMutableString *o = [NSMutableString string];
+    __block NSInteger bad = 0;
+    void (^check)(NSString *, BOOL) = ^(NSString *name, BOOL ok) {
+        if (!ok) bad++;
+        [o appendFormat:@"%@ %@\n", ok ? @"ok  " : @"FAIL", name];
+    };
+
+    // every vibe: a name, an emoji, a brief, and the block that says which message the reply answers
+    NSString *chat = @"THEM: are you free on friday\nME: I think so\nTHEM: good. where should we go";
+    NSInteger named = 0, briefed = 0, targeted = 0;
+    for (NSInteger m = 0; m < WMReplyModeCount; m++) {
+        WMReplyMode mode = (WMReplyMode)m;
+        if ([self labelForMode:mode].length && [self emojiForMode:mode].length) named++;
+        if ([self _instructionForMode:mode canSearch:NO].length > 40) briefed++;
+        NSString *p = [self userPromptForMode:mode length:WMReplyLengthShort context:@"" transcript:chat
+                                    hasImages:NO canSearch:NO];
+        if ([p containsString:@"WHAT THE REPLY ANSWERS"]
+            && [p containsString:@"After my last message they sent 1 message that"]) targeted++;
+    }
+    check(@"every vibe has a name and an emoji", named == WMReplyModeCount);
+    check(@"every vibe has a brief", briefed == WMReplyModeCount);
+    check(@"every vibe that answers a chat is told which message to answer (all but the four that do not)",
+          targeted == WMReplyModeCount - 4);
+    check(@"the five new vibes are named",
+          [[self labelForMode:WMReplyModeHookSinker] isEqualToString:@"HooknSinker"]
+          && [[self labelForMode:WMReplyModeClapback] isEqualToString:@"Clapback"]
+          && [[self labelForMode:WMReplyModeYoMama] isEqualToString:@"Yo Mama"]
+          && [[self labelForMode:WMReplyModeCantTurnDown] isEqualToString:@"YouCantTurnMeDown"]
+          && [[self labelForMode:WMReplyModeFeelSpecial] isEqualToString:@"MakeHerFeelSpecial"]);
+    check(@"three of them are dating vibes, two are general ones",
+          [self isDatingMode:WMReplyModeHookSinker] && [self isDatingMode:WMReplyModeCantTurnDown]
+          && [self isDatingMode:WMReplyModeFeelSpecial] && ![self isDatingMode:WMReplyModeClapback]
+          && ![self isDatingMode:WMReplyModeYoMama]);
+
+    // where a chat stands
+    NSString *s = [self standingForTranscript:@"THEM: first\nME: my answer\nTHEM: second one\nTHEM: third one"];
+    check(@"they spoke last: their two new messages are the ones to answer",
+          [s containsString:@"they sent 2 messages"] && [s containsString:@"  THEM: second one\n  THEM: third one\n"]
+          && ![s containsString:@"THEM: first"] && ![s containsString:@"I spoke last"]);
+    s = [self standingForTranscript:@"THEM: a question\nME: my answer\nME: and one more thing"];
+    check(@"I spoke last: nothing of theirs is waiting",
+          [s containsString:@"I spoke last. My latest"] && [s containsString:@"  ME: and one more thing\n"]
+          && ![s containsString:@"They spoke last"]);
+    s = [self standingForTranscript:@"THEM: I make a mean biryani, just saying\nTHEM: Also, morning person or night owl?\n"
+                                     "ME (replying to THEM's \"I make a mean biryani, just saying\"): Bold claim"];
+    check(@"my quoted reply answered one of two: the other is flagged as still open",
+          [s containsString:@"may still be open"] && [s containsString:@"  THEM: Also, morning person or night owl?\n"]
+          && ![s containsString:@"  THEM: I make a mean biryani"]);
+    s = [self standingForTranscript:@"THEM: one thing here\nTHEM: second thing here\n"
+                                     "ME (replying to THEM's \"one thing here\"): a\n"
+                                     "ME (replying to THEM's \"second thing here\"): b"];
+    check(@"quoted replies to both: nothing flagged", [s containsString:@"I spoke last. My latest"]
+          && ![s containsString:@"may still be open"]);
+    NSString *longLine = @"this message of theirs is a long one that runs well past eighty characters so the quote is cut short";
+    NSString *cut = [[longLine substringToIndex:80] stringByAppendingString:@"…"];
+    s = [self standingForTranscript:[NSString stringWithFormat:@"THEM: %@\nTHEM: and a second one\n"
+                                     "ME (replying to THEM's \"%@\"): noted", longLine, cut]];
+    check(@"a quote that was cut short still matches its message",
+          [s containsString:@"  THEM: and a second one\n"] && ![s containsString:@"  THEM: this message"]);
+    s = [self standingForTranscript:@"ME: coffee or something stronger\nTHEM: depends\nME: fair\n"
+                                     "THEM (replying to ME's \"coffee or something stronger\"): Coffee first"];
+    check(@"their reply that quotes me is the message to answer",
+          [s containsString:@"they sent 1 message that"] && [s containsString:@"): Coffee first\n"]
+          && ![s containsString:@"THEM: depends"]);
+    s = [self standingForTranscript:@"THEM: hello there\nTHEM: anyone home"];
+    check(@"none of my messages on screen is said so", [s containsString:@"No message of mine"]);
+    s = [self standingForTranscript:@"THEM: first part\nand its second line\nME: ok"];
+    check(@"a wrapped line stays with its message", [s containsString:@"I spoke last"] && [s containsString:@"  ME: ok\n"]);
+    check(@"text with no speakers gives nothing", [self standingForTranscript:@"just some words\nand more"] == nil
+          && [self standingForTranscript:@""] == nil && [self standingForTranscript:nil] == nil);
+
+    // the block reaches the prompt in the right form
+    NSString *quiet = [self userPromptForMode:WMReplyModeUndead length:WMReplyLengthShort context:@"" transcript:chat
+                                    hasImages:NO canSearch:NO];
+    check(@"Undead and Reviver get the quiet-chat wording", [quiet containsString:@"this chat has gone quiet"]);
+    NSString *opener = [self userPromptForMode:WMReplyModePhotoOpener length:WMReplyLengthShort context:@""
+                                    transcript:chat hasImages:NO canSearch:NO];
+    check(@"Photo Opener keeps its profile framing", ![opener containsString:@"WHAT THE REPLY ANSWERS"]
+          && [opener containsString:@"HER PROFILE TEXT"]);
+
+    [o insertString:[NSString stringWithFormat:@"vibes: %ld in all, %ld named, %ld with a brief, %ld told what to "
+                     "answer, %ld checks failed\n", (long)WMReplyModeCount, (long)named, (long)briefed,
+                     (long)targeted, (long)bad] atIndex:0];
+    return o;
 }
 
 @end

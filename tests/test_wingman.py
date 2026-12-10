@@ -277,5 +277,98 @@ _pv = re.search(r'MARKETING_VERSION: "(.*?)"', _read("stock/project.yml")).group
 _hv = re.search(r'#define WA_VERSION @"(.*?)"', _read("stock/Shared/WAShared.h")).group(1)
 check("stock app version is the same in project.yml and WAShared.h", _pv, _hv)
 
+# ───────────────────────── 7. which message a reply answers ─────────────────────────
+def standing_of(transcript):
+    """+[WMPrompts _standingOf:] line for line: who spoke last, what is still open."""
+    who, text = [], []
+    for raw in (transcript or "").split("\n"):
+        line = raw.strip(" \t")
+        if not line: continue
+        w = -1
+        if line.startswith("ME: ") or line.startswith("ME (replying to "): w = 1
+        elif line.startswith("THEM: ") or line.startswith("THEM (replying to "): w = 0
+        if w < 0:                                   # a wrapped line belongs to the message above it
+            if text: text[-1] = text[-1] + " " + line
+            continue
+        who.append(w); text.append(line)
+    if not who: return None
+    n, last_me, last_them = len(who), -1, -1
+    for i in range(n):
+        if who[i] == 1: last_me = i
+        else: last_them = i
+    opened, mine, skipped = text[last_me + 1:], text[last_them + 1:], []
+    if mine and last_them >= 0:
+        pre, quotes, all_quoted = 'ME (replying to THEM\'s "', [], True
+        for l in mine:
+            end = l.find('"): ', len(pre)) if l.startswith(pre) else -1
+            if end < 0: all_quoted = False; break
+            q = l[len(pre):end]
+            if q.endswith("…"): q = q[:-1]
+            quotes.append(q.lower())
+        if all_quoted:
+            start = last_them
+            while start > 0 and who[start - 1] == 0: start -= 1
+            for i in range(start, last_them + 1):
+                l = text[i]
+                if l.startswith("THEM: "): body = l[len("THEM: "):]
+                else:
+                    cut = l.find('"): ')
+                    body = l[cut + 4:] if cut >= 0 else l
+                body = body.lower()
+                if not any(min(len(q), 24) >= 4 and body.startswith(q[:min(len(q), 24)]) for q in quotes):
+                    skipped.append(l)
+    return {"last": "me" if last_me == n - 1 else "them", "open": opened, "mine": mine, "skipped": skipped,
+            "anyMine": last_me >= 0}
+
+print("\n7. Which message a reply answers")
+st = standing_of("THEM: first\nME: my answer\nTHEM: second one\nTHEM: third one")
+check("they spoke last: their two new messages are the ones to answer",
+      (st["last"], st["open"], st["skipped"]), ("them", ["THEM: second one", "THEM: third one"], []))
+st = standing_of("THEM: a question\nME: my answer\nME: and one more thing")
+check("I spoke last: nothing of theirs is waiting",
+      (st["last"], st["open"], st["mine"], st["skipped"]), ("me", [], ["ME: my answer", "ME: and one more thing"], []))
+st = standing_of('THEM: I make a mean biryani, just saying\nTHEM: Also, morning person or night owl?\n'
+                 'ME (replying to THEM\'s "I make a mean biryani, just saying"): Bold claim')
+check("my quoted reply answered one of two: the other is flagged as still open",
+      (st["last"], st["skipped"]), ("me", ["THEM: Also, morning person or night owl?"]))
+st = standing_of('THEM: one thing here\nTHEM: second thing here\nME (replying to THEM\'s "one thing here"): a\n'
+                 'ME (replying to THEM\'s "second thing here"): b')
+check("quoted replies to both: nothing flagged", st["skipped"], [])
+_long = "this message of theirs is a long one that runs well past eighty characters so the quote is cut short"
+st = standing_of('THEM: %s\nTHEM: and a second one\nME (replying to THEM\'s "%s…"): noted' % (_long, _long[:80]))
+check("a quote that was cut short still matches its message", st["skipped"], ["THEM: and a second one"])
+st = standing_of('THEM: one thing here\nTHEM: second thing here\nME (replying to THEM\'s "one thing here"): a\nME: and b')
+check("a plain message of mine after theirs: nothing flagged (it may have answered the rest)", st["skipped"], [])
+st = standing_of('ME: coffee or something stronger\nTHEM: depends\nME: fair\n'
+                 'THEM (replying to ME\'s "coffee or something stronger"): Coffee first')
+check("their reply that quotes me is the message to answer",
+      (st["last"], st["open"]), ("them", ['THEM (replying to ME\'s "coffee or something stronger"): Coffee first']))
+st = standing_of("THEM: hello there\nTHEM: anyone home")
+check("none of my messages on screen", (st["anyMine"], len(st["open"])), (False, 2))
+st = standing_of("THEM: first part\nand its second line\nME: ok")
+check("a wrapped line stays with its message", (st["last"], st["mine"]), ("me", ["ME: ok"]))
+check("text with no speakers gives nothing", (standing_of("just some words\nand more"), standing_of("")), (None, None))
+
+_prompts = _read("WMPrompts.m")
+_ia, _ib = _prompts.index("+ (NSString *)_instructionForMode"), _prompts.index("+ (NSString *)_craftForMode")
+_la, _ea = _prompts.index("+ (NSString *)labelForMode"), _prompts.index("+ (NSString *)emojiForMode")
+_eb = _prompts.index("+ (BOOL)isDatingMode")
+def _missing(a, b): return [m for m in _all if ("case %s:" % m) not in _prompts[a:b]]
+check("every vibe has a brief", _missing(_ia, _ib), [])
+check("every vibe has a name", _missing(_la, _ea), [])
+check("every vibe has an emoji", _missing(_ea, _eb), [])
+_ua = _prompts.index("+ (NSString *)userPromptForMode")
+_user = _prompts[_ua:_la]
+check("the prompt says what the reply answers after the style and its craft, before the length",
+      _user.index("STYLE: %@") < _user.index("_craftForMode:mode]") < _user.index("_targetForMode:mode transcript:transcript]")
+      < _user.index("LENGTH: SHORT"), True)
+_first_dating = _all.index(re.search(r"WMReplyModeFirstDating = (WMReplyMode[A-Za-z]+);", _header).group(1))
+check("the new dating vibes sit in the dating block and the general ones before it",
+      ([_all.index(m) >= _first_dating for m in ("WMReplyModeHookSinker", "WMReplyModeCantTurnDown", "WMReplyModeFeelSpecial")],
+       [_all.index(m) < _first_dating for m in ("WMReplyModeClapback", "WMReplyModeYoMama")]),
+      ([True, True, True], [True, True]))
+_ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
+check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
+
 print("\n" + ("ALL PASSED" if FAIL == 0 else f"{FAIL} FAILED"))
 sys.exit(1 if FAIL else 0)

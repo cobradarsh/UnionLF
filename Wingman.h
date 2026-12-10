@@ -39,6 +39,8 @@ typedef NS_ENUM(NSInteger, WMReplyMode) {
     WMReplyModeFactCheck,    // disprove an accusation with facts, logic and persuasion (web search on Claude)
     WMReplyModeDefuse,       // cool a heated chat down with empathy and quiet persuasion, so it ends my way
     WMReplyModeFactsOnly,    // beat their argument with verified facts and named sources (web search on Claude)
+    WMReplyModeClapback,     // the comeback that wins the exchange: their own jab flipped back on them
+    WMReplyModeYoMama,       // a 'yo mama' joke built on what they just said, silly and never nasty
     // dating / flirt styles (consenting adults)
     WMReplyModePlanDate,
     WMReplyModeRomance,
@@ -60,6 +62,9 @@ typedef NS_ENUM(NSInteger, WMReplyMode) {
     WMReplyModePhoneConvo,   // talking points for a phone call (local news and events via web search)
     WMReplyModeStupidLove,   // effortless, playful charm (Jacob in Crazy, Stupid, Love)
     WMReplyModeHilarify,     // stand-up style bits told as if they happened to me, set in Bangalore
+    WMReplyModeHookSinker,   // HooknSinker: hook, line and sinker, three beats she falls for
+    WMReplyModeCantTurnDown, // YouCantTurnMeDown: the ask made so good that yes is the easy answer
+    WMReplyModeFeelSpecial,  // MakeHerFeelSpecial: she feels seen and chosen, through attention, not flattery
     WMReplyModeCount
 };
 
@@ -239,4 +244,9 @@ static NSInteger const kWMQuickReplyCount = 5;
 + (NSString *)labelForMode:(WMReplyMode)mode;
 + (NSString *)emojiForMode:(WMReplyMode)mode;
 + (BOOL)isTalkingPointsMode:(WMReplyMode)mode;     // YES: the three are notes to read (Phone Convo), not texts
++ (BOOL)isDatingMode:(WMReplyMode)mode;
+// Where a chat stands, worked out from the reader's transcript in plain code (who spoke last, which of their
+// messages came after my last one). It is added to the prompt so the model is told, not left to count bubbles.
++ (NSString *)standingForTranscript:(NSString *)transcript;   // nil when the text has no ME: / THEM: line
++ (NSString *)selfCheck;    // one line per check, each starting ok or FAIL; made-up samples only
 @end

@@ -9,7 +9,7 @@
 #import "WPlus.h"
 #import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.62";
+NSString *const kWPVersion = @"1.0.63";
 
 // ── palette: the Android Wingman look (purple accent, deep-night sheet / clean light sheet)
 static UIColor *WPHex(uint32_t rgb) {
@@ -35,14 +35,14 @@ static CGFloat const kWPSheetTopPad = 14;
 // Two chip sections, like the Android sheet: dating & flirt first (this is a dating tool), then every
 // general vibe. A chip's tag is the WMReplyMode value itself.
 static WMReplyMode const kWPDatingModes[] = {
-    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeReviver,
-    WMReplyModeUndead,     WMReplyModePhoneConvo,
-    WMReplyModePlanDate,   WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
+    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence,
+    WMReplyModeFeelSpecial, WMReplyModeReviver, WMReplyModeUndead,     WMReplyModePhoneConvo,
+    WMReplyModePlanDate,   WMReplyModeCantTurnDown, WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
     WMReplyModeHilarify,   WMReplyModeAlphaPower,  WMReplyModeFlirty,   WMReplyModeHotInHere, WMReplyModeSensual,
     WMReplyModeLustful,    WMReplyModeDirty
 };
 static WMReplyMode const kWPGeneralModes[] = {
-    WMReplyModeAggressive, WMReplyModeDecentRoast, WMReplyModeRoastedToHell,
+    WMReplyModeAggressive, WMReplyModeDecentRoast, WMReplyModeRoastedToHell, WMReplyModeClapback, WMReplyModeYoMama,
     WMReplyModeInMyFavor,  WMReplyModeDefendMe,    WMReplyModeFactCheck, WMReplyModeFactsOnly, WMReplyModeDefuse, WMReplyModeExcuse,   WMReplyModeFunny,
     WMReplyModeGenZ,       WMReplyModeLyrical,     WMReplyModeExcited,  WMReplyModeThankful,
     WMReplyModeWishing,    WMReplyModeFormal,      WMReplyModeChill,    WMReplyModeEmojify,
@@ -1034,6 +1034,11 @@ static void WPShowAfterCover(void) {
         else if (mode == WMReplyModePoetic) busy = @"Finding the words…";
         else if (mode == WMReplyModeHotInHere) busy = @"Turning up the heat…";
         else if (mode == WMReplyModeUndead) busy = @"Raising the dead…";
+        else if (mode == WMReplyModeHookSinker) busy = @"Baiting the hook…";
+        else if (mode == WMReplyModeCantTurnDown) busy = @"Making it an easy yes…";
+        else if (mode == WMReplyModeFeelSpecial) busy = @"Noticing what others miss…";
+        else if (mode == WMReplyModeClapback) busy = @"Loading the comeback…";
+        else if (mode == WMReplyModeYoMama) busy = @"Asking yo mama…";
         self->_status.text = busy;
         @try {
             [[WMAPIClient shared] generateRepliesWithProvider:s.provider
