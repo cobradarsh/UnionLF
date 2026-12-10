@@ -20,7 +20,13 @@
                capture); Settings only, no sheet opens
       look     how the bubble is drawn: the SnowBoard theme found and the colours read off it, the
                transparency; writes log/bubble_idle.png and log/bubble_capturing.png (the bubble only)
-      hid      list the touch digitizers and the sender ID auto-scroll will use                              */
+      hid      list the touch digitizers and the sender ID auto-scroll will use
+      vibes    every vibe has a name, an emoji and a brief, and the code that works out which message a reply
+               answers reads made-up chats correctly; one line per check
+      gen <vibe name>   a REAL generation, with the provider, key and model set in Wingman, for each image in
+               .../WingmanPlus/test/ (made-up chats put there for the check). It spends API credit, so it is
+               only run when the owner has said so. The replies go to log/gen.txt, never into the log:
+               delete that file and the images after checking.                                             */
 
 #import "WPlus.h"
 #import <Vision/Vision.h>
@@ -45,6 +51,7 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
 + (void)_bubble;
 + (void)_look;
 + (void)_vibes;
++ (void)_gen:(NSString *)vibe;
 + (void)_coverStep:(int)step;
 + (NSString *)_stateLine;
 + (NSString *)_windows;
@@ -123,7 +130,8 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
         else if ([cmd isEqualToString:@"bubble"]) [self _bubble];
         else if ([cmd isEqualToString:@"look"]) [self _look];
         else if ([cmd isEqualToString:@"vibes"]) [self _vibes];
-        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble, look or vibes)"];
+        else if ([cmd hasPrefix:@"gen "]) [self _gen:[cmd substringFromIndex:4]];
+        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble, look, vibes or gen <vibe name>)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -363,6 +371,59 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
 + (void)_vibes {
     for (NSString *line in [[WMPrompts selfCheck] componentsSeparatedByString:@"\n"])
         if (line.length) [self _log:[@"vibes: " stringByAppendingString:line]];
+}
+
+// A real generation for each made-up chat in test/, with the provider, key and model set in Wingman: the whole
+// path a tap on a chip takes (reader, prompt, the model, the reply cleaner). It spends API credit, so it is only
+// run when the owner has said so. The replies go to log/gen.txt; the log itself gets counts only.
++ (void)_gen:(NSString *)vibe {
+    NSString *(^plain)(NSString *) = ^NSString *(NSString *t) {
+        return [[t lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@""];
+    };
+    NSInteger found = -1;
+    for (NSInteger m = 0; m < WMReplyModeCount && found < 0; m++)
+        if ([plain([WMPrompts labelForMode:(WMReplyMode)m]) isEqualToString:plain(vibe)]) found = m;
+    if (found < 0) { [self _log:@"gen: no vibe with that name"]; return; }
+    WMReplyMode mode = (WMReplyMode)found;
+    NSString *label = [WMPrompts labelForMode:mode];
+    NSString *dir = [kWPTestDir stringByAppendingPathComponent:@"test"];
+    NSArray<NSString *> *names = [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil]
+                                  sortedArrayUsingSelector:@selector(compare:)];
+    NSString *outPath = [kWPTestDir stringByAppendingPathComponent:@"log/gen.txt"];
+    WMAPIProvider provider = [WMSettings shared].provider;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableString *report = [NSMutableString string];
+        NSString *before = [NSString stringWithContentsOfFile:outPath encoding:NSUTF8StringEncoding error:nil];
+        if (before.length) [report appendString:before];
+        NSUInteger asked = 0, answered = 0;
+        for (NSString *name in names) {
+            UIImage *img = [UIImage imageWithContentsOfFile:[dir stringByAppendingPathComponent:name]];
+            if (!img.CGImage) continue;
+            asked++;
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            __block NSArray<NSString *> *got = nil;
+            __block NSString *why = nil;
+            CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+            [WMOCR transcriptFromFrames:@[img] fast:(provider != WMAPIProviderDeepSeek)
+                             completion:^(NSString *t, NSInteger count) {
+                [[WMAPIClient shared] generateRepliesWithProvider:provider frames:@[img] transcript:t ?: @""
+                                                          context:@"" mode:mode length:WMReplyLengthShort
+                                                       completion:^(NSArray<NSString *> *replies, NSError *err) {
+                    got = replies;
+                    why = err.localizedDescription;
+                    dispatch_semaphore_signal(done);
+                }];
+            }];
+            dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(150 * NSEC_PER_SEC)));
+            if (got.count) answered++;
+            [report appendFormat:@"=== %@ | %@ | %.0f s\n%@\n\n", label, name, CFAbsoluteTimeGetCurrent() - t0,
+             got.count ? [got componentsJoinedByString:@"\n"]
+                       : [@"(no replies) " stringByAppendingString:why ?: @"timed out"]];
+        }
+        [report writeToFile:outPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        [self _log:[NSString stringWithFormat:@"gen: %@, %lu made-up chats asked, %lu answered (replies in log/gen.txt)",
+                    label, (unsigned long)asked, (unsigned long)answered]];
+    });
 }
 
 + (void)_ocrFiles {

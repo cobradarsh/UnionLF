@@ -813,6 +813,24 @@ static NSString *WMQuoteLines(NSArray<NSString *> *lines, NSUInteger most) {
     return s;
 }
 
+// YES when one of these messages asks something: a question mark in its own words, not in a quote it carries.
+static BOOL WMAsksSomething(NSArray<NSString *> *lines) {
+    for (NSString *l in lines) {
+        NSRange cut = [l rangeOfString:@"\"): "];
+        NSString *body = cut.location != NSNotFound ? [l substringFromIndex:NSMaxRange(cut)] : l;
+        if ([body rangeOfString:@"?"].location != NSNotFound) return YES;
+    }
+    return NO;
+}
+
+// Said when they asked me something. A smaller model, told to play with the message, turned her question into a
+// guess about her ("are you a morning person?" answered with "night owl, I can tell").
+static NSString *const kWMQuestionToMe =
+    @"- There is a question to ME in there. Each of the three gives MY answer to it first, in a few words (it is "
+     "about me, since they are the one asking; never a guess about them in its place), and the style's own move "
+     "comes with or after that answer. If a true answer needs a fact about me that neither the chat nor MY "
+     "CONTEXT gives, invent nothing: answer playfully or leave it open, but answer.\n";
+
 // Reads the transcript the way WMOCR writes it: one message per line, "ME: ", "THEM: " or
 // "ME (replying to THEM's "..."): ". nil when no line carries a speaker.
 //   open     their messages after my last one (all of them when none of mine is on screen)
@@ -900,6 +918,7 @@ static NSString *WMQuoteLines(NSArray<NSString *> *lines, NSUInteger most) {
         [s appendString:@"- That is what my reply answers (when there are several, everything still open in one "
                          "natural reply, the latest above all). Whatever came before my last message is "
                          "background, already dealt with.\n"];
+        if (WMAsksSomething(open)) [s appendString:kWMQuestionToMe];
     } else if (open.count > 0) {
         [s appendFormat:@"- No message of mine is on the screen. Their latest:\n%@", WMQuoteLines(open, 3)];
         [s appendString:@"- If this is a chat, my reply answers these, the last one above all.\n"];
@@ -909,8 +928,10 @@ static NSString *WMQuoteLines(NSArray<NSString *> *lines, NSUInteger most) {
                          WMQuoteLines(skipped, 3)];
         [s appendString:@"- If they are still unanswered, my reply answers them, not the message I already "
                          "replied to. If my replies did cover them, write my natural next message instead.\n"];
+        if (WMAsksSomething(skipped)) [s appendString:kWMQuestionToMe];
     } else {
-        [s appendFormat:@"- I spoke last. My latest, already sent:\n%@", WMQuoteLines(mine, 3)];
+        [s appendFormat:@"- I spoke last. My latest, already sent (these are MY words; they did not say them, so "
+                         "never react to them as if they had):\n%@", WMQuoteLines(mine, 3)];
         [s appendString:@"- Nothing of theirs comes after it. Unless I plainly skipped a question of theirs, none "
                          "of their messages is waiting for an answer: do not reply to them again and do not "
                          "repeat mine. Write my natural next message, one that follows on from my own.\n"];
@@ -1127,6 +1148,11 @@ static NSString *WMQuoteLines(NSArray<NSString *> *lines, NSUInteger most) {
 
     [p appendFormat:@"Write exactly %ld different %@, separated by a line containing "
                      "only ~~~ as described above.", (long)kWMRepliesPerCall, notes ? @"cards" : @"replies"];
+    // 'Make the three different' was being met by answering three different messages.
+    if (target.length && mode != WMReplyModeUndead && mode != WMReplyModeReviver)
+        [p appendString:@" In a chat, all three answer the same message, the one named under WHAT THE REPLY "
+                         "ANSWERS: three different ways of answering it, never replies to three different "
+                         "messages."];
     return [p copy];
 }
 
@@ -1314,6 +1340,12 @@ static NSString *WMQuoteLines(NSArray<NSString *> *lines, NSUInteger most) {
     check(@"their reply that quotes me is the message to answer",
           [s containsString:@"they sent 1 message that"] && [s containsString:@"): Coffee first\n"]
           && ![s containsString:@"THEM: depends"]);
+    s = [self standingForTranscript:@"ME: hi\nTHEM: all good. what are you up to this weekend?"];
+    check(@"a question they asked me is pointed out", [s containsString:@"There is a question to ME"]);
+    s = [self standingForTranscript:@"ME: coffee or something stronger?\nTHEM: depends\nME: fair\n"
+                                     "THEM (replying to ME's \"coffee or something stronger?\"): Coffee first"];
+    check(@"a question mark inside the quote of my own message does not count",
+          [s containsString:@"they sent 1 message that"] && ![s containsString:@"There is a question to ME"]);
     s = [self standingForTranscript:@"THEM: hello there\nTHEM: anyone home"];
     check(@"none of my messages on screen is said so", [s containsString:@"No message of mine"]);
     s = [self standingForTranscript:@"THEM: first part\nand its second line\nME: ok"];

@@ -320,7 +320,19 @@ def standing_of(transcript):
     return {"last": "me" if last_me == n - 1 else "them", "open": opened, "mine": mine, "skipped": skipped,
             "anyMine": last_me >= 0}
 
+def asks_something(lines):
+    """WMAsksSomething: a question mark in a message's own words, not in a quote it carries."""
+    for l in lines:
+        cut = l.find('"): ')
+        if "?" in (l[cut + 4:] if cut >= 0 else l): return True
+    return False
+
 print("\n7. Which message a reply answers")
+st = standing_of("ME: hi\nTHEM: all good. what are you up to this weekend?")
+check("a question they asked me is pointed out", asks_something(st["open"]), True)
+st = standing_of('ME: coffee or something stronger?\nTHEM: depends\nME: fair\n'
+                 'THEM (replying to ME\'s "coffee or something stronger?"): Coffee first')
+check("a question mark inside the quote of my own message does not count", (len(st["open"]), asks_something(st["open"])), (1, False))
 st = standing_of("THEM: first\nME: my answer\nTHEM: second one\nTHEM: third one")
 check("they spoke last: their two new messages are the ones to answer",
       (st["last"], st["open"], st["skipped"]), ("them", ["THEM: second one", "THEM: third one"], []))
