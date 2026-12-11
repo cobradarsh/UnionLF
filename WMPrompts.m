@@ -360,7 +360,8 @@
                     "chat or my context shows that I did anything wrong, do not invent a fault: write a warm, easy "
                     "message instead. Emoji: one at most, a soft one (folded hands, a small sheepish smile), and "
                     "never a laughing one when they are hurt. Make the three different: one that is the plain apology "
-                    "and nothing else, one that also puts it right with a specific offer (a new time, a call, making "
+                    "with nothing dressed up around it (a question of theirs that is waiting still gets its answer "
+                    "in all three), one that also puts it right with a specific offer (a new time, a call, making "
                     "it up to them), and one that owns it with a light touch for when the chat is still warm.";
         case WMReplyModeKindNo:
             return @"KIND NO. I am turning something down and I want it to be clear and kind, with no made up "
@@ -1123,9 +1124,11 @@ static NSString *const kWMUnknownPlayful = @"answer playfully or leave it open, 
 static NSString *const kWMUnknownPlain =
     @"follow the style above where it says what to do about an answer I have not given. Where it says nothing: "
      "if it is a matter of taste or opinion (a favourite, a this or that, what I think of something), each of "
-     "the three gives a different believable answer, so that I can send the one that is true for me; if it is a "
-     "fact about my life (my work, my past, my plans, where I was), never make one up: keep it general or say "
-     "honestly that I will tell them. Never put a joke in its place.\n";
+     "the three gives a different believable answer, so that I can send the one that is true for me; if it is "
+     "about my plans or my day, keep it general and easy (nothing fixed yet, a quiet one so far) and never "
+     "promise to report back later; if it is a hard fact about my life (my work, my past, where I was), never "
+     "make one up: say only what the chat already shows, or say honestly that I will tell them properly. Never "
+     "put a joke in its place.\n";
 
 // The same two things for a text that starts fresh (After The Date, Thinking Of You): what is on the screen may
 // have been overtaken by the evening we spent or the night that passed.
