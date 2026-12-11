@@ -124,6 +124,25 @@ items = [
     group("Seconds Before Minis Freeze (Smart)"),
     slider("freezeAfter", 5, 60, 20),
 
+    group("Trading and Social Minis (Smart)",
+          "Trading apps stay live as minis, so a chart or a position is never an old "
+          "picture. Broker apps, TradingView and trade journals are recognised by "
+          "themselves; add any other app under Always Live Apps.\n\n"
+          "Social apps rest. A few seconds after one becomes a mini it turns into a still "
+          "picture and its app is suspended, until you tap it. Touching the bench somewhere "
+          "else does not wake it. WhatsApp, Telegram, X, Reddit, Instagram and anything "
+          "the App Store files under Social Networking are recognised; add the others "
+          "(YouTube, say) under More Social Apps. That list also counts for Make Room on a "
+          "Full Bench and for the Scroll-Time Nudge.\n\n"
+          "A still carries a small tag that says how long it has been paused."),
+    switch("liveTrading", "Keep Trading Apps Live", True),
+    switch("restSocial", "Rest Social Apps", True),
+    switch("pausedTag", "Paused Tag on Stills", True),
+    app_list("liveApps", "Always Live Apps"),
+    app_list("socialApps", "More Social Apps"),
+    group("Seconds Before a Social Mini Rests"),
+    slider("socialRest", 2, 30, 5),
+
     group("Swipes on a Mini",
           "A mini follows your finger and a small label says what letting go will do. A "
           "short swipe is enough, and so is a quick flick.\n\n"
@@ -147,21 +166,78 @@ items = [
     group("Market Holidays",
           "India's flag stays dimmed and says Holiday on NSE trading holidays. The built-in "
           "list covers 2026. For later years, or a holiday announced since, type the dates "
-          "here as YYYY-MM-DD, separated by commas or spaces, for example 2027-01-26, "
-          "2027-03-22. In a year without any list the flag follows weekdays only.\n\n"
+          "here as YYYY-MM-DD, separated by commas or spaces, for example 2027-03-22, "
+          "2027-10-29. A year without a list still has the six holidays that fall on the "
+          "same date every year (26 January, 14 April, 1 May, 15 August, 2 October, "
+          "25 December); the others have to be typed in.\n\n"
           "The other markets have no holiday list: on their holidays the flag lights up all "
           "the same."),
-    text("extraHolidays", "Extra India Holidays", "2027-01-26, 2027-03-22"),
+    text("extraHolidays", "Extra India Holidays", "2027-03-22, 2027-10-29"),
 
     group("Index Numbers",
-          "NIFTY and SENSEX above the clock: the last price, and the change since the "
-          "previous close in points and per cent, green or red.\n\n"
-          "The numbers are Yahoo Finance's public feed and may lag the exchange; when the "
-          "newest one is more than a minute old its age is shown beside it. The phone "
-          "contacts Yahoo only while the bench is open: every 5 seconds during NSE's session "
-          "(holidays as above), once for the closing numbers outside it, never when the "
+          "Above the clock: the last price, and the change since the previous close in "
+          "points and per cent, green or red. Choose up to six.\n\n"
+          "The numbers are Yahoo Finance's public feed and may lag the exchange; when a "
+          "number is more than a minute old its age is shown beside it. Crude Oil and Gold "
+          "are the international contracts in dollars, not MCX, and Yahoo shows them about "
+          "ten minutes late.\n\n"
+          "The phone contacts Yahoo only while the bench is open: one small request every "
+          "5 seconds during NSE's session (holidays as above), every 15 seconds while only a "
+          "market abroad is trading, once for the closing numbers otherwise, never when the "
           "bench is closed or the phone is locked. Nothing about you or the phone is sent."),
     switch("showIndices", "Live Index Numbers", True),
+    switch("tickNifty", "NIFTY 50", True),
+    switch("tickSensex", "SENSEX", True),
+    switch("tickBank", "BANK NIFTY", False),
+    switch("tickVix", "INDIA VIX", False),
+    switch("tickUsdInr", "USD/INR", False),
+    switch("tickCrude", "Crude Oil (WTI)", False),
+    switch("tickGold", "Gold (COMEX)", False),
+    group(None,
+          "Any other Yahoo Finance symbol, separated by commas: RELIANCE.NS for a stock on "
+          "NSE, ^CNXIT for Nifty IT, BTC-USD. Six numbers are shown at most, the switches "
+          "above first."),
+    text("tickCustom", "More Symbols", "RELIANCE.NS, ^CNXIT"),
+
+    group("Band Size",
+          "Auto: a number is shown while it trades (India's from 15 minutes before the open "
+          "to 15 minutes after the close). The rest of the time the band is lower and the "
+          "big app a little larger: on an iPhone 14 Pro Max about 9 points taller in Side "
+          "and 14 in Top. India's flag then carries NIFTY's last close.\n\n"
+          "Full: the numbers are always shown. Slim: never."),
+    choice("bandSize", "Band Size", 0, [(0, "Auto"), (1, "Full"), (2, "Slim")]),
+
+    group("Expiry Days",
+          "On the day an index's options expire, its name turns amber and says Expiry until "
+          "the close. Nifty's weekly expiry is Tuesday (NSE) and Sensex's is Thursday (BSE), "
+          "as they have been since September 2025. Bank Nifty has only a monthly expiry, on "
+          "the last Nifty expiry day of the month. When the day is a trading holiday the "
+          "expiry is the trading day before.\n\n"
+          "Change the weekday here if an exchange moves it again."),
+    choice("expiryNifty", "Nifty Expiry", 3, [(0, "Off"), (2, "Monday"), (3, "Tuesday"), (4, "Wednesday"),
+                                              (5, "Thursday"), (6, "Friday")]),
+    choice("expirySensex", "Sensex Expiry", 5, [(0, "Off"), (2, "Monday"), (3, "Tuesday"), (4, "Wednesday"),
+                                                (5, "Thursday"), (6, "Friday")]),
+
+    group("Market-Hours Autopilot",
+          "While the bench is open during NSE's session (9:15 to 15:30, holidays excluded), "
+          "Keep Screen Awake switches itself on, and off again at the close or when the "
+          "bench closes. Tap the switch on the bench and it stays the way you set it until "
+          "the bench closes.\n\n"
+          "Do Not Disturb can do the same. It is off here because it also silences the "
+          "banners that Opened Apps Join the Bench would bring onto the bench. A Focus that "
+          "is already on is never touched."),
+    switch("autoAwake", "Keep Awake in Market Hours", True),
+    switch("autoDND", "Do Not Disturb in Market Hours", False),
+
+    group("Scroll-Time Nudge",
+          "During NSE's session the bench counts the time a social app is the big app while "
+          "you are touching the screen. Each time the count reaches the minutes set below, a "
+          "short note says so, and the count shows in place of the date. A minute on any "
+          "other app starts the count again. Nothing is blocked."),
+    switch("nudge", "Nudge Me", False),
+    group("Minutes Between Nudges"),
+    slider("nudgeMinutes", 5, 60, 10),
 
     group("Shortcut Apps",
           "Up to six apps sit as icons above the big app, each with its badge. Tap one and "
@@ -208,6 +284,11 @@ items = [
           "Locked apps and every other kind of app are left alone; with no social app to close, "
           "the bench says it is full."),
     switch("makeRoom", "Make Room on a Full Bench", True),
+    group(None,
+          "When you tap a banner, or an app on the bench opens another app, the new app "
+          "joins the bench as the big app instead of closing the bench. A full bench makes "
+          "room as described above; if it cannot, it closes and shows the app."),
+    switch("catchApps", "Opened Apps Join the Bench", True),
 
     group("Feel"),
     choice("haptics", "Haptics", 1, [(0, "Off"), (1, "Light"), (2, "Medium"), (3, "Firm")]),

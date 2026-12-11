@@ -40,6 +40,20 @@ static BOOL gDataOn, gDNDOn, gAwakeOn, gAwakeSaid;
 static BOOL gFake[AtelierToggleCount], gFakeOn[AtelierToggleCount];       // tests: a look without the deed
 static CFAbsoluteTime gLastIdleReset;
 
+// The autopilot: while the bench is up in NSE's session, Keep Awake goes on by itself, and Do Not
+// Disturb too if Settings asks for that; both go back when the session closes or the bench goes
+// away. A switch the user has tapped since the bench came up is theirs until it goes away. Do Not
+// Disturb is taken only when a fresh look finds it off: one that is on already is the user's own
+// and is never touched. While the autopilot holds it, a small file says so, so that a restart of
+// SpringBoard in that time gives it back at the next start instead of leaving the phone silent.
+static BOOL gAutoAwake;                                  // Keep Awake is on by the autopilot's doing
+static BOOL gAutoDND;                                    // Do Not Disturb is on by the autopilot's doing
+static BOOL gAutoDNDBusy, gAutoDNDPassed;                // it is being asked for; it was looked at and left alone this time
+static BOOL gHand[AtelierToggleCount];                   // tapped by the user since the bench came up
+static CFAbsoluteTime gAutoLooked;
+
+static NSString *AtelierDNDMarker(void) { return [AtelierLogDir() stringByAppendingPathComponent:@"Atelier.dnd"]; }
+
 static dispatch_queue_t AtelierSlowQueue(void) {
     static dispatch_queue_t q;
     static dispatch_once_t once;
@@ -286,9 +300,130 @@ static BOOL AtelierIdleReset(BOOL really) {
     after();
 }
 
++ (void)benchCameUp {
+    memset(gHand, 0, sizeof(gHand));
+    gAutoDNDPassed = NO;
+    gAutoLooked = 0;
+}
+
++ (void)noteHand:(AtelierToggleKind)kind on:(BOOL)on {
+    if (kind < 0 || kind >= AtelierToggleCount) return;
+    gHand[kind] = YES;
+    if (kind == AtelierToggleAwake) gAutoAwake = NO;
+    if (kind == AtelierToggleDND && gAutoDND) {          // theirs now, on or off: nothing is given back later
+        gAutoDND = NO;
+        dispatch_async(AtelierSlowQueue(), ^{ [[NSFileManager defaultManager] removeItemAtPath:AtelierDNDMarker() error:nil]; });
+        AtelierLog(@"autopilot: Do Not Disturb was tapped %@ by hand: it is yours now", on ? @"on" : @"off");
+    }
+}
+
++ (void)_giveBackDND:(NSString *)why {
+    if (!gAutoDND) return;
+    gAutoDND = NO;
+    if (gFake[AtelierToggleDND]) {                       // tests: the look only
+        gFakeOn[AtelierToggleDND] = NO;
+        AtelierLog(@"autopilot: Do Not Disturb off again (%@) (test look)", why);
+        return;
+    }
+    dispatch_async(AtelierSlowQueue(), ^{
+        NSString *problem = AtelierDNDRead() ? AtelierDNDWrite(NO) : nil;        // already off: someone else's doing, nothing to do
+        if (!problem) [[NSFileManager defaultManager] removeItemAtPath:AtelierDNDMarker() error:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!problem) gDNDOn = NO;
+            AtelierLog(@"autopilot: Do Not Disturb off again (%@)%@", why, problem ? [NSString stringWithFormat:@" FAILED: %@", problem] : @"");
+        });
+    });
+}
+
++ (void)_autopilot {                                     // from the bench's clock, the bench on screen
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (now - gAutoLooked < 4) return;
+    gAutoLooked = now;
+    AtelierSettings *s = [AtelierSettings shared];
+    BOOL session = AtelierIndiaSessionOpen(AtelierNow());
+
+    BOOL awake = session && s.autoAwake && !gHand[AtelierToggleAwake];
+    if (awake && !gAwakeOn && [self available:AtelierToggleAwake]) {
+        gAwakeOn = gAutoAwake = YES;
+        gAwakeSaid = NO;
+        gLastIdleReset = 0;
+        AtelierLog(@"autopilot: Keep Awake on, NSE's session is open");
+    } else if (gAutoAwake && gAwakeOn && !awake) {
+        gAwakeOn = gAutoAwake = NO;
+        gAwakeSaid = NO;
+        AtelierLog(@"autopilot: Keep Awake off again (%@)", session ? @"switched off in Settings" : @"NSE's session is over");
+    }
+
+    BOOL dnd = session && s.autoDND && !gHand[AtelierToggleDND];
+    if (gAutoDND && !dnd) {
+        [self _giveBackDND:session ? @"switched off in Settings" : @"NSE's session is over"];
+    } else if (dnd && !gAutoDND && !gAutoDNDBusy && !gAutoDNDPassed) {
+        if (gFake[AtelierToggleDND]) {                   // tests: the look only
+            if (gFakeOn[AtelierToggleDND]) { gAutoDNDPassed = YES; AtelierLog(@"autopilot: Do Not Disturb is on already: yours, left alone (test look)"); }
+            else { gFakeOn[AtelierToggleDND] = YES; gAutoDND = YES; AtelierLog(@"autopilot: Do Not Disturb on, NSE's session is open (test look)"); }
+            return;
+        }
+        if (![self available:AtelierToggleDND]) { gAutoDNDPassed = YES; return; }
+        gAutoDNDBusy = YES;
+        dispatch_async(AtelierSlowQueue(), ^{
+            BOOL already = AtelierDNDRead();
+            NSString *problem = nil;
+            if (!already) {
+                [@"1" writeToFile:AtelierDNDMarker() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                problem = AtelierDNDWrite(YES);
+                if (problem) [[NSFileManager defaultManager] removeItemAtPath:AtelierDNDMarker() error:nil];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                gAutoDNDBusy = NO;
+                if (already) {
+                    gAutoDNDPassed = YES;
+                    gDNDOn = YES;
+                    AtelierLog(@"autopilot: Do Not Disturb (or another Focus) is on already: yours, left alone");
+                } else if (problem) {
+                    gAutoDNDPassed = YES;
+                    AtelierLog(@"autopilot: Do Not Disturb could not be switched on: %@", problem);
+                } else {
+                    gAutoDND = YES;
+                    gDNDOn = YES;
+                    AtelierLog(@"autopilot: Do Not Disturb on, NSE's session is open");
+                    if (![AtelierBench shared].visible) [self _giveBackDND:@"the bench went away meanwhile"];
+                    else if (gHand[AtelierToggleDND]) [self noteHand:AtelierToggleDND on:YES];
+                }
+            });
+        });
+    }
+}
+
+// At the start: Do Not Disturb that the autopilot was holding when SpringBoard last went down.
++ (void)recover {
+    dispatch_async(AtelierSlowQueue(), ^{
+        NSFileManager *fm = [NSFileManager defaultManager];
+        if (![fm fileExistsAtPath:AtelierDNDMarker()]) return;
+        BOOL on = AtelierDNDAvailable() && AtelierDNDRead();
+        NSString *problem = on ? AtelierDNDWrite(NO) : nil;
+        [fm removeItemAtPath:AtelierDNDMarker() error:nil];
+        AtelierLog(@"autopilot: SpringBoard restarted while it held Do Not Disturb: %@", !on ? @"it is off already" :
+                   (problem ? [NSString stringWithFormat:@"giving it back FAILED: %@", problem] : @"given back"));
+    });
+}
+
++ (NSString *)debugState {
+    NSMutableArray<NSString *> *hands = [NSMutableArray array];
+    for (NSInteger k = 0; k < AtelierToggleCount; k++) if (gHand[k]) [hands addObject:[self key:(AtelierToggleKind)k]];
+    AtelierSettings *s = [AtelierSettings shared];
+    return [NSString stringWithFormat:@"autopilot awake %@%@ · dnd %@%@ · session %@ · by hand [%@]",
+            s.autoAwake ? @"wanted" : @"not wanted", gAutoAwake ? @", HOLDS it" : @"",
+            s.autoDND ? @"wanted" : @"not wanted", gAutoDND ? @", HOLDS it" : (gAutoDNDPassed ? @", left alone" : @""),
+            AtelierIndiaSessionOpen(AtelierNow()) ? @"open" : @"closed", [hands componentsJoinedByString:@" "]];
+}
+
 + (void)benchTick {
+    if (![AtelierBench shared].visible) {                // belt and braces: never without the bench
+        if (gAwakeOn || gAutoDND) [self benchWentAway];
+        return;
+    }
+    [self _autopilot];
     if (!gAwakeOn) return;
-    if (![AtelierBench shared].visible) { [self benchWentAway]; return; }       // belt and braces: never without the bench
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     if (now - gLastIdleReset < 10) return;
     gLastIdleReset = now;
@@ -301,6 +436,8 @@ static BOOL AtelierIdleReset(BOOL really) {
 
 + (void)benchWentAway {
     if (gAwakeOn) AtelierLog(@"toggle Keep Awake: off, the bench went away");
+    [self _giveBackDND:@"the bench went away"];
+    gAutoAwake = NO;
     gAwakeOn = NO;
     gAwakeSaid = NO;
     gLastIdleReset = 0;
@@ -518,6 +655,7 @@ static const CGFloat kToggle = 28, kToggleGap = 6;
     button.asked = want ? 1 : 0;                         // what was asked for shows at once, and stays until the phone has answered
     button.on = want;
     NSInteger tap = ++button.taps;
+    [AtelierToggles noteHand:button.kind on:want];        // the autopilot keeps its hands off this one now
     [AtelierToggles setOn:want kind:button.kind then:nil];
     __weak typeof(self) weak = self;
     __weak AtelierToggleButton *b = button;

@@ -195,6 +195,75 @@ static void AtelierLockChanged(void) {
     [[AtelierTrigger shared] refresh];
 }
 
+#pragma mark - an opened notification
+
+// When the user opens a notification (a tap on a banner, or on one in the list), SpringBoard's
+// notification dispatcher is asked to run the request's default action. The bench wants to hear
+// of that before the app comes to the front: an app that is on the bench already becomes the
+// main app at once, and the bench knows to wait through the moment SpringBoard has no app in
+// front (-[AtelierBench notificationOpened:]). This only looks; the action runs as it always did.
+// If this iOS has no such method the bench still catches the app when it comes to the front,
+// by its own half-second clock, only a little later.
+static NSMutableArray<NSString *> *gNoteHookNotes;
+static NSUInteger gNotesSeen;
+
+static void (*orig_executeAction)(id, SEL, id, id, id, BOOL, id, id);
+static void hook_executeAction(id self, SEL _cmd, id destination, id action, id request, BOOL authenticate, id parameters, id completion) {
+    @try {
+        if (action && request && [AtelierBench shared].visible) {
+            id standard = AtelierMsg(request, @"defaultAction");
+            NSString *ident = AtelierMsg(action, @"identifier");
+            BOOL opens = (standard && standard == action)
+                      || ([ident isKindOfClass:NSString.class] && [ident rangeOfString:@"DefaultAction" options:NSCaseInsensitiveSearch].location != NSNotFound);
+            NSString *bid = AtelierMsg(request, @"sectionIdentifier");
+            gNotesSeen++;
+            if (opens && [bid isKindOfClass:NSString.class] && bid.length) {
+                NSString *app = [bid copy];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    @try { [[AtelierBench shared] notificationOpened:app]; } @catch (NSException *e) { AtelierLog(@"banner: threw %@", e.reason); }
+                });
+            }
+        }
+    } @catch (__unused id e) {}
+    if (orig_executeAction) orig_executeAction(self, _cmd, destination, action, request, authenticate, parameters, completion);
+}
+
+static void AtelierNoteHookInstall(void) {
+    static BOOL done;
+    if (done) return;
+    done = YES;
+    gNoteHookNotes = [NSMutableArray array];
+    NSString *cls = @"NCNotificationDispatcher";
+    NSString *sel = @"destination:executeAction:forNotificationRequest:requestAuthentication:withParameters:completion:";
+    NSString *why = nil;
+    // what it returns, then its arguments: nothing; the destination, the action, the request, a yes/no, the parameters, a block
+    BOOL ok = AtelierHookShaped(cls, sel, "v@@@B@@", (IMP)hook_executeAction, (IMP *)&orig_executeAction, &why);
+    [gNoteHookNotes addObject:[NSString stringWithFormat:@"-[%@ %@]: %@", cls, sel, ok ? @"in place" : (why ?: @"not placed")]];
+    if (!ok) {
+        // what this iOS has in its place, for the next build to use
+        for (NSString *name in @[ @"NCNotificationDispatcher", @"SBNCNotificationDispatcher", @"SBNotificationBannerDestination", @"NCNotificationViewController" ]) {
+            Class c = NSClassFromString(name);
+            if (!c) { [gNoteHookNotes addObject:[NSString stringWithFormat:@"%@: no such class", name]]; continue; }
+            unsigned int count = 0;
+            Method *list = class_copyMethodList(c, &count);
+            NSMutableArray<NSString *> *found = [NSMutableArray array];
+            for (unsigned int i = 0; i < count; i++) {
+                NSString *one = NSStringFromSelector(method_getName(list[i]));
+                if ([one rangeOfString:@"xecuteAction"].location != NSNotFound || [one rangeOfString:@"efaultAction"].location != NSNotFound)
+                    [found addObject:[NSString stringWithFormat:@"%@ (%s)", one, method_getTypeEncoding(list[i]) ?: "?"]];
+            }
+            free(list);
+            [gNoteHookNotes addObject:[NSString stringWithFormat:@"%@ has: %@", name, found.count ? [found componentsJoinedByString:@" | "] : @"nothing of the kind"]];
+        }
+    }
+    for (NSString *note in gNoteHookNotes) AtelierLog(@"banner: %@", note);
+}
+
+NSString *AtelierNoteHookState(void) {
+    return [NSString stringWithFormat:@"banner: %lu action(s) seen with the bench up · %@", (unsigned long)gNotesSeen,
+            [gNoteHookNotes componentsJoinedByString:@"\n    "] ?: @"(not looked at yet)"];
+}
+
 #pragma mark - start
 
 // Each step of the start is in the log file before the next one begins, so if SpringBoard dies
@@ -280,6 +349,11 @@ static void AtelierBegin(NSInteger attempt) {
     @try { [AtelierHome install]; } @catch (NSException *e) { AtelierLog(@"start: the Home replacements threw %@", e.reason); }
     AtelierStep(@"Home gesture in place");
 
+    // An opened notification is heard of before its app comes to the front (above)
+    @try { AtelierNoteHookInstall(); } @catch (NSException *e) { AtelierLog(@"start: the notification watch threw %@", e.reason); }
+    AtelierStep(@"notification watch looked at");
+    [AtelierToggles recover];                             // Do Not Disturb the autopilot held when SpringBoard last went down
+
     @try { [[AtelierTrigger shared] refresh]; } @catch (NSException *e) { AtelierLog(@"start: the edge strip threw %@", e.reason); }
     AtelierStep([[AtelierTrigger shared] debugState]);
 
@@ -288,6 +362,13 @@ static void AtelierBegin(NSInteger attempt) {
     AtelierLog(@"started: mini mode %ld, freeze after %.0f s, resize %d, %lu saved app(s), %lu set(s), %lu shortcut(s), %lu hidden by SporeX",
                (long)s.miniMode, s.freezeAfter, (int)s.resizeApps, (unsigned long)[s slots].count, (unsigned long)[s sets].count,
                (unsigned long)[s shortcutApps].count, (unsigned long)[AtelierHost hiddenAppCount]);
+    NSMutableArray<NSString *> *tickers = [NSMutableArray array];
+    for (NSArray<NSString *> *pair in [s tickers]) [tickers addObject:pair[0]];
+    AtelierLog(@"started: live trading minis %d, resting feeds %d after %.0f s, paused tag %d, %lu always-live app(s) · band size %ld, tickers [%@] · "
+               "autopilot awake %d dnd %d · expiry weekdays %ld/%ld · nudge %d every %.0f min · opened apps join %d",
+               (int)s.liveTrading, (int)s.restSocial, s.socialRest, (int)s.pausedTag, (unsigned long)[s liveApps].count, (long)s.bandSize,
+               [tickers componentsJoinedByString:@" "], (int)s.autoAwake, (int)s.autoDND, (long)s.expiryNifty, (long)s.expirySensex,
+               (int)s.nudge, s.nudgeMinutes, (int)s.catchApps);
     AtelierLogFlush();
 }
 

@@ -35,7 +35,7 @@
 #import <objc/message.h>
 #import <notify.h>
 
-#define ATELIER_VERSION   @"1.2.4"
+#define ATELIER_VERSION   @"1.3.0"
 #define ATELIER_NAME      @"HyperTrade"                     // what the user reads
 #define ATELIER_DOMAIN    @"com.adarsh.atelier"
 #define ATELIER_N_PREFS   "com.adarsh.atelier/prefs"        // Settings -> SpringBoard (PostNotification)
@@ -45,6 +45,7 @@
 #define ATELIER_N_SPORE   "com.adarsh.sporex/reload"        // SporeX: its hidden apps changed
 #define ATELIER_MAX_SLOTS 6                                 // the main and five minis
 #define ATELIER_SHORTCUTS 6                                 // shortcut apps shown in the band
+#define ATELIER_MAX_TICKERS 6                               // index numbers (and other tickers) shown in the band
 
 typedef NS_ENUM(NSInteger, AtelierLayoutKind) {
     AtelierLayoutSide  = 0,     // minis in a column on the left, the main on the right
@@ -81,6 +82,7 @@ typedef NS_ENUM(NSInteger, AtelierTouchPhase) { AtelierTouchBegan = 0, AtelierTo
 NSString *AtelierLogDir(void);
 void AtelierLog(NSString *fmt, ...) NS_FORMAT_FUNCTION(1, 2);
 void AtelierLogFlush(void);                                  // returns once every line so far is in the file
+void AtelierLogEager(BOOL eager);                            // tests: every line is written at once, not in batches
 void AtelierAfter(double seconds, dispatch_block_t block);   // on the main queue
 
 // Careful messaging: the call is made only if the target has the method with this shape.
@@ -120,6 +122,20 @@ void AtelierHapticPlay(AtelierHaptic kind);
 @property (nonatomic, readonly) NSInteger handleStyle;       // 0 Noir Gold (black, hairline gold bezel), 1 the plain faint pill
 @property (nonatomic, readonly) BOOL addFront;               // the app in front joins the bench when it opens
 @property (nonatomic, readonly) BOOL makeRoom;               // a full bench closes its oldest social app for one more app
+@property (nonatomic, readonly) BOOL liveTrading;            // Smart minis: a trading app is never frozen
+@property (nonatomic, readonly) BOOL restSocial;             // Smart minis: a social app turns into a still soon after it becomes a mini
+@property (nonatomic, readonly) double socialRest;           // … this many seconds after
+@property (nonatomic, readonly) BOOL pausedTag;              // a still says that it is one, and for how long
+- (NSArray<NSString *> *)liveApps;                           // more apps that are never frozen, chosen in Settings
+- (NSArray<NSString *> *)socialApps;                         // more apps that count as social, chosen in Settings
+@property (nonatomic, readonly) NSInteger bandSize;          // 0 Auto (numbers only while they trade), 1 Full, 2 Slim (no numbers)
+- (NSArray<NSArray<NSString *> *> *)tickers;                 // @[ @[ Yahoo symbol, label ] ], at most ATELIER_MAX_TICKERS
+@property (nonatomic, readonly) BOOL autoAwake;              // Keep Awake by itself while the bench is up in NSE's session
+@property (nonatomic, readonly) BOOL autoDND;                // Do Not Disturb the same way (off unless asked for)
+@property (nonatomic, readonly) NSInteger expiryNifty, expirySensex;    // the weekly expiry's weekday, 1 Sunday … 7 Saturday; 0 none
+@property (nonatomic, readonly) BOOL nudge;                  // a reminder after a while on a social app in market hours
+@property (nonatomic, readonly) double nudgeMinutes;
+@property (nonatomic, readonly) BOOL catchApps;              // an app opened while the bench is up joins it
 @property (nonatomic, readonly) BOOL resizeApps;             // beta: give apps the size of their tile
 @property (nonatomic, readonly) BOOL iconMenu;               // "Open in Atelier" in the Home Screen icon menu
 @property (nonatomic, readonly) NSInteger haptics;           // 0 off … 3 strong
@@ -169,6 +185,8 @@ void AtelierHapticPlay(AtelierHaptic kind);
 + (void)reloadHiddenApps;
 + (BOOL)isHiddenApp:(NSString *)bid;
 + (BOOL)isSocialApp:(NSString *)bid;                         // WhatsApp, Telegram, X, Reddit, Instagram … (see AtelierCore.m)
++ (BOOL)isTradingApp:(NSString *)bid;                        // a broker's app, a charting app, a trade journal
++ (BOOL)isListedApp:(NSString *)bid;                         // an app the picker would list: installed, with an icon, not hidden
 + (NSUInteger)hiddenAppCount;
 + (CGSize)screenSize;                                        // portrait, in points
 + (UIEdgeInsets)safeInsets;
@@ -272,7 +290,7 @@ typedef struct {
     CGRect minis[5];            // all five mini places (Side and Top), filled or not
     CGRect plus;                // the "+" tile, CGRectZero when the bench is full
     CGRect band;                // index numbers, clock, flags and shortcut apps, above the tiles
-    BOOL bandCompact;           // two short lines (Top, Split) instead of four rows (Side)
+    BOOL bandCompact;           // short lines (Top, Split) instead of the tall rows (Side)
     CGRect dock;                // the toggles and the credit line, under the tiles
     CGRect closeStrip;          // a swipe up that starts in here closes the bench: the dock and all below it
     CGRect grabber;             // the "..." pill above the main
@@ -282,9 +300,11 @@ typedef struct {
     CGSize sceneSize;           // the size every hosted app is laid out at
 } AtelierGeometry;
 
-CGFloat AtelierBandHeight(BOOL compact, BOOL indices);
+// `indexRows`: how many rows of index numbers the band has above its clock (0 to 3).
+NSInteger AtelierIndexRows(NSInteger tickers, BOOL compact); // rows that so many numbers take
+CGFloat AtelierBandHeight(BOOL compact, NSInteger indexRows);
 AtelierGeometry AtelierLayoutCompute(AtelierLayoutKind kind, CGSize screen, UIEdgeInsets safe, NSInteger apps,
-                                     double split, BOOL resize, double sideScale, BOOL indices, CGFloat dockHeight);
+                                     double split, BOOL resize, double sideScale, NSInteger indexRows, CGFloat dockHeight);
 
 typedef NS_ENUM(NSInteger, AtelierSwipe) { AtelierSwipeLeft = 0, AtelierSwipeRight, AtelierSwipeUp, AtelierSwipeDownward };
 
@@ -322,6 +342,8 @@ typedef NS_ENUM(NSInteger, AtelierSwipe) { AtelierSwipeLeft = 0, AtelierSwipeRig
 - (void)toggleLockSlot:(NSUInteger)slot;                     // a locked app can't be swiped away and is never frozen
 - (BOOL)isLocked:(NSString *)bid;
 - (void)openShortcut:(NSString *)bid;                        // a shortcut app: it becomes the main app
+- (void)notificationOpened:(NSString *)bid;                  // the user tapped a notification of this app
+- (void)debugNudge:(double)seconds;                          // tests: so much more time on a social app in market hours
 - (void)performSwipe:(AtelierSwipe)swipe onSlot:(NSUInteger)slot;   // what letting go of a swiped mini does
 - (NSString *)debugWhere;                                    // tests: every tile, pill and shortcut with its frame
 - (void)saveAsSet;
@@ -348,6 +370,12 @@ typedef NS_ENUM(NSInteger, AtelierSwipe) { AtelierSwipeLeft = 0, AtelierSwipeRig
 
 NSDate *AtelierNow(void);                                    // the time the band shows (tests can move it)
 BOOL AtelierIndiaSessionOpen(NSDate *date);                  // NSE's regular session, trading holidays taken out
+// From a quarter of an hour before NSE opens to a quarter of an hour after it closes, on a
+// trading day: when India's numbers are worth their room on the band.
+BOOL AtelierIndiaShowWindow(NSDate *date);
+// Is `date` (in India) the expiry day of this index's options? Nifty and Sensex weekly, on the
+// weekdays set in Settings; Bank Nifty monthly, on NSE's day. A holiday moves it a day earlier.
+BOOL AtelierExpiryDay(NSString *symbol, NSDate *date);
 NSString *AtelierIndianNumber(double value);                 // 100412.05 -> "1,00,412.05"
 
 // The strip above the tiles: index numbers, a clock with seconds, three market flags, shortcut
@@ -356,6 +384,9 @@ NSString *AtelierIndianNumber(double value);                 // 100412.05 -> "1,
 @property (nonatomic, copy) void (^onShortcut)(NSString *bid);
 @property (nonatomic, copy) void (^onShortcutHeld)(NSString *bid, CGRect frame);    // a hold on an icon; frame in the band's space
 @property (nonatomic, copy) void (^onAddShortcut)(void);     // the "+" at the end of the row
+@property (nonatomic, copy) void (^onShape)(void);           // it wants more or fewer index numbers than before: lay out again
+- (NSInteger)indexCount;                                     // how many index numbers it shows now
+- (void)setNudge:(NSString *)text;                           // in place of the date; nil brings the date back
 + (void)setDebugNow:(NSDate *)date;                          // tests: the clock runs on from this moment (nil = real time)
 + (NSArray<NSString *> *)shownShortcuts;                     // the shortcut apps as the row shows them
 - (void)setCompact:(BOOL)compact flagsWidth:(CGFloat)width;  // lay out for this frame; `width` is the room left of the pill
@@ -376,13 +407,19 @@ NSString *AtelierIndianNumber(double value);                 // 100412.05 -> "1,
 @property (nonatomic, copy) NSString *symbol, *label;
 @property (nonatomic) double price, previousClose;
 @property (nonatomic, strong) NSDate *marketTime;            // when the exchange last traded it
+@property (nonatomic, copy) NSString *zone;                  // the exchange's time zone, as the feed names it
 @end
 
-// NIFTY and SENSEX from a public feed. Runs only between -start and -stop (the bench on screen).
+// The numbers Settings asks for (NIFTY and SENSEX unless changed) from a public feed. Runs only
+// between -start and -stop (the bench on screen).
 @interface AtelierQuotes : NSObject
 + (instancetype)shared;
 @property (nonatomic, copy) void (^onChange)(void);          // on the main thread
-- (NSArray<AtelierQuote *> *)quotes;                         // NIFTY, SENSEX; empty until the first answer
+- (NSArray<AtelierQuote *> *)quotes;                         // those that have answered, in Settings' order
+- (AtelierQuote *)quoteFor:(NSString *)symbol;               // nil until it has answered
++ (BOOL)isIndian:(NSString *)symbol quote:(AtelierQuote *)quote;      // it trades in NSE's hours
+- (BOOL)tradingNow:(NSString *)symbol;                       // India: NSE's session is open; others: it traded in the last half hour
+- (BOOL)showsNow:(NSString *)symbol;                         // worth its room on an Auto band right now
 - (BOOL)failing;                                             // the last try failed: what is shown is old
 - (BOOL)running;
 - (void)start;
@@ -408,8 +445,12 @@ typedef NS_ENUM(NSInteger, AtelierToggleKind) {
 + (BOOL)isOn:(AtelierToggleKind)kind;
 + (void)refresh:(void (^)(void))then;                        // reads the slow ones off the main thread, then calls back on it
 + (void)setOn:(BOOL)on kind:(AtelierToggleKind)kind then:(void (^)(void))then;
-+ (void)benchTick;                                           // the bench's clock: Keep Awake does its work here
-+ (void)benchWentAway;                                       // Keep Awake ends with the bench, always
++ (void)benchCameUp;                                         // the autopilot starts afresh
++ (void)benchTick;                                           // the bench's clock: Keep Awake and the autopilot do their work here
++ (void)benchWentAway;                                       // Keep Awake ends with the bench, always; the autopilot gives back what it took
++ (void)noteHand:(AtelierToggleKind)kind on:(BOOL)on;        // the user tapped this switch: the autopilot leaves it alone
++ (void)recover;                                             // at the start: Do Not Disturb the autopilot took before a restart is given back
++ (NSString *)debugState;
 + (void)debugFake:(AtelierToggleKind)kind look:(NSInteger)look;     // tests: 1 on, 0 off, -1 real again
 @end
 

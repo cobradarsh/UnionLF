@@ -15,9 +15,10 @@
       Split   Two tiles next to each other, their widths set by `split`.
 
     Two bands frame the tiles. The top band (index numbers, clock, market flags, shortcut apps)
-    starts under the safe area, so nothing sits under the Dynamic Island: four rows in Side
-    (two index lines, the clock with the shortcuts, the flags with the "..." pill above the
-    main), two compact lines in Top and Split. The dock (toggles and the credit line) ends where
+    starts under the safe area, so nothing sits under the Dynamic Island: in Side the index
+    rows, the clock with the shortcuts, and the flags with the "..." pill above the main; in
+    Top and Split the index rows and one compact line. How many index rows there are (none to
+    three) is the band's business: the bench asks it and passes the number in. The dock (toggles and the credit line) ends where
     the Home indicator's area begins; how tall it is depends on what it shows, so the bench
     passes its height in. A swipe up that starts in the dock or below it closes the bench
     (`closeStrip`).
@@ -31,13 +32,22 @@
 
 static const CGFloat kMargin = 10, kGap = 8, kGrab = 26;
 
-CGFloat AtelierBandHeight(BOOL compact, BOOL indices) {
-    // Side: index lines 2 x 14, clock 28, flags 22.  Compact: index line 16, clock line 30.
-    return compact ? (indices ? 16 : 0) + 30 : (indices ? 28 : 0) + 28 + 22;
+// How many rows so many index numbers take. Side: one or two have a line each, more stand two to
+// a row. Top and Split: always two to a row.
+NSInteger AtelierIndexRows(NSInteger tickers, BOOL compact) {
+    if (tickers <= 0) return 0;
+    tickers = MIN(tickers, (NSInteger)ATELIER_MAX_TICKERS);
+    return (!compact && tickers <= 2) ? tickers : (tickers + 1) / 2;
+}
+
+CGFloat AtelierBandHeight(BOOL compact, NSInteger indexRows) {
+    // Side: index rows of 14, clock 28, flags 22.  Compact: index rows of 16, clock line 30.
+    NSInteger rows = MAX(0, MIN(3, indexRows));
+    return compact ? rows * 16 + 30 : rows * 14 + 28 + 22;
 }
 
 AtelierGeometry AtelierLayoutCompute(AtelierLayoutKind kind, CGSize screen, UIEdgeInsets safe, NSInteger apps,
-                                     double split, BOOL resize, double sideScale, BOOL indices, CGFloat dockHeight) {
+                                     double split, BOOL resize, double sideScale, NSInteger indexRows, CGFloat dockHeight) {
     AtelierGeometry g;
     memset(&g, 0, sizeof(g));
     CGFloat W = screen.width, H = screen.height;
@@ -48,7 +58,7 @@ AtelierGeometry AtelierLayoutCompute(AtelierLayoutKind kind, CGSize screen, UIEd
     g.sceneSize = screen;
 
     g.bandCompact = (kind != AtelierLayoutSide);
-    CGFloat bandH = AtelierBandHeight(g.bandCompact, indices);
+    CGFloat bandH = AtelierBandHeight(g.bandCompact, indexRows);
     g.band = CGRectMake(kMargin, top, W - 2 * kMargin, bandH);
     dockHeight = MAX(0, dockHeight);
     g.dock = CGRectMake(kMargin, bottom - dockHeight, W - 2 * kMargin, dockHeight);

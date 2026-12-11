@@ -61,6 +61,10 @@ static CFAbsoluteTime AtelierUsedAt(NSString *bid) {
 @property (nonatomic) BOOL parked;                  // not shown in this layout
 @property (nonatomic) BOOL mini;
 @property (nonatomic) CFAbsoluteTime liveSince;     // when it last became a live mini
+@property (nonatomic) CFAbsoluteTime frozenAt;      // when it became a still
+@property (nonatomic) NSInteger kind;               // 0 as ever; 1 its picture stays live (a chart); 2 it rests early (a feed)
+@property (nonatomic, strong) UILabel *pausedTag;   // on a still: that it is one, and for how long
+@property (nonatomic) NSInteger pausedMinutes;      // what the tag says; -1 no tag
 @property (nonatomic) NSInteger restarts;           // times its app was started again under the bench
 - (instancetype)initWithPane:(AtelierPane *)pane;
 - (void)applyRect:(CGRect)rect mini:(BOOL)mini;
@@ -121,7 +125,52 @@ static CFAbsoluteTime AtelierUsedAt(NSString *bid) {
     _lockBadge.userInteractionEnabled = NO;
     AtelierSendBool(_lockBadge.layer, @"setAllowsHitTesting:", NO);      // over the main tile it must not take the app's touches
     [self addSubview:_lockBadge];
+
+    // Only ever on a mini, where the shield has the touches anyway.
+    _pausedTag = [UILabel new];
+    _pausedTag.backgroundColor = [UIColor colorWithWhite:0 alpha:0.62];
+    _pausedTag.textAlignment = NSTextAlignmentCenter;
+    _pausedTag.layer.cornerRadius = 7;
+    _pausedTag.layer.cornerCurve = kCACornerCurveContinuous;
+    _pausedTag.clipsToBounds = YES;
+    _pausedTag.hidden = YES;
+    _pausedTag.userInteractionEnabled = NO;
+    _pausedMinutes = -1;
+    [self addSubview:_pausedTag];
     return self;
+}
+
+// The tag on a still: a pause mark and "paused", then "2 min", "1h 05m". -1 takes it away.
+- (void)setPausedMinutes:(NSInteger)minutes {
+    if (minutes == _pausedMinutes) return;
+    _pausedMinutes = minutes;
+    if (minutes < 0) { _pausedTag.hidden = YES; return; }
+    NSString *text = minutes < 1 ? @"paused" : (minutes < 60 ? [NSString stringWithFormat:@"%ld min", (long)minutes]
+                                                             : [NSString stringWithFormat:@"%ldh %02ldm", (long)(minutes / 60), (long)(minutes % 60)]);
+    static UIImage *glyph;
+    if (!glyph) glyph = [[UIImage systemImageNamed:@"pause.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:6.5 weight:UIImageSymbolWeightBold]]
+                         imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    NSMutableAttributedString *said = [NSMutableAttributedString new];
+    if (glyph) {
+        NSTextAttachment *mark = [NSTextAttachment new];
+        mark.image = glyph;
+        mark.bounds = CGRectMake(0, -0.5, glyph.size.width, glyph.size.height);
+        [said appendAttributedString:[NSAttributedString attributedStringWithAttachment:mark]];
+        [said appendAttributedString:[[NSAttributedString alloc] initWithString:@" "]];
+    }
+    [said appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:@{
+        NSFontAttributeName: [UIFont systemFontOfSize:8.5 weight:UIFontWeightSemibold], NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.94] }]];
+    _pausedTag.attributedText = said;
+    _pausedTag.accessibilityLabel = text;
+    _pausedTag.hidden = !_mini;
+    [self _placePaused];
+}
+
+- (void)_placePaused {
+    if (_pausedMinutes < 0) return;
+    CGSize size = [_pausedTag sizeThatFits:CGSizeMake(200, 20)];
+    CGFloat w = MIN(ceil(size.width) + 9, MAX(10, self.bounds.size.width - 8));
+    _pausedTag.frame = CGRectMake(4, self.bounds.size.height - 14 - 4, w, 14);
 }
 
 - (CGFloat)tileScale {
@@ -148,6 +197,8 @@ static CFAbsoluteTime AtelierUsedAt(NSString *bid) {
     // enough in that it stays clear of the next tile's icon badge in a row
     _lockBadge.frame = CGRectMake(rect.size.width - 17, -5, 18, 18);
     _lockBadge.hidden = !_locked;
+    _pausedTag.hidden = !(mini && _pausedMinutes >= 0);
+    [self _placePaused];
 }
 
 @end
@@ -335,6 +386,15 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
     NSInteger _swipeAxis;                    // 1 sideways, 2 up and down
     BOOL _swipeArmed;
     NSMutableSet<NSString *> *_locked;       // bundle ids
+    NSSet<NSString *> *_liveSet;             // Settings' "Always Live Apps"
+    BOOL _shapeDue;                          // the band wants another height; done when no finger is at work
+    // an app that comes to the front joins the bench
+    NSString *_incoming;                     // a notification of this app was opened a moment ago
+    CFAbsoluteTime _incomingUntil;
+    // the scroll-time nudge
+    double _socialSeconds, _awaySeconds;     // with a social app in the big pane in market hours; with another app there since
+    CFAbsoluteTime _nudgeLast;
+    NSInteger _nudges;                       // said so many times since the count began
 }
 
 + (instancetype)shared {
@@ -446,6 +506,7 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
     _band.onShortcut = ^(NSString *bid) { [weak openShortcut:bid]; };
     _band.onShortcutHeld = ^(NSString *bid, CGRect frame) { [weak _showShortcutMenu:bid frame:frame]; };
     _band.onAddShortcut = ^{ [weak _addShortcut]; };
+    _band.onShape = ^{ [weak _bandReshaped]; };
     [_content addSubview:_band];
 
     _dock = [[AtelierDock alloc] initWithFrame:CGRectZero];
@@ -675,6 +736,22 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
 
 - (void)_loadLocks {
     _locked = [NSMutableSet setWithArray:[[AtelierSettings shared] lockedApps]];
+    _liveSet = [NSSet setWithArray:[[AtelierSettings shared] liveApps]];
+}
+
+// What kind of mini an app makes, with Smart minis (the other two modes treat all alike):
+//   1  its picture has to be current: a trading app, or one from Settings' "Always Live Apps".
+//      The clock never turns it into a still.
+//   2  a social app. Nothing in a feed moves by itself that is worth what running it costs: it
+//      turns into a still a few seconds after it became a mini, and stays one until it is the
+//      main app again. A touch elsewhere on the bench does not wake it.
+//   0  anything else: a still after `freezeAfter` seconds without a touch, live again at a touch.
+- (NSInteger)_kindOf:(NSString *)bid {
+    AtelierSettings *s = [AtelierSettings shared];
+    if (s.miniMode != AtelierMiniSmart || bid.length == 0) return 0;
+    if ([_liveSet containsObject:bid] || (s.liveTrading && [AtelierHost isTradingApp:bid])) return 1;
+    if (s.restSocial && [AtelierHost isSocialApp:bid]) return 2;
+    return 0;
 }
 
 - (BOOL)isLocked:(NSString *)bid {
@@ -807,6 +884,13 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
     [_dock reload];
     _split = MAX(0.3, MIN(0.7, [s tune:@"split" fallback:0.5]));
     _frontAtOpen = [AtelierHost frontmostBundleID];
+    _incoming = nil;
+    _shapeDue = NO;
+    _socialSeconds = _awaySeconds = 0;
+    _nudges = 0;
+    _nudgeLast = 0;
+    [_band setNudge:nil];
+    [AtelierToggles benchCameUp];                        // the autopilot starts afresh
     _visible = YES;
     _dragOwner = nil;
     _motion = motion;
@@ -864,6 +948,8 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
     [self hideMenu];
     [self _hideSwipePill];
     _swipeTile = nil;
+    _incoming = nil;
+    _shapeDue = NO;
     [AtelierSheets dismiss];
     [_settle invalidate];
     _settle = nil;
@@ -935,6 +1021,18 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
 
 - (void)_quotesChanged {
     if (_visible) [_band quotesChanged];
+}
+
+// The band shows more or fewer index numbers than it did (a market opened or closed, the first
+// answer came): the tiles get the room, or give it. Not under a finger: then the clock does it.
+- (void)_bandReshaped {
+    if (!_visible || _closing) return;
+    if (_tiles.count == 0 && _progress < 0.01) return;   // coming up: the first layout is still to be made
+    if (_swipeTile || _dragOwner || _progress < 0.995 || _menu) { _shapeDue = YES; return; }
+    _shapeDue = NO;
+    NSInteger rows = AtelierIndexRows([_band indexCount], _layout != AtelierLayoutSide);
+    AtelierLog(@"band: %ld index number(s) on show now, %ld row(s)", (long)[_band indexCount], (long)rows);
+    [self _layoutAnimated:YES];
 }
 
 // The dock's top while the bench is up (0 when it is not): the edge strip ends above it, so the
@@ -1020,8 +1118,9 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
     CGSize screen = [AtelierHost screenSize];
     BOOL resize = s.resizeApps;
     CGFloat dockHeight = [AtelierDock heightForWidth:screen.width - 20 compact:(_layout != AtelierLayoutSide)];
+    NSInteger indexRows = AtelierIndexRows([_band indexCount], _layout != AtelierLayoutSide);
     AtelierGeometry g = AtelierLayoutCompute(_layout, screen, [AtelierHost safeInsets], (NSInteger)_tiles.count, _split, resize,
-                                             [s tune:@"sideScale" fallback:0.80], s.showIndices, dockHeight);
+                                             [s tune:@"sideScale" fallback:0.80], indexRows, dockHeight);
     _geometry = g;
     if (g.dock.origin.y != _stripFloor) {                // the edge strip ends above the dock
         _stripFloor = g.dock.origin.y;
@@ -1044,6 +1143,7 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
         [t.pane setSceneSize:size];
         BOOL mini = (i > 0 && _layout != AtelierLayoutSplit);
         t.locked = [self isLocked:t.pane.bundleID];
+        t.kind = [self _kindOf:t.pane.bundleID];
         if ((!mini || t.locked) && t.frozen) [self _thaw:t];
         if (mini && !t.mini) t.liveSince = now;
         if (t.pane.state == AtelierPaneIdle || (t.pane.state == AtelierPaneFailed && !t.restarts)) [t.pane attach];
@@ -1281,6 +1381,7 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
 - (void)_thaw:(AtelierTile *)t {
     if (!t.frozen) return;
     t.frozen = NO;
+    t.pausedMinutes = -1;
     t.liveSince = CFAbsoluteTimeGetCurrent();
     [t.pane setLive:YES];
     __weak AtelierTile *weak = t;
@@ -1307,6 +1408,8 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
     CGFloat ky = whole ? CGImageGetHeight(whole) / MAX(1, size.height) : 0;
     BOOL upright = whole && CGImageGetWidth(whole) < CGImageGetHeight(whole);
     NSUInteger stills = 0;
+    BOOL tag = [AtelierSettings shared].pausedTag;
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
     for (AtelierTile *t in tiles) {
         if (t.frozen || t.parked || t.pane.state != AtelierPaneHosted) continue;
         if (whole && upright) {
@@ -1321,9 +1424,12 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
             }
         }
         t.frozen = YES;
+        t.frozenAt = CFAbsoluteTimeGetCurrent();
+        t.pausedMinutes = tag ? 0 : -1;
         [t.pane setLive:NO];
+        [names addObject:[NSString stringWithFormat:@"%@%@", t.pane.bundleID, t.kind == 2 ? @" (resting feed)" : @""]];
     }
-    AtelierLog(@"froze %lu mini(s), %lu with a still", (unsigned long)tiles.count, (unsigned long)stills);
+    AtelierLog(@"froze %lu mini(s), %lu with a still: %@", (unsigned long)tiles.count, (unsigned long)stills, [names componentsJoinedByString:@", "]);
 }
 
 - (NSArray<AtelierTile *> *)_liveMinis {
@@ -1343,21 +1449,156 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
 - (void)touched {
     _lastTouch = CFAbsoluteTimeGetCurrent();
     if (!_visible) return;
-    if ([AtelierSettings shared].miniMode != AtelierMiniStills) [self _thawAll];
+    if ([AtelierSettings shared].miniMode == AtelierMiniStills) return;
+    // a resting feed stays a still: it comes back to life as the main app, not because a finger is elsewhere
+    for (AtelierTile *t in _tiles) if (t.frozen && !(t.kind == 2 && t.mini)) [self _thaw:t];
 }
 
 - (void)_touchFromScreen {
     if (_visible) [self touched];
 }
 
+#pragma mark an app comes to the front
+
+// An app came to the front under the bench: a banner was tapped, a link in one of the bench's
+// apps opened another app, Siri started one. Up to 1.2.4 that closed the bench. Now the app
+// joins it as the main app (Settings: "Opened Apps Join the Bench"). The bench's own picture of
+// an app outranks SpringBoard's (see AtelierScenes.m), and the app that was in front until now
+// is brought back to life by its pane's own check, so nothing else has to be done. NO when the
+// app may not be on the bench (hidden by SporeX, not an app with an icon) or there is no room
+// for it and nothing that may be closed: then the bench gives way, as it always did.
+- (BOOL)_adopt:(NSString *)bid {
+    AtelierSettings *s = [AtelierSettings shared];
+    if (!s.catchApps || bid.length == 0) return NO;
+    if ([AtelierHost isHiddenApp:bid] || ![AtelierHost isListedApp:bid]) return NO;
+    if (_dragOwner || _progress < 0.5) return NO;        // the bench is on its way out under a finger
+    NSArray<NSString *> *apps = [self apps];
+    NSUInteger at = [apps indexOfObject:bid];
+    NSString *was = _frontAtOpen;
+    BOOL asked = [bid isEqualToString:_incoming ?: @""];
+    if (at == NSNotFound) {
+        NSArray<NSString *> *with = [self _list:apps withFirst:bid];
+        if (!with) {
+            AtelierLog(@"joined: no. %@ came to the front, the bench is full and has nothing it may close", bid);
+            return NO;
+        }
+        _frontAtOpen = [bid copy];
+        _incoming = nil;
+        [self hideMenu];
+        AtelierLog(@"joined: %@ came to the front%@ (before it: %@): on the bench now, as the main app", bid,
+                   asked ? @" from a notification" : @"", was ?: @"the Home Screen");
+        [self _setApps:with animated:YES];
+        [self touched];
+        return YES;
+    }
+    _frontAtOpen = [bid copy];
+    _incoming = nil;
+    AtelierLog(@"joined: %@ came to the front%@ (before it: %@): it was on the bench at place %lu%@", bid,
+               asked ? @" from a notification" : @"", was ?: @"the Home Screen", (unsigned long)at, at ? @", now the main app" : @"");
+    if (at > 0) [self makeMain:at];
+    else [self touched];
+    return YES;
+}
+
+// Is the app SpringBoard has in front still the one the bench knows about? NO when the bench
+// has closed over it.
+- (BOOL)_frontLook {
+    if (!_visible || _closing) return NO;
+    NSString *front = [AtelierHost frontmostBundleID];
+    if (front == _frontAtOpen || [front isEqualToString:_frontAtOpen ?: @""]) return YES;
+    // between two apps SpringBoard has none in front for a moment: after an opened notification, wait for the new one
+    if (!front && _incoming && CFAbsoluteTimeGetCurrent() < _incomingUntil) return YES;
+    if (front && [self _adopt:front]) return YES;
+    [self closeAnimated:YES reason:[NSString stringWithFormat:@"%@ came to the front", front ?: @"the Home Screen"]];
+    return NO;
+}
+
+// From the notification hook (Tweak.m): the user opened a notification of this app (a tap on a
+// banner, or on one in the list) while the bench was up.
+- (void)notificationOpened:(NSString *)bid {
+    if (!_visible || _closing || bid.length == 0) return;
+    if (![AtelierSettings shared].catchApps) return;
+    if ([AtelierHost isHiddenApp:bid]) return;
+    _incoming = [bid copy];
+    _incomingUntil = CFAbsoluteTimeGetCurrent() + 3.0;
+    NSUInteger at = [[self apps] indexOfObject:bid];
+    AtelierLog(@"banner: a notification of %@ was opened with the bench up (%@)", bid,
+               at == NSNotFound ? @"not on the bench yet" : [NSString stringWithFormat:@"on the bench at place %lu", (unsigned long)at]);
+    // On the bench already: it is the main app at once. (If it is also the app SpringBoard has in
+    // front, nothing else would ever say so.)
+    if (at != NSNotFound && at > 0) [self makeMain:at];
+    // Not on the bench: SpringBoard brings it to the front now; look sooner than the half-second clock would.
+    __weak typeof(self) weak = self;
+    for (NSNumber *wait in @[ @0.15, @0.35, @0.7, @1.2, @2.0 ]) AtelierAfter(wait.doubleValue, ^{ [weak _frontLook]; });
+}
+
+#pragma mark the scroll-time nudge
+
+// With NSE's session open, time with a social app in the big pane is counted, as long as a
+// finger has been on the screen in the last minute. Every `nudgeMinutes` of it the bench says
+// so once (a toast, a tick), and from the first time on the band shows the count in place of the
+// date. A minute with another app in the big pane, the close of the session or of the bench
+// starts the count afresh. Off unless switched on in Settings.
+- (void)_nudgeReset {
+    if (_socialSeconds > 0 || _nudges) AtelierLog(@"nudge: the count starts afresh (was %.0f s)", _socialSeconds);
+    _socialSeconds = _awaySeconds = 0;
+    _nudges = 0;
+    [_band setNudge:nil];
+}
+
+- (void)_nudgeSay {
+    AtelierSettings *s = [AtelierSettings shared];
+    double every = s.nudgeMinutes * 60.0;
+    NSInteger minutes = (NSInteger)(_socialSeconds / 60.0);
+    if (_socialSeconds >= every * (_nudges + 1)) {
+        _nudges = (NSInteger)(_socialSeconds / every);
+        NSString *main = _tiles.count ? _tiles[0].pane.bundleID : nil;
+        [AtelierHost toast:[NSString stringWithFormat:@"%ld min of scrolling. The market is open.", (long)minutes]];
+        AtelierHapticPlay(AtelierHapticSwap);
+        AtelierLog(@"nudge %ld: %ld min with a social app in the big pane in market hours (now %@)", (long)_nudges, (long)minutes, main ?: @"?");
+    }
+    if (_nudges > 0) [_band setNudge:[NSString stringWithFormat:@"Scrolling %ld min", (long)minutes]];
+}
+
+- (void)_nudgeTick:(CFAbsoluteTime)now {
+    double dt = _nudgeLast > 0 ? MIN(1.5, MAX(0, now - _nudgeLast)) : 0;
+    _nudgeLast = now;
+    AtelierSettings *s = [AtelierSettings shared];
+    if (!s.nudge || !AtelierIndiaSessionOpen(AtelierNow())) {
+        if (_socialSeconds > 0 || _nudges) [self _nudgeReset];
+        return;
+    }
+    NSString *main = _tiles.count ? _tiles[0].pane.bundleID : nil;
+    if (main && [AtelierHost isSocialApp:main]) {
+        _awaySeconds = 0;
+        if (now - _lastTouch < 60) _socialSeconds += dt;
+        [self _nudgeSay];
+    } else {
+        _awaySeconds += dt;
+        if (_awaySeconds >= 60 && (_socialSeconds > 0 || _nudges)) [self _nudgeReset];
+    }
+}
+
+- (void)debugNudge:(double)seconds {
+    if (!_visible) { AtelierLog(@"nudge: the bench is not up"); return; }
+    AtelierSettings *s = [AtelierSettings shared];
+    NSString *main = _tiles.count ? _tiles[0].pane.bundleID : nil;
+    BOOL social = main && [AtelierHost isSocialApp:main], session = AtelierIndiaSessionOpen(AtelierNow());
+    if (seconds < 0) {                                   // as if another app had been in the big pane that long
+        _awaySeconds += -seconds;
+        if (_awaySeconds >= 60) [self _nudgeReset];
+    } else if (s.nudge && social && session) {
+        _socialSeconds += seconds;
+        [self _nudgeSay];
+    }
+    AtelierLog(@"nudge: %@, every %.0f min · session %@ · main %@ (%@) · %.0f s counted, said %ld time(s)", s.nudge ? @"on" : @"OFF", s.nudgeMinutes,
+               session ? @"open" : @"closed", main ?: @"none", social ? @"social" : @"not social", _socialSeconds, (long)_nudges);
+}
+
 - (void)_tick {
     if (!_visible || _closing) return;
     if ([AtelierHost isLocked]) { [self closeAnimated:NO reason:@"locked"]; return; }
-    NSString *front = [AtelierHost frontmostBundleID];
-    if (front != _frontAtOpen && ![front isEqualToString:_frontAtOpen ?: @""]) {
-        [self closeAnimated:YES reason:[NSString stringWithFormat:@"%@ came to the front", front ?: @"the Home Screen"]];
-        return;
-    }
+    if (![self _frontLook]) return;
     if ([AtelierHost switcherVisible]) { [self closeAnimated:YES reason:@"the App Switcher opened"]; return; }
 
     _ticks++;
@@ -1370,6 +1611,7 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
         if (![t.pane check] && t.pane.state == AtelierPaneIdle && t.restarts < 2) {
             t.restarts++;
             t.frozen = NO;
+            t.pausedMinutes = -1;
             t.still.hidden = YES;
             [t.pane attach];
             [t.pane setLive:YES];
@@ -1378,11 +1620,21 @@ static void AtelierHIDEvent(void *target, void *refcon, void *queue, void *event
 
     AtelierSettings *s = [AtelierSettings shared];
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    [self _nudgeTick:now];
+    if (_shapeDue) [self _bandReshaped];
+    // how long each still has been one
+    for (AtelierTile *t in _tiles) if (t.frozen && t.pausedMinutes >= 0) t.pausedMinutes = (NSInteger)MAX(0, (now - t.frozenAt) / 60.0);
+
     if (s.miniMode == AtelierMiniLive || _menu || [AtelierSheets isOpen] || now < _busyUntil) return;
+    if (_swipeTile || _dragOwner || _progress < 0.995) return;         // a still is cut out of the screen as it is: not mid-move
     NSMutableArray<AtelierTile *> *due = [NSMutableArray array];
     for (AtelierTile *t in [self _liveMinis]) {
         if (s.miniMode == AtelierMiniStills) {
             if (now - t.liveSince > [s tune:@"stillAfter" fallback:1.6]) [due addObject:t];
+        } else if (t.kind == 1) {
+            continue;                                    // a chart: never by the clock
+        } else if (t.kind == 2) {
+            if (now - t.liveSince > s.socialRest) [due addObject:t];                 // a feed: soon, touch or no touch
         } else if (now - _lastTouch > s.freezeAfter && now - t.liveSince > 1.6) {
             [due addObject:t];
         }
@@ -1793,8 +2045,10 @@ static NSDictionary *AtelierMenuItem(NSString *title, NSString *symbol, BOOL red
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
     for (NSUInteger i = 0; i < _tiles.count; i++) {
         AtelierTile *t = _tiles[i];
-        [parts addObject:[NSString stringWithFormat:@"[%lu %@%@%@%@ %.0f,%.0f %.0fx%.0f x%.3f]", (unsigned long)i, [t.pane debugState],
-                          t.frozen ? @" frozen" : @"", t.parked ? @" parked" : @"", [self isLocked:t.pane.bundleID] ? @" LOCKED" : @"",
+        NSString *kind = t.kind == 1 ? @" stays-live" : (t.kind == 2 ? @" rests" : @"");
+        NSString *tag = (t.pausedMinutes >= 0 && !t.pausedTag.hidden) ? [NSString stringWithFormat:@" tag \"%@\"", t.pausedTag.accessibilityLabel ?: @"?"] : @"";
+        [parts addObject:[NSString stringWithFormat:@"[%lu %@%@%@%@%@%@ %.0f,%.0f %.0fx%.0f x%.3f]", (unsigned long)i, [t.pane debugState], kind,
+                          t.frozen ? @" frozen" : @"", tag, t.parked ? @" parked" : @"", [self isLocked:t.pane.bundleID] ? @" LOCKED" : @"",
                           t.frame.origin.x, t.frame.origin.y,
                           t.frame.size.width, t.frame.size.height, [t tileScale]]];
     }
@@ -1804,11 +2058,11 @@ static NSDictionary *AtelierMenuItem(NSString *title, NSString *symbol, BOOL red
     if (!motions) motions = @[ @"zoom", @"from the right", @"from the left", @"lift" ];
     NSString *coming = [NSString stringWithFormat:@"%.2f in (%@)%@%@%@", _progress, motions[(NSUInteger)_motion % 4], _dragOwner ? @" HELD by " : @"",
                         _dragOwner ? NSStringFromClass([_dragOwner class]) : @"", _settle ? @" settling" : @""];
-    return [NSString stringWithFormat:@"bench %@ %@ layout %ld split %.2f front-at-open %@ idle %.1fs menu [%@] %@ · %@ · %@ · %@ · hidden apps %lu",
+    return [NSString stringWithFormat:@"bench %@ %@ layout %ld split %.2f front-at-open %@ idle %.1fs menu [%@] %@ · %@ · %@ · %@ · %@ · nudge %.0f s, said %ld · hidden apps %lu",
             _visible ? (_closing ? @"closing" : @"up") : @"hidden", coming, (long)_layout, _split, _frontAtOpen ?: @"home",
             _visible ? CFAbsoluteTimeGetCurrent() - _lastTouch : 0.0, [menu componentsJoinedByString:@" | "],
             [parts componentsJoinedByString:@" "], _band ? [_band debugState] : @"no band", _dock ? [_dock debugState] : @"no dock",
-            [[AtelierQuotes shared] debugState], (unsigned long)[AtelierHost hiddenAppCount]];
+            [[AtelierQuotes shared] debugState], [AtelierToggles debugState], _socialSeconds, (long)_nudges, (unsigned long)[AtelierHost hiddenAppCount]];
 }
 
 - (AtelierBand *)debugBand { return _band; }

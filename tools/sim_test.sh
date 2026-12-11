@@ -230,7 +230,7 @@ awk '/cmd> hooks/{f=1;next} /cmd> /{f=0} f' "$RUN/Atelier.log" | head -14
 
 echo "== the bench: the band, the dock and six apps"
 # the index numbers are test numbers from the start, so that nothing is fetched until the step that says so
-step 02-side-three 26 "quotes rise" "clock $INDIA_OPEN" "shortcuts $CAL $REM $HEALTH $MAPS" "badge $REM 3" "apps $SET $MAPS $SAFARI" "wait 21" "scenes" "state" "where"
+step 02-side-three 26 "set bandSize 1" "set autoAwake false" "quotes rise" "clock $INDIA_OPEN" "shortcuts $CAL $REM $HEALTH $MAPS" "badge $REM 3" "apps $SET $MAPS $SAFARI" "wait 21" "scenes" "state" "where"
 step 03-side-six 32 "apps $SET $MAPS $SAFARI $FILES $PROBE $CAL" "wait 26" "state" "where"
 crop 03-side-six 03b-top-band 0 0.060 1 0.100          # the band, at full size
 crop 03-side-six 03c-dock 0 0.925 1 0.045              # the dock: the switches and the credit line
@@ -361,6 +361,96 @@ step 99b-home-closed-the-bench 6 "home" "wait 3" "state"
 cmd "launch $SET" "wait 5" "open" "wait 6" "state"                         # and with an app in front
 step 99c-home-closed-the-bench-over-an-app 7 "home" "wait 4" "state"
 echo "-- what the log says:"; grep -E "Home: |Home gesture: |bench close \(Home" "$RUN/Atelier.log" | tail -10 | cut -c21-
+
+echo "== 1.3.0: more tickers, the band's size, expiry days"
+EXPIRY_SENSEX=2026-11-26T10:00:00+05:30     # a Thursday: SENSEX's weekly expiry
+NO_EXPIRY=2026-11-25T10:00:00+05:30         # a Wednesday
+BEFORE_OPEN=2026-11-25T09:05:00+05:30       # ten minutes before NSE opens
+REPUBLIC_DAY_2027=2027-01-26T10:00:00+05:30 # a Tuesday in a year without a holiday table
+cmd "unlockall" "apps $SET $MAPS $SAFARI $FILES" "layout side" "clock $INDIA_OPEN" "quotes rise" "wait 7" "state"
+step t01-four-tickers 5 "set tickBank true" "set tickVix true" "quotes rise" "wait 2" "state" "where"
+crop t01-four-tickers t01b-four-tickers-band 0 0.060 1 0.110
+step t02-six-tickers 5 "set tickUsdInr true" "set tickCrude true" "set tickGold true" "quotes mixed" "wait 2" "state" "where"     # seven switched on: six are shown
+crop t02-six-tickers t02b-six-tickers-band 0 0.060 1 0.125
+step t03-six-tickers-top 6 "layout top" "wait 3" "state" "where"
+step t04-typed-symbols 6 "layout side" "set tickBank false" "set tickVix false" "set tickUsdInr false" "set tickCrude false" "set tickGold false" "set tickCustom reliance.ns, ^cnxit, not a symbol!" "quotes rise" "wait 2" "state"
+crop t04-typed-symbols t04b-typed-symbols-band 0 0.060 1 0.110
+cmd "unset tickCustom" "quotes rise" "wait 1"
+# Monday 23 Nov 2026: Tuesday is a trading holiday, so NIFTY's weekly expiry is today
+step t05-auto-session-open 5 "set bandSize 0" "clock $INDIA_OPEN" "quotes rise" "wait 2.5" "state" "where"
+crop t05-auto-session-open t05b-auto-open-band 0 0.060 1 0.100
+step t06-auto-sunday-slim 5 "clock $ALL_CLOSED" "wait 2.5" "state" "where"           # no numbers, a larger main, NIFTY's close on India's flag
+crop t06-auto-sunday-slim t06b-auto-slim-band 0 0.060 1 0.100
+step t07-auto-ten-minutes-before-the-open 5 "clock $BEFORE_OPEN" "wait 2.5" "state"   # the numbers are back; India's flag says "in 10m"
+crop t07-auto-ten-minutes-before-the-open t07b-before-open-band 0 0.060 1 0.100
+step t08-slim-in-the-session 5 "set bandSize 2" "clock $INDIA_OPEN" "wait 2.5" "state" "where"
+step t09-full-on-a-sunday 5 "set bandSize 1" "clock $ALL_CLOSED" "wait 2.5" "state"
+step t10-expiry-sensex-thursday 5 "clock $EXPIRY_SENSEX" "quotes rise" "wait 2.5" "state"
+crop t10-expiry-sensex-thursday t10b-expiry-sensex-band 0 0.060 1 0.100
+step t11-no-expiry-wednesday 5 "clock $NO_EXPIRY" "quotes rise" "wait 2.5" "state"
+step t12-expiry-moved-by-a-holiday 5 "set tickBank true" "clock $INDIA_OPEN" "quotes rise" "wait 2.5" "state"     # NIFTY weekly and BANK monthly, both from Tuesday's holiday
+crop t12-expiry-moved-by-a-holiday t12b-expiry-moved-band 0 0.060 1 0.110
+step t13-expiry-switched-off 5 "set expiryNifty 0" "wait 2" "state"
+step t14-republic-day-2027 5 "set expiryNifty 3" "set tickBank false" "clock $REPUBLIC_DAY_2027" "quotes rise" "wait 2.5" "state"     # no table for 2027: the fixed dates still count
+crop t14-republic-day-2027 t14b-republic-day-band 0 0.060 1 0.100
+cmd "clock $INDIA_OPEN" "quotes rise" "wait 1.5"
+echo "-- the band, step by step:"; grep -E "state: " "$RUN/Atelier.log" | tail -14 | sed -E 's/.*(band (tall|compact)[^·]*·[^·]*·[^·]*·[^·]*·[^·]*·[^·]*·[^·]*).*/\1/' | cut -c1-330
+echo "-- reshaped:"; grep -E "band: [0-9]+ index" "$RUN/Atelier.log" | tail -12 | cut -c21-
+
+echo "== 1.3.0: the market-hours autopilot (Do Not Disturb as a test look: the simulator's own is not touched)"
+cmd "togglefake dnd off" "set autoAwake true" "set autoDND true" "clock $INDIA_OPEN" "wait 6" "autopilot" "state"
+shot a01-autopilot-holds-both
+crop a01-autopilot-holds-both a01b-autopilot-dock 0 0.925 1 0.045
+cmd "clock $ALL_CLOSED" "wait 6" "autopilot"                                  # the session is over: both are given back
+shot a02-autopilot-session-over
+cmd "clock $INDIA_OPEN" "wait 6" "autopilot" "switch awake" "wait 6" "autopilot"       # switched off by hand: it stays off
+cmd "close" "wait 2" "autopilot" "open" "wait 8" "autopilot"                  # the bench went away: given back; up again: taken again
+cmd "togglefake dnd on" "close" "wait 2" "togglefake dnd on" "open" "wait 8" "autopilot"   # on already when the bench comes up: left alone
+cmd "set autoDND false" "set autoAwake false" "wait 6" "autopilot" "togglefake clear" "wait 1"
+echo "-- the autopilot:"; grep -E "autopilot" "$RUN/Atelier.log" | grep -v "cmd> " | tail -24 | cut -c21-
+
+echo "== 1.3.0: trading apps stay live, social apps rest, a still says it is one"
+# stand-ins: Maps for a social app, Safari for a trading app (Settings' two lists), Files for any other app
+cmd "clock $INDIA_OPEN" "set socialApps $MAPS" "set liveApps $SAFARI" "set freezeAfter 5" "apps $SET $MAPS $SAFARI $FILES" "layout side" "wait 8" "touch" "wait 9" "state"
+step r01-feed-and-plain-app-are-stills-chart-is-live 3 "state" "scenes"
+crop r01-feed-and-plain-app-are-stills-chart-is-live r01b-minis 0 0.14 0.24 0.62
+step r02-touched-the-feed-still-rests 4 "touch" "wait 2" "state"             # the plain app wakes, the feed does not
+step r03-feed-is-the-main-app 6 "main 1" "wait 4" "state"                    # tapped: live again; Settings is a mini now
+step r04-back-and-resting-again 10 "main 1" "wait 8" "state"
+step r05-a-minute-on 70 "wait 62" "state"                                     # the tag counts the minutes
+crop r05-a-minute-on r05b-minis 0 0.14 0.24 0.62
+step r06-no-tag 9 "set pausedTag false" "wait 7" "state"
+step r07-rest-switched-off 9 "set pausedTag true" "set restSocial false" "touch" "wait 3" "state"     # the feed behaves like any other app
+step r08-top-layout 12 "set restSocial true" "layout top" "wait 9" "state"
+cmd "layout side" "unset socialApps" "unset liveApps" "set freezeAfter 20" "touch" "wait 2"
+echo "-- frozen:"; grep -E "froze [0-9]" "$RUN/Atelier.log" | tail -10 | cut -c21-
+
+echo "== 1.3.0: the scroll-time nudge"
+cmd "set socialApps $MAPS" "set nudge true" "set nudgeMinutes 5" "clock $INDIA_OPEN" "apps $MAPS $SET $SAFARI" "layout side" "wait 6" "nudge 290" "wait 1" "state"
+step n01-not-yet 3 "state"
+step n02-nudged 3 "nudge 15" "wait 0.6"                                      # five minutes: the note, and the count on the band
+crop n02-nudged n02b-nudged-band 0 0.060 1 0.100
+step n03-nudged-again 3 "nudge 300" "wait 0.6" "state"
+step n04-another-app-for-a-minute 5 "main 1" "wait 2" "nudge -61" "wait 1" "state"      # the count starts afresh, the date is back
+step n05-market-closed-nothing-counted 4 "main 1" "wait 2" "clock $ALL_CLOSED" "nudge 600" "wait 1" "state"
+cmd "set nudge false" "unset socialApps" "clock $INDIA_OPEN" "wait 1"
+echo "-- the nudge:"; grep -E "nudge" "$RUN/Atelier.log" | grep -v "cmd> " | tail -12 | cut -c21-
+
+echo "== 1.3.0: an app that comes to the front joins the bench"
+cmd "apps $SET $MAPS $SAFARI" "layout side" "wait 7" "state"
+step j01-opened-from-a-notification-joined 12 "note $CAL" "launch $CAL" "wait 8" "state" "scenes"      # not on the bench: it comes to the front and is the main
+step j02-on-the-bench-already 6 "note $SAFARI" "wait 3" "state"                                        # a mini: the main at once
+step j03-opened-without-a-notification 10 "launch $MAPS" "wait 7" "state"                               # caught by the bench's own clock
+step j04-the-app-in-front-again 8 "launch $CAL" "wait 6" "state" "scenes"
+# a full bench with no social app on it cannot make room: it gives way, as it always did
+cmd "apps $SET $MAPS $SAFARI $FILES $PROBE $CAL" "wait 12" "state"
+step j05-full-bench-gave-way 9 "launch $HEALTH" "wait 6" "state"
+cmd "home" "wait 3" "launch $SET" "wait 5" "apps $SET $MAPS $SAFARI $FILES $PROBE $CAL" "wait 12" "set socialApps $FILES" "wait 1" "state"
+step j06-full-bench-made-room 10 "launch $HEALTH" "wait 7" "state"                                      # the social app is closed for it
+step j07-switched-off-closes-as-before 10 "unset socialApps" "set catchApps false" "apps $SET $MAPS" "wait 6" "launch $SAFARI" "wait 6" "state"
+cmd "set catchApps true" "home" "wait 3" "open" "wait 7" "state"
+echo "-- joined:"; grep -E "joined:|banner:|came to the front|room:" "$RUN/Atelier.log" | grep -v "cmd> " | tail -20 | cut -c21-
+cmd "set bandSize 1" "apps $SET $MAPS $SAFARI $FILES" "wait 6"
 
 echo "== leaving and coming back"
 cmd "open" "wait 6"
@@ -660,6 +750,18 @@ touch_test() {
   phone_drag 426 840 300 815; sleep 5                 # in from the right edge, on the strip
   echo "T12 edge strip: $(last 'strip touch') · $(last 'bench open' | cut -c1-60)"
   shot 58-edge-swipe-opened
+  # 10. a real banner, tapped, with the bench up (1.3.0): Calendar should join the bench
+  cmd "open" "wait 6" "apps $SET $MAPS $SAFARI" "layout side" "wait 7"; sleep 2
+  printf '%s' '{ "aps": { "alert": { "title": "HyperTrade test", "body": "Tapped: Calendar joins the bench." } } }' > "$RUN/push.json"
+  xcrun simctl push "$UDID" "$CAL" "$RUN/push.json" > /dev/null 2>&1 || echo "  (simctl push failed)"
+  sleep 3
+  shot 59-banner-over-the-bench
+  phone 215 82; sleep 7
+  echo "T13 a banner tapped with the bench up: $(last 'banner: a notification') · $(last 'joined: ') · $(last 'bench close')"
+  shot 59b-banner-tapped
+  cmd "hooks" "state"
+  echo "   $(last 'action(s) seen')"
+
   cmd "state" "set miniMode 0" "clock off" "quotes off" "close" "wait 2" "state"
   sleep 6
 }

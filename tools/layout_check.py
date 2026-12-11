@@ -63,11 +63,19 @@ def empty(r):
     return r is None or r[2] <= 0 or r[3] <= 0
 
 
-def band_height(compact, indices):
-    return ((16 if indices else 0) + 30) if compact else ((28 if indices else 0) + 28 + 22)
+def index_rows(tickers, compact):  # AtelierIndexRows: rows that so many index numbers take
+    if tickers <= 0:
+        return 0
+    tickers = min(tickers, 6)
+    return tickers if (not compact and tickers <= 2) else (tickers + 1) // 2
 
 
-def compute(kind, W, H, safe_top, safe_bottom, apps, split=0.5, resize=False, side_scale=0.80, indices=True, dock_h=30.0):
+def band_height(compact, rows):
+    rows = max(0, min(3, rows))
+    return (rows * 16 + 30) if compact else (rows * 14 + 28 + 22)
+
+
+def compute(kind, W, H, safe_top, safe_bottom, apps, split=0.5, resize=False, side_scale=0.80, rows=2, dock_h=30.0):
     g = {"main": None, "second": None, "minis": [], "plus": None, "grabber": None, "grabber2": None,
          "divider": None, "scene": (W, H), "count": 0}
     top = safe_top + 4
@@ -75,7 +83,7 @@ def compute(kind, W, H, safe_top, safe_bottom, apps, split=0.5, resize=False, si
     apps = max(0, min(MAX_SLOTS, apps))
     minis = max(0, apps - 1)
     g["compact"] = kind != SIDE
-    band_h = band_height(g["compact"], indices)
+    band_h = band_height(g["compact"], rows)
     g["band"] = R(MARGIN, top, W - 2 * MARGIN, band_h)
     dock_h = max(0.0, dock_h)
     g["dock"] = R(MARGIN, bottom - dock_h, W - 2 * MARGIN, dock_h)
@@ -190,12 +198,13 @@ def main():
         for kind in (SIDE, TOP, SPLIT):
             docks = list(DOCKS.values())
             for resize in (False, True):
-                for indices in (True, False):
+                for tickers in range(0, 7):          # how many index numbers the band shows: none (slim, or closed) to six
+                    indices = index_rows(tickers, kind != SIDE)
                     for dock_h in docks:
                         for apps in range(0, MAX_SLOTS + 1):
                             g = compute(kind, W, H, st, sb, apps, 0.5, resize, 0.80, indices, dock_h)
-                            where = "%s %s%s%s dock=%.0f apps=%d" % (name, NAMES[kind], " resize" if resize else "",
-                                                                    "" if indices else " no-indices", dock_h, apps)
+                            where = "%s %s%s tickers=%d rows=%d dock=%.0f apps=%d" % (name, NAMES[kind], " resize" if resize else "",
+                                                                                    tickers, indices, dock_h, apps)
                             places = g["minis"]
                             tiles = [("main", g["main"]), ("second", g["second"])]
                             if apps == 0 or kind == SPLIT:
@@ -278,6 +287,10 @@ def main():
                                     bad("PROPORTION", where, "main %s" % (g["main"],))
         g = compute(SIDE, W, H, st, sb, 6, dock_h=28.0)
         t = compute(TOP, W, H, st, sb, 6, dock_h=28.0)
+        slim = compute(SIDE, W, H, st, sb, 6, rows=0, dock_h=28.0)
+        six = compute(SIDE, W, H, st, sb, 6, rows=3, dock_h=28.0)
+        print("%-18s side, main with no numbers %3.0fx%3.0f · with two %3.0fx%3.0f · with six %3.0fx%3.0f"
+              % (name, slim["main"][2], slim["main"][3], g["main"][2], g["main"][3], six["main"][2], six["main"][3]))
         print("%-18s side: main %3.0fx%3.0f at %3.0f,%3.0f (x%.3f) minis %2.0fx%5.1f band %3.0f..%3.0f dock %3.0f..%3.0f   top: main %3.0fx%3.0f (x%.3f) minis %4.1fx%2.0f"
               % (name, g["main"][2], g["main"][3], g["main"][0], g["main"][1], g["main"][2] / W, g["minis"][0][2], g["minis"][0][3],
                  g["band"][1], g["band"][1] + g["band"][3], g["dock"][1], g["dock"][1] + g["dock"][3],

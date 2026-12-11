@@ -143,6 +143,142 @@ Stills Only: only the big app runs; a mini is refreshed when it comes off the bi
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>Trading apps stay live as minis, so a chart or a position is never an old picture. Broker apps, TradingView and trade journals are recognised by themselves; add any other app under Always Live Apps.
+
+Social apps rest. A few seconds after one becomes a mini it turns into a still picture and its app is suspended, until you tap it. Touching the bench somewhere else does not wake it. WhatsApp, Telegram, X, Reddit, Instagram and anything the App Store files under Social Networking are recognised; add the others (YouTube, say) under More Social Apps. That list also counts for Make Room on a Full Bench and for the Scroll-Time Nudge.
+
+A still carries a small tag that says how long it has been paused.</string>
+			<key>label</key>
+			<string>Trading and Social Minis (Smart)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>liveTrading</string>
+			<key>label</key>
+			<string>Keep Trading Apps Live</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>restSocial</string>
+			<key>label</key>
+			<string>Rest Social Apps</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>pausedTag</string>
+			<key>label</key>
+			<string>Paused Tag on Stills</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>alphabeticIndexingEnabled</key>
+			<true/>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>defaultApplicationSwitchValue</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>detail</key>
+			<string>ATLApplicationListMultiSelectionController</string>
+			<key>hideSearchBarWhileScrolling</key>
+			<false/>
+			<key>key</key>
+			<string>liveApps</string>
+			<key>label</key>
+			<string>Always Live Apps</string>
+			<key>sections</key>
+			<array>
+				<dict>
+					<key>sectionType</key>
+					<string>Visible</string>
+				</dict>
+			</array>
+			<key>useSearchBar</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>alphabeticIndexingEnabled</key>
+			<true/>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>defaultApplicationSwitchValue</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>detail</key>
+			<string>ATLApplicationListMultiSelectionController</string>
+			<key>hideSearchBarWhileScrolling</key>
+			<false/>
+			<key>key</key>
+			<string>socialApps</string>
+			<key>label</key>
+			<string>More Social Apps</string>
+			<key>sections</key>
+			<array>
+				<dict>
+					<key>sectionType</key>
+					<string>Visible</string>
+				</dict>
+			</array>
+			<key>useSearchBar</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Seconds Before a Social Mini Rests</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<integer>5</integer>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>socialRest</string>
+			<key>max</key>
+			<integer>30</integer>
+			<key>min</key>
+			<integer>2</integer>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>A mini follows your finger and a small label says what letting go will do. A short swipe is enough, and so is a quick flick.
 
 Left closes the app. Right makes it the big app. Up locks it, or unlocks it. Down does what you choose here.
@@ -335,7 +471,7 @@ A locked app shows a padlock. It can't be swiped away, stays when a set is opene
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>India's flag stays dimmed and says Holiday on NSE trading holidays. The built-in list covers 2026. For later years, or a holiday announced since, type the dates here as YYYY-MM-DD, separated by commas or spaces, for example 2027-01-26, 2027-03-22. In a year without any list the flag follows weekdays only.
+			<string>India's flag stays dimmed and says Holiday on NSE trading holidays. The built-in list covers 2026. For later years, or a holiday announced since, type the dates here as YYYY-MM-DD, separated by commas or spaces, for example 2027-03-22, 2027-10-29. A year without a list still has the six holidays that fall on the same date every year (26 January, 14 April, 1 May, 15 August, 2 October, 25 December); the others have to be typed in.
 
 The other markets have no holiday list: on their holidays the flag lights up all the same.</string>
 			<key>label</key>
@@ -359,15 +495,17 @@ The other markets have no holiday list: on their holidays the flag lights up all
 			<key>noAutoCorrect</key>
 			<true/>
 			<key>placeholder</key>
-			<string>2027-01-26, 2027-03-22</string>
+			<string>2027-03-22, 2027-10-29</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>NIFTY and SENSEX above the clock: the last price, and the change since the previous close in points and per cent, green or red.
+			<string>Above the clock: the last price, and the change since the previous close in points and per cent, green or red. Choose up to six.
 
-The numbers are Yahoo Finance's public feed and may lag the exchange; when the newest one is more than a minute old its age is shown beside it. The phone contacts Yahoo only while the bench is open: every 5 seconds during NSE's session (holidays as above), once for the closing numbers outside it, never when the bench is closed or the phone is locked. Nothing about you or the phone is sent.</string>
+The numbers are Yahoo Finance's public feed and may lag the exchange; when a number is more than a minute old its age is shown beside it. Crude Oil and Gold are the international contracts in dollars, not MCX, and Yahoo shows them about ten minutes late.
+
+The phone contacts Yahoo only while the bench is open: one small request every 5 seconds during NSE's session (holidays as above), every 15 seconds while only a market abroad is trading, once for the closing numbers otherwise, never when the bench is closed or the phone is locked. Nothing about you or the phone is sent.</string>
 			<key>label</key>
 			<string>Index Numbers</string>
 		</dict>
@@ -384,6 +522,330 @@ The numbers are Yahoo Finance's public feed and may lag the exchange; when the n
 			<string>showIndices</string>
 			<key>label</key>
 			<string>Live Index Numbers</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>tickNifty</string>
+			<key>label</key>
+			<string>NIFTY 50</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>tickSensex</string>
+			<key>label</key>
+			<string>SENSEX</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>tickBank</string>
+			<key>label</key>
+			<string>BANK NIFTY</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>tickVix</string>
+			<key>label</key>
+			<string>INDIA VIX</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>tickUsdInr</string>
+			<key>label</key>
+			<string>USD/INR</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>tickCrude</string>
+			<key>label</key>
+			<string>Crude Oil (WTI)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>tickGold</string>
+			<key>label</key>
+			<string>Gold (COMEX)</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Any other Yahoo Finance symbol, separated by commas: RELIANCE.NS for a stock on NSE, ^CNXIT for Nifty IT, BTC-USD. Six numbers are shown at most, the switches above first.</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>autoCaps</key>
+			<string>none</string>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string></string>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>tickCustom</string>
+			<key>label</key>
+			<string>More Symbols</string>
+			<key>noAutoCorrect</key>
+			<true/>
+			<key>placeholder</key>
+			<string>RELIANCE.NS, ^CNXIT</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Auto: a number is shown while it trades (India's from 15 minutes before the open to 15 minutes after the close). The rest of the time the band is lower and the big app a little larger: on an iPhone 14 Pro Max about 9 points taller in Side and 14 in Top. India's flag then carries NIFTY's last close.
+
+Full: the numbers are always shown. Slim: never.</string>
+			<key>label</key>
+			<string>Band Size</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>bandSize</string>
+			<key>label</key>
+			<string>Band Size</string>
+			<key>validTitles</key>
+			<array>
+				<string>Auto</string>
+				<string>Full</string>
+				<string>Slim</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>On the day an index's options expire, its name turns amber and says Expiry until the close. Nifty's weekly expiry is Tuesday (NSE) and Sensex's is Thursday (BSE), as they have been since September 2025. Bank Nifty has only a monthly expiry, on the last Nifty expiry day of the month. When the day is a trading holiday the expiry is the trading day before.
+
+Change the weekday here if an exchange moves it again.</string>
+			<key>label</key>
+			<string>Expiry Days</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>3</integer>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>expiryNifty</string>
+			<key>label</key>
+			<string>Nifty Expiry</string>
+			<key>validTitles</key>
+			<array>
+				<string>Off</string>
+				<string>Monday</string>
+				<string>Tuesday</string>
+				<string>Wednesday</string>
+				<string>Thursday</string>
+				<string>Friday</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+				<integer>5</integer>
+				<integer>6</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>5</integer>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>expirySensex</string>
+			<key>label</key>
+			<string>Sensex Expiry</string>
+			<key>validTitles</key>
+			<array>
+				<string>Off</string>
+				<string>Monday</string>
+				<string>Tuesday</string>
+				<string>Wednesday</string>
+				<string>Thursday</string>
+				<string>Friday</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+				<integer>5</integer>
+				<integer>6</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>While the bench is open during NSE's session (9:15 to 15:30, holidays excluded), Keep Screen Awake switches itself on, and off again at the close or when the bench closes. Tap the switch on the bench and it stays the way you set it until the bench closes.
+
+Do Not Disturb can do the same. It is off here because it also silences the banners that Opened Apps Join the Bench would bring onto the bench. A Focus that is already on is never touched.</string>
+			<key>label</key>
+			<string>Market-Hours Autopilot</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>autoAwake</string>
+			<key>label</key>
+			<string>Keep Awake in Market Hours</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>autoDND</string>
+			<key>label</key>
+			<string>Do Not Disturb in Market Hours</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>During NSE's session the bench counts the time a social app is the big app while you are touching the screen. Each time the count reaches the minutes set below, a short note says so, and the count shows in place of the date. A minute on any other app starts the count again. Nothing is blocked.</string>
+			<key>label</key>
+			<string>Scroll-Time Nudge</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>nudge</string>
+			<key>label</key>
+			<string>Nudge Me</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Minutes Between Nudges</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<integer>10</integer>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>nudgeMinutes</string>
+			<key>max</key>
+			<integer>60</integer>
+			<key>min</key>
+			<integer>5</integer>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -683,6 +1145,26 @@ Icon Menu: Open in HyperTrade, your sets, and HyperTrade Sets… when you hold a
 			<string>makeRoom</string>
 			<key>label</key>
 			<string>Make Room on a Full Bench</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>When you tap a banner, or an app on the bench opens another app, the new app joins the bench as the big app instead of closing the bench. A full bench makes room as described above; if it cannot, it closes and shows the app.</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.adarsh.atelier/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.adarsh.atelier</string>
+			<key>key</key>
+			<string>catchApps</string>
+			<key>label</key>
+			<string>Opened Apps Join the Bench</string>
 		</dict>
 		<dict>
 			<key>cell</key>

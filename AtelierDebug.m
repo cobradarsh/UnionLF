@@ -24,14 +24,18 @@
         shortcuthold <n>                what a hold on shortcut n does (its menu)
         shortcutplus                    what a tap on the "+" at the end of the shortcut row does
         shortcutadd <bundle id> | shortcutremove <bundle id>
-        quotes rise|fall|mixed|stale|error|none     test numbers for NIFTY and SENSEX (nothing is fetched)
+        quotes rise|fall|mixed|stale|error|none     test numbers for every chosen ticker (nothing is fetched)
         quotes off                      real numbers again
         quotes fetch                    one real fetch, logged with what was parsed
         switch <wifi|bluetooth|data|dnd|awake|lowpower>          what a tap on that switch does
         drag open <0…1> | drag close <0…1>     hold the bench that far in, as a finger on the edge strip
                                         (open) or going up from the bottom (close) would
         drag end <1|0>                  let go: 1 = what was begun is done, 0 = it springs back
-        hooks                           log what watches for the Home gesture, and what is in place
+        hooks                           log what watches for the Home gesture and for opened notifications,
+                                        and what is in place
+        note <bundle id>                what the notification watch does when a notification of that app is opened
+        nudge <seconds>                 so much more time on a social app in market hours (negative: on another app)
+        autopilot                       log what the market-hours autopilot holds
         togglefake <key> on|off|real    show that switch as on or off without touching the phone; "togglefake clear"
         spore <bundle id> … | spore dict <bundle id> … | spore off
                                         (simulator only) write a SporeX hidden-apps list, as an array or as a
@@ -67,6 +71,7 @@
 #import <unistd.h>
 
 NSArray *AtelierIconMenuItems(NSString *bid);                // Tweak.m
+NSString *AtelierNoteHookState(void);
 void AtelierIconMenuRun(NSString *type, NSString *bid);
 
 static NSString *AtelierCmdPath(void) { return [AtelierLogDir() stringByAppendingPathComponent:@"atelier_cmd.txt"]; }
@@ -266,6 +271,13 @@ static double AtelierRunLine(NSString *raw) {
             }
         } else if ([cmd isEqualToString:@"hooks"]) {
             AtelierLog(@"%@", [AtelierHome debugState]);
+            AtelierLog(@"%@", AtelierNoteHookState());
+        } else if ([cmd isEqualToString:@"note"] && a1) {
+            [bench notificationOpened:a1];
+        } else if ([cmd isEqualToString:@"nudge"] && a1) {
+            [bench debugNudge:a1.doubleValue];
+        } else if ([cmd isEqualToString:@"autopilot"]) {
+            AtelierLog(@"%@", [AtelierToggles debugState]);
         } else if ([cmd isEqualToString:@"togglefake"] && a1) {
             if ([a1 isEqualToString:@"clear"]) {
                 [AtelierToggles debugFake:AtelierToggleCount look:-1];
@@ -396,7 +408,12 @@ static NSMutableArray<NSString *> *gQueue;       // lines still to run (main thr
 static BOOL gRunning;
 
 static void AtelierRunNext(void) {
-    if (gQueue.count == 0) { gRunning = NO; return; }
+    if (gQueue.count == 0) {
+        gRunning = NO;
+        AtelierAfter(5.0, ^{ if (!gRunning) AtelierLogEager(NO); });      // the log goes back to writing in batches
+        return;
+    }
+    if (!gRunning) AtelierLogEager(YES);                 // a test reads the log right after its command
     gRunning = YES;
     NSString *line = gQueue.firstObject;
     [gQueue removeObjectAtIndex:0];

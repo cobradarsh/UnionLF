@@ -30,8 +30,59 @@ static dispatch_queue_t AtelierLogQueue(void) {
     return q;
 }
 
+// The log is written in batches. A line appended on its own costs a whole 16 KB page of
+// SpringBoard's daily disk-write budget, and closing the file after it makes the system write
+// the page out at once (measured for Shani; see its ShaniDisk.m). So: the descriptor stays open,
+// lines gather in memory, and one write a second at most puts them in the file. While test
+// commands are being run (and always in the simulator) they are written at once, because a test
+// reads the file right after its command.
+static NSFileHandle *gLogHandle;             // these four: on the log queue only
+static NSMutableData *gLogPending;
+static BOOL gLogFlushDue;
+static NSUInteger gLogWrites;
+static _Atomic(bool) gLogEager = false;
+
+static NSString *AtelierLogPath(void) {
+    static NSString *path;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ path = [AtelierLogDir() stringByAppendingPathComponent:@"Atelier.log"]; });
+    return path;
+}
+
+static void AtelierLogWriteOut(void) {       // on the log queue
+    gLogFlushDue = NO;
+    if (gLogPending.length == 0) return;
+    NSString *path = AtelierLogPath();
+    NSFileManager *fm = [NSFileManager defaultManager];
+    BOOL there = [fm fileExistsAtPath:path];
+    if (!gLogHandle || !there) {             // the first write, or the file was taken away under us (a test, a clean-up)
+        @try { [gLogHandle closeFile]; } @catch (__unused id e) {}
+        gLogHandle = nil;
+        if (!there) [fm createFileAtPath:path contents:nil attributes:nil];
+        gLogHandle = [NSFileHandle fileHandleForWritingAtPath:path];
+        @try { [gLogHandle seekToEndOfFile]; } @catch (__unused id e) { gLogHandle = nil; }
+    }
+    @try { [gLogHandle writeData:gLogPending]; }
+    @catch (__unused id e) { @try { [gLogHandle closeFile]; } @catch (__unused id e2) {} gLogHandle = nil; }
+    [gLogPending setLength:0];
+#if !TARGET_OS_SIMULATOR
+    if (++gLogWrites % 64 == 1 && [[fm attributesOfItemAtPath:path error:nil] fileSize] > 384 * 1024) {
+        // keep it small: drop the older half, and open the new file at the next write
+        @try { [gLogHandle closeFile]; } @catch (__unused id e) {}
+        gLogHandle = nil;
+        NSData *all = [NSData dataWithContentsOfFile:path];
+        [[all subdataWithRange:NSMakeRange(all.length / 2, all.length - all.length / 2)] writeToFile:path atomically:YES];
+    }
+#endif
+}
+
 void AtelierLogFlush(void) {
-    dispatch_sync(AtelierLogQueue(), ^{});
+    dispatch_sync(AtelierLogQueue(), ^{ AtelierLogWriteOut(); });
+}
+
+void AtelierLogEager(BOOL eager) {
+    atomic_store(&gLogEager, (bool)eager);
+    if (eager) dispatch_async(AtelierLogQueue(), ^{ AtelierLogWriteOut(); });
 }
 
 void AtelierLog(NSString *fmt, ...) {
@@ -42,29 +93,23 @@ void AtelierLog(NSString *fmt, ...) {
     if (!atomic_load(&gAtelierDebugLog)) return;
     NSLog(@"[Atelier] %@", msg.length > 900 ? [msg substringToIndex:900] : msg);
 
-    static NSDateFormatter *df;
-    static NSString *path;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        df = [NSDateFormatter new];
-        df.dateFormat = @"MM-dd HH:mm:ss.SSS";
-        path = [AtelierLogDir() stringByAppendingPathComponent:@"Atelier.log"];
-    });
     NSDate *now = [NSDate date];
     dispatch_async(AtelierLogQueue(), ^{
-        NSString *line = [NSString stringWithFormat:@"%@  %@\n", [df stringFromDate:now], msg];
-        NSFileManager *fm = [NSFileManager defaultManager];
-        if (![fm fileExistsAtPath:path]) [fm createFileAtPath:path contents:nil attributes:nil];
-#if !TARGET_OS_SIMULATOR
-        if ([[fm attributesOfItemAtPath:path error:nil] fileSize] > 384 * 1024) {      // keep it small: drop the older half
-            NSData *all = [NSData dataWithContentsOfFile:path];
-            [[all subdataWithRange:NSMakeRange(all.length / 2, all.length - all.length / 2)] writeToFile:path atomically:YES];
+        static NSDateFormatter *df;
+        if (!df) {
+            df = [NSDateFormatter new];
+            df.dateFormat = @"MM-dd HH:mm:ss.SSS";
         }
+        if (!gLogPending) gLogPending = [NSMutableData data];
+        [gLogPending appendData:[[NSString stringWithFormat:@"%@  %@\n", [df stringFromDate:now], msg] dataUsingEncoding:NSUTF8StringEncoding]];
+#if TARGET_OS_SIMULATOR
+        AtelierLogWriteOut();
+#else
+        if (atomic_load(&gLogEager) || gLogPending.length > 16 * 1024) { AtelierLogWriteOut(); return; }
+        if (gLogFlushDue) return;
+        gLogFlushDue = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), AtelierLogQueue(), ^{ AtelierLogWriteOut(); });
 #endif
-        NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:path];
-        [h seekToEndOfFile];
-        [h writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-        [h closeFile];
     });
 }
 
@@ -327,6 +372,18 @@ static NSInteger AtelierClampInt(double v, NSInteger lo, NSInteger hi, NSInteger
 - (NSInteger)handleStyle               { return AtelierClampInt([self _d:@"handleStyle" def:0], 0, 1, 0); }
 - (BOOL)addFront                       { return [self _b:@"addFront" def:YES]; }
 - (BOOL)makeRoom                       { return [self _b:@"makeRoom" def:YES]; }
+- (BOOL)liveTrading                    { return [self _b:@"liveTrading" def:YES]; }
+- (BOOL)restSocial                     { return [self _b:@"restSocial" def:YES]; }
+- (double)socialRest                   { return MAX(2.0, MIN(60.0, [self _d:@"socialRest" def:5.0])); }
+- (BOOL)pausedTag                      { return [self _b:@"pausedTag" def:YES]; }
+- (NSInteger)bandSize                  { return AtelierClampInt([self _d:@"bandSize" def:0], 0, 2, 0); }
+- (BOOL)autoAwake                      { return [self _b:@"autoAwake" def:YES]; }
+- (BOOL)autoDND                        { return [self _b:@"autoDND" def:NO]; }
+- (NSInteger)expiryNifty               { return AtelierClampInt([self _d:@"expiryNifty" def:3], 0, 7, 3); }      // 3 = Tuesday, as NSCalendar counts
+- (NSInteger)expirySensex              { return AtelierClampInt([self _d:@"expirySensex" def:5], 0, 7, 5); }     // 5 = Thursday
+- (BOOL)nudge                          { return [self _b:@"nudge" def:NO]; }
+- (double)nudgeMinutes                 { return MAX(1.0, MIN(120.0, [self _d:@"nudgeMinutes" def:10.0])); }
+- (BOOL)catchApps                      { return [self _b:@"catchApps" def:YES]; }
 - (BOOL)resizeApps                     { return [self _b:@"resizeApps" def:NO]; }
 - (BOOL)iconMenu                       { return [self _b:@"iconMenu" def:YES]; }
 - (NSInteger)haptics                   { return AtelierClampInt([self _d:@"haptics" def:1], 0, 3, 1); }
@@ -368,6 +425,61 @@ static NSInteger AtelierClampInt(double v, NSInteger lo, NSInteger hi, NSInteger
     for (id bid in (NSArray *)raw) {
         if (![bid isKindOfClass:NSString.class] || [bid length] == 0 || [out containsObject:bid]) continue;
         [out addObject:bid];
+    }
+    return out;
+}
+
+// A list of apps from Settings: AltList saves an array of bundle ids. (A test may write the ids as
+// one line of text instead, with commas or spaces between them.)
+- (NSArray<NSString *> *)_apps:(NSString *)key {
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    id raw = _p[key];
+    if ([raw isKindOfClass:NSString.class])
+        raw = [(NSString *)raw componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@", "]];
+    if (![raw isKindOfClass:NSArray.class]) return out;
+    for (id bid in (NSArray *)raw) if ([bid isKindOfClass:NSString.class] && [bid length] && ![out containsObject:bid]) [out addObject:bid];
+    return out;
+}
+
+- (NSArray<NSString *> *)liveApps   { return [self _apps:@"liveApps"]; }       // never frozen as minis
+- (NSArray<NSString *> *)socialApps { return [self _apps:@"socialApps"]; }     // social apps the built-in list and the App Store's genre miss
+
+// What a typed Yahoo symbol is called on the band: "^CNXIT" -> "CNXIT", "RELIANCE.NS" -> "RELIANCE".
+static NSString *AtelierTickerLabel(NSString *symbol) {
+    NSString *s = symbol;
+    if ([s hasPrefix:@"^"]) s = [s substringFromIndex:1];
+    for (NSString *tail in @[ @".NS", @".BO", @"=F", @"=X", @"-USD" ])
+        if ([s hasSuffix:tail] && s.length > tail.length) { s = [s substringToIndex:s.length - tail.length]; break; }
+    return s.length > 8 ? [s substringToIndex:8] : s;
+}
+
+// The numbers the band shows, in order: the switched-on ones of the built-in seven, then the
+// symbols typed in Settings, ATELIER_MAX_TICKERS at most. Each is @[ Yahoo symbol, label ].
+- (NSArray<NSArray<NSString *> *> *)tickers {
+    static NSArray<NSArray<NSString *> *> *table;         // key, symbol, label, on unless switched off
+    if (!table) table = @[ @[ @"tickNifty", @"^NSEI", @"NIFTY", @"1" ],      @[ @"tickSensex", @"^BSESN", @"SENSEX", @"1" ],
+                           @[ @"tickBank", @"^NSEBANK", @"BANK", @"0" ],     @[ @"tickVix", @"^INDIAVIX", @"VIX", @"0" ],
+                           @[ @"tickUsdInr", @"INR=X", @"USDINR", @"0" ],    @[ @"tickCrude", @"CL=F", @"CRUDE", @"0" ],
+                           @[ @"tickGold", @"GC=F", @"GOLD", @"0" ] ];
+    NSMutableArray<NSArray<NSString *> *> *out = [NSMutableArray array];
+    NSMutableSet<NSString *> *have = [NSMutableSet set];
+    for (NSArray<NSString *> *row in table) {
+        if (out.count >= ATELIER_MAX_TICKERS) break;
+        if (![self _b:row[0] def:[row[3] boolValue]]) continue;
+        [out addObject:@[ row[1], row[2] ]];
+        [have addObject:row[1]];
+    }
+    id typed = _p[@"tickCustom"];
+    if ([typed isKindOfClass:NSString.class] && [typed length]) {
+        NSCharacterSet *breaks = [NSCharacterSet characterSetWithCharactersInString:@", ;\n\t"];
+        NSCharacterSet *odd = [[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789^=.-&"] invertedSet];
+        for (NSString *word in [[typed uppercaseString] componentsSeparatedByCharactersInSet:breaks]) {
+            if (out.count >= ATELIER_MAX_TICKERS) break;
+            if (word.length == 0 || word.length > 16 || [have containsObject:word]) continue;
+            if ([word rangeOfCharacterFromSet:odd].location != NSNotFound) continue;
+            [out addObject:@[ word, AtelierTickerLabel(word) ]];
+            [have addObject:word];
+        }
     }
     return out;
 }
@@ -567,6 +679,14 @@ static NSSet<NSString *> *gHiddenApps;
 // full bench lets go of.
 + (BOOL)isSocialApp:(NSString *)bid {
     if (bid.length == 0) return NO;
+    // the user's own list first, and never remembered: it can change at any time
+    static NSArray<NSString *> *listed;
+    static NSSet<NSString *> *listedSet;
+    NSArray<NSString *> *now = [[AtelierSettings shared] socialApps];
+    if (now.count) {
+        if (!listedSet || ![now isEqualToArray:listed]) { listed = now; listedSet = [NSSet setWithArray:now]; }
+        if ([listedSet containsObject:bid]) return YES;
+    }
     static NSSet<NSString *> *known;
     static NSMutableDictionary<NSString *, NSNumber *> *seen;
     static dispatch_once_t once;
@@ -611,6 +731,32 @@ static NSSet<NSString *> *gHiddenApps;
     }
     seen[bid] = @(social);
     return social;
+}
+
+// Is this an app whose picture must not go stale: a broker's, a charting app, a trade journal?
+// By what the bundle id says, since the App Store's Finance genre also holds every bank and
+// wallet. The user's own (Dhan, Kite, Upstox, Kotak Neo, TradingView, a trade journal) are in
+// the list by name. Used for one thing only: such an app is never frozen as a mini. A miss
+// costs nothing but the old behaviour, and Settings has a list for more apps.
++ (BOOL)isTradingApp:(NSString *)bid {
+    if (bid.length == 0) return NO;
+    static NSArray<NSString *> *marks;
+    static NSMutableDictionary<NSString *, NSNumber *> *seen;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        marks = @[ @"tradingview", @"zerodha", @"com.dhan.", @"upstox", @"kotak.neo", @"kotaksecurities", @"groww", @"angelbroking",
+                   @"angelone", @"fyers", @"5paisa", @"fivepaisa", @"icicidirect", @"sharekhan", @"mstock", @"paytmmoney", @"samco",
+                   @"aliceblue", @"sensibull", @"tradejournal", @"moneycontrol", @"investing", @"metatrader", @"metaquotes",
+                   @"binance", @"deltaexchange", @"coindcx", @"trading", @"trader", @"stocks", @"broking" ];
+        seen = [NSMutableDictionary dictionary];
+    });
+    NSNumber *hit = seen[bid];
+    if (hit) return hit.boolValue;
+    NSString *lower = bid.lowercaseString;
+    BOOL trading = NO;
+    for (NSString *mark in marks) if ([lower containsString:mark]) { trading = YES; break; }
+    seen[bid] = @(trading);
+    return trading;
 }
 
 + (NSUInteger)hiddenAppCount {
@@ -811,6 +957,14 @@ static NSMutableArray<NSString *> *gRecent;       // apps seen in front, newest 
     cache = out;
     at = CFAbsoluteTimeGetCurrent();
     return out;
+}
+
+// One of the apps a list may show: installed, with a Home Screen icon, not hidden by SporeX. (The
+// call screen, view services and the like are apps too, and none of the bench's business.)
++ (BOOL)isListedApp:(NSString *)bid {
+    if (bid.length == 0) return NO;
+    for (NSDictionary *d in [self listedApps]) if ([d[@"id"] isEqual:bid]) return YES;
+    return NO;
 }
 
 + (NSArray<NSDictionary *> *)listedApps {
