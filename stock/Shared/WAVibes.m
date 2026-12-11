@@ -8,15 +8,17 @@
 
 // ── copied from WPSheet.m: begin ──
 static WMReplyMode const kWPDatingModes[] = {
-    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence,
-    WMReplyModeFeelSpecial, WMReplyModeReviver, WMReplyModeUndead,     WMReplyModePhoneConvo,
-    WMReplyModePlanDate,   WMReplyModeCantTurnDown, WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
+    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeStoryReply, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence,
+    WMReplyModeGameOn,     WMReplyModeJustMe,      WMReplyModeFeelSpecial, WMReplyModeRealTalk, WMReplyModeThinkingOfYou,
+    WMReplyModeReviver,    WMReplyModeUndead,      WMReplyModePhoneConvo,
+    WMReplyModePlanDate,   WMReplyModeCantTurnDown, WMReplyModeRainCheck, WMReplyModeAfterTheDate, WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
     WMReplyModeHilarify,   WMReplyModeAlphaPower,  WMReplyModeFlirty,   WMReplyModeHotInHere, WMReplyModeSensual,
     WMReplyModeLustful,    WMReplyModeDirty
 };
 static WMReplyMode const kWPGeneralModes[] = {
     WMReplyModeAggressive, WMReplyModeDecentRoast, WMReplyModeRoastedToHell, WMReplyModeClapback, WMReplyModeYoMama,
-    WMReplyModeInMyFavor,  WMReplyModeDefendMe,    WMReplyModeFactCheck, WMReplyModeFactsOnly, WMReplyModeDefuse, WMReplyModeExcuse,   WMReplyModeFunny,
+    WMReplyModeInMyFavor,  WMReplyModeDefendMe,    WMReplyModeFactCheck, WMReplyModeFactsOnly, WMReplyModeDefuse, WMReplyModeMyBad, WMReplyModeGotYou,
+    WMReplyModeExcuse,     WMReplyModeKindNo,      WMReplyModeNudge,    WMReplyModeFunny,
     WMReplyModeGenZ,       WMReplyModeLyrical,     WMReplyModeExcited,  WMReplyModeThankful,
     WMReplyModeWishing,    WMReplyModeFormal,      WMReplyModeChill,    WMReplyModeEmojify,
     WMReplyModeRemix,      WMReplyModeFacts,       WMReplyModeBackhand

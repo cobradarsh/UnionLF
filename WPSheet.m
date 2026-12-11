@@ -9,7 +9,7 @@
 #import "WPlus.h"
 #import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.63";
+NSString *const kWPVersion = @"1.0.64";
 
 // ── palette: the Android Wingman look (purple accent, deep-night sheet / clean light sheet)
 static UIColor *WPHex(uint32_t rgb) {
@@ -35,15 +35,17 @@ static CGFloat const kWPSheetTopPad = 14;
 // Two chip sections, like the Android sheet: dating & flirt first (this is a dating tool), then every
 // general vibe. A chip's tag is the WMReplyMode value itself.
 static WMReplyMode const kWPDatingModes[] = {
-    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence,
-    WMReplyModeFeelSpecial, WMReplyModeReviver, WMReplyModeUndead,     WMReplyModePhoneConvo,
-    WMReplyModePlanDate,   WMReplyModeCantTurnDown, WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
+    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeStoryReply, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence,
+    WMReplyModeGameOn,     WMReplyModeJustMe,      WMReplyModeFeelSpecial, WMReplyModeRealTalk, WMReplyModeThinkingOfYou,
+    WMReplyModeReviver,    WMReplyModeUndead,      WMReplyModePhoneConvo,
+    WMReplyModePlanDate,   WMReplyModeCantTurnDown, WMReplyModeRainCheck, WMReplyModeAfterTheDate, WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
     WMReplyModeHilarify,   WMReplyModeAlphaPower,  WMReplyModeFlirty,   WMReplyModeHotInHere, WMReplyModeSensual,
     WMReplyModeLustful,    WMReplyModeDirty
 };
 static WMReplyMode const kWPGeneralModes[] = {
     WMReplyModeAggressive, WMReplyModeDecentRoast, WMReplyModeRoastedToHell, WMReplyModeClapback, WMReplyModeYoMama,
-    WMReplyModeInMyFavor,  WMReplyModeDefendMe,    WMReplyModeFactCheck, WMReplyModeFactsOnly, WMReplyModeDefuse, WMReplyModeExcuse,   WMReplyModeFunny,
+    WMReplyModeInMyFavor,  WMReplyModeDefendMe,    WMReplyModeFactCheck, WMReplyModeFactsOnly, WMReplyModeDefuse, WMReplyModeMyBad, WMReplyModeGotYou,
+    WMReplyModeExcuse,     WMReplyModeKindNo,      WMReplyModeNudge,    WMReplyModeFunny,
     WMReplyModeGenZ,       WMReplyModeLyrical,     WMReplyModeExcited,  WMReplyModeThankful,
     WMReplyModeWishing,    WMReplyModeFormal,      WMReplyModeChill,    WMReplyModeEmojify,
     WMReplyModeRemix,      WMReplyModeFacts,       WMReplyModeBackhand
@@ -78,6 +80,25 @@ static NSString *WPPhotoStyleBrief(NSInteger i) {
 }
 
 static UIWindow *gWPWindow;   // strong ref so the overlay isn't deallocated while up
+
+// What the context box asks for. A few vibes are only as good as what is typed here: the phone cannot know what
+// happened on a date, what I got wrong or what my honest answer is. (Kept below gWPWindow on purpose: everything
+// above it is copied into the stock app's WAVibes.m.)
+static NSString *WPContextHint(WMReplyMode mode) {
+    switch (mode) {
+        case WMReplyModeJustMe:        return @"What I want to say (optional)…";
+        case WMReplyModeAfterTheDate:  return @"A moment from the date, a joke…";
+        case WMReplyModeRealTalk:      return @"My honest answer, in a few words…";
+        case WMReplyModeMyBad:         return @"What I got wrong, the real reason…";
+        case WMReplyModeKindNo:        return @"What I am saying no to, and why…";
+        case WMReplyModeRainCheck:     return @"New day or time, the real reason…";
+        case WMReplyModeStoryReply:    return @"What her story shows (optional)…";
+        case WMReplyModeNudge:         return @"What they owe me, since when…";
+        case WMReplyModeGotYou:        return @"What they are going through…";
+        case WMReplyModeThinkingOfYou: return @"What she has on today (optional)…";
+        default:                       return @"Context (optional): the situation, what I want to say…";
+    }
+}
 
 // The sheet belongs to the app it was opened over. Once that app leaves the front (home screen, app switcher,
 // another app, the lock screen) the sheet closes itself; up to 1.0.24 it stayed up over whatever came next.
@@ -788,7 +809,7 @@ static void WPShowAfterCover(void) {
     _contextBox.text = _contextText ?: @"";
     [_scroll addSubview:_contextBox];
     _contextHint = [[UILabel alloc] initWithFrame:CGRectMake(m + 15, y, W - 2*m - 8 - pasteW - 30, 44)];
-    _contextHint.text = @"Context (optional): the situation, what I want to say…";
+    _contextHint.text = WPContextHint(_mode);
     _contextHint.font = [UIFont systemFontOfSize:14];
     _contextHint.textColor = WP_SUBTEXT;
     _contextHint.userInteractionEnabled = NO;
@@ -1039,6 +1060,17 @@ static void WPShowAfterCover(void) {
         else if (mode == WMReplyModeFeelSpecial) busy = @"Noticing what others miss…";
         else if (mode == WMReplyModeClapback) busy = @"Loading the comeback…";
         else if (mode == WMReplyModeYoMama) busy = @"Asking yo mama…";
+        else if (mode == WMReplyModeJustMe) busy = @"Keeping it natural…";
+        else if (mode == WMReplyModeGotYou) busy = @"Being there…";
+        else if (mode == WMReplyModeMyBad) busy = @"Owning it…";
+        else if (mode == WMReplyModeAfterTheDate) busy = @"Thinking back on the date…";
+        else if (mode == WMReplyModeRealTalk) busy = @"Getting real…";
+        else if (mode == WMReplyModeThinkingOfYou) busy = @"Checking the time…";
+        else if (mode == WMReplyModeKindNo) busy = @"Finding the kind words…";
+        else if (mode == WMReplyModeGameOn) busy = @"Setting up the game…";
+        else if (mode == WMReplyModeRainCheck) busy = @"Moving the plan…";
+        else if (mode == WMReplyModeStoryReply) busy = @"Looking at her story…";
+        else if (mode == WMReplyModeNudge) busy = @"Nudging politely…";
         self->_status.text = busy;
         @try {
             [[WMAPIClient shared] generateRepliesWithProvider:s.provider

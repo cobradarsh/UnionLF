@@ -41,6 +41,10 @@ typedef NS_ENUM(NSInteger, WMReplyMode) {
     WMReplyModeFactsOnly,    // beat their argument with verified facts and named sources (web search on Claude)
     WMReplyModeClapback,     // the comeback that wins the exchange: their own jab flipped back on them
     WMReplyModeYoMama,       // a 'yo mama' joke built on what they just said, silly and never nasty
+    WMReplyModeGotYou,       // GotYou: comfort when they are low: no jokes, no fixing, one small offer
+    WMReplyModeMyBad,        // MyBad: the apology that repairs it: named plainly, no excuses, one thing I will do
+    WMReplyModeKindNo,       // KindNo: a clear, kind no with no made up excuse and no false hope
+    WMReplyModeNudge,        // Nudge: a polite chase for a reply, money or work someone owes me
     // dating / flirt styles (consenting adults)
     WMReplyModePlanDate,
     WMReplyModeRomance,
@@ -65,6 +69,13 @@ typedef NS_ENUM(NSInteger, WMReplyMode) {
     WMReplyModeHookSinker,   // HooknSinker: hook, line and sinker, three beats she falls for
     WMReplyModeCantTurnDown, // YouCantTurnMeDown: the ask made so good that yes is the easy answer
     WMReplyModeFeelSpecial,  // MakeHerFeelSpecial: she feels seen and chosen, through attention, not flattery
+    WMReplyModeJustMe,       // JustMe: no persona, the natural reply; says what I typed, only better worded
+    WMReplyModeAfterTheDate, // AfterTheDate: the first text after we met, built on a real moment from the date
+    WMReplyModeRealTalk,     // RealTalk: a calm, honest answer to a serious question, the jokes dropped
+    WMReplyModeThinkingOfYou,// ThinkingOfYou: good morning / good night hung on one thread from our chat
+    WMReplyModeGameOn,       // GameOn: a small texting game with a playful stake
+    WMReplyModeRainCheck,    // RainCheck: a plan is moved or called off, by her or by me, and the date survives
+    WMReplyModeStoryReply,   // StoryReply: my reaction to her story, her status or a picture she sent
     WMReplyModeCount
 };
 
@@ -248,5 +259,8 @@ static NSInteger const kWMQuickReplyCount = 5;
 // Where a chat stands, worked out from the reader's transcript in plain code (who spoke last, which of their
 // messages came after my last one). It is added to the prompt so the model is told, not left to count bubbles.
 + (NSString *)standingForTranscript:(NSString *)transcript;   // nil when the text has no ME: / THEM: line
+// morning / afternoon / evening / night for an hour of the day (0 to 23). Thinking Of You is told this, so a good
+// morning text is never written at midnight.
++ (NSString *)partOfDayForHour:(NSInteger)hour;
 + (NSString *)selfCheck;    // one line per check, each starting ok or FAIL; made-up samples only
 @end

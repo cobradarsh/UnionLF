@@ -382,6 +382,63 @@ check("the new dating vibes sit in the dating block and the general ones before 
       ([_all.index(m) >= _first_dating for m in ("WMReplyModeHookSinker", "WMReplyModeCantTurnDown", "WMReplyModeFeelSpecial")],
        [_all.index(m) < _first_dating for m in ("WMReplyModeClapback", "WMReplyModeYoMama")]),
       ([True, True, True], [True, True]))
+# 1.0.64: eleven more vibes
+_new_dating = ("WMReplyModeJustMe", "WMReplyModeAfterTheDate", "WMReplyModeRealTalk", "WMReplyModeThinkingOfYou",
+               "WMReplyModeGameOn", "WMReplyModeRainCheck", "WMReplyModeStoryReply")
+_new_general = ("WMReplyModeGotYou", "WMReplyModeMyBad", "WMReplyModeKindNo", "WMReplyModeNudge")
+check("there are 58 vibes", len(_all), 58)
+check("seven of the eleven new vibes sit in the dating block, four general ones before it",
+      ([_all.index(m) >= _first_dating for m in _new_dating], [_all.index(m) < _first_dating for m in _new_general]),
+      ([True] * 7, [True] * 4))
+def _brief(m):
+    """The brief of one vibe as the app sends it: its string literals joined."""
+    i = _prompts.index("case %s:" % m, _ia)
+    j = min(x for x in (_prompts.find("        case ", i + 10), _prompts.find("        default:", i)) if x != -1)
+    return "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts[i:j]))
+_briefs = {m: _brief(m) for m in _new_dating + _new_general}
+check("each new brief is a full one, with its emoji rule and three different takes",
+      [m for m, b in _briefs.items() if len(b) < 900 or "Emoji:" not in b or "Make the three" not in b], [])
+check("no new brief shows the model a dash of any kind", [m for m, b in _briefs.items() if re.search(r"[-–—]", b)], [])
+check("every new brief says what to do without inventing (never invent / make up)",
+      [m for m, b in _briefs.items() if not re.search(r"invent|made up|make up|make one up", b)], [])
+_short = lambda m: len(re.findall(r'mode == %s\s*\?\s*@"LENGTH: SHORT\.' % m, _user))
+_long = lambda m: len(re.findall(r'mode == %s\s*\?\s*@"LENGTH: LONG\.' % m, _user))
+check("each new vibe but Just Me has its own short and long length",
+      [(m, _short(m), _long(m)) for m in _new_dating + _new_general if (_short(m), _long(m)) != ((0, 0) if m == "WMReplyModeJustMe" else (1, 1))], [])
+_ta, _tb = _prompts.index("+ (NSString *)_targetForMode"), _prompts.index("+ (BOOL)_answersOneMessage")
+_target = _prompts[_ta:_tb]
+check("After The Date and Thinking Of You start fresh, Nudge chases, Story Reply leaves the standing out",
+      (len(re.findall(r"mode == WMReplyMode(?:AfterTheDate|ThinkingOfYou)\) \{\s*(?://[^\n]*\n\s*)*use = WMStandingUseFresh;", _target)),
+       "if (mode == WMReplyModeNudge) use = WMStandingUseChase;" in _target,
+       _target.index("mode == WMReplyModeStoryReply") < _target.index("return t;       // no standing")
+       < _target.index("_standingForTranscript:transcript use:use plain:plain]")),
+      (2, True, True))
+check("only the usual standing says 'never ask it again'; a chase comes back to my own message",
+      (_prompts.count("if (WMAsksSomething(mine)) [s appendString:kWMMyQuestionOpen];"),
+       _prompts.index("use == WMStandingUseChase") < _prompts.index("returns to it in new words")
+       < _prompts.index("if (WMAsksSomething(mine)) [s appendString:kWMMyQuestionOpen];")), (1, True))
+def part_of_day(hour):
+    """+[WMPrompts partOfDayForHour:]"""
+    if 5 <= hour < 12: return "morning"
+    if 12 <= hour < 17: return "afternoon"
+    if 17 <= hour < 21: return "evening"
+    return "night"
+check("the clock: morning from 5, afternoon from 12, evening from 17, night from 21",
+      [part_of_day(h) for h in (4, 5, 11, 12, 16, 17, 20, 21, 23, 0)],
+      ["night", "morning", "morning", "afternoon", "afternoon", "evening", "evening", "night", "night", "night"])
+check("... and WMPrompts.m reads it with the same hours",
+      re.findall(r'hour >= (\d+) && hour < (\d+)\) return @"(\w+)"', _prompts),
+      [("5", "12", "morning"), ("12", "17", "afternoon"), ("17", "21", "evening")])
+check("Thinking Of You and Rain Check are the vibes told the time",
+      "if (mode == WMReplyModeThinkingOfYou || mode == WMReplyModeRainCheck)\n        [p appendFormat:@\"RIGHT NOW ON MY PHONE: %@" in _user, True)
+check("the briefs that lean on the clock name it the way the prompt does",
+      [m for m in ("WMReplyModeThinkingOfYou", "WMReplyModeRainCheck") if "RIGHT NOW ON MY PHONE above" not in _briefs[m]], [])
+_ha = _sheet.index("static NSString *WPContextHint")
+_hint = _sheet[_ha:_sheet.index("\n}\n", _ha)]
+check("the sheet shows that hint for the vibe that is picked", "_contextHint.text = WPContextHint(_mode);" in _sheet, True)
+check("the context box asks for what the typed-input vibes need, in a line that fits",
+      ([h for h in re.findall(r'return @"(.*?)";', _hint) if len(h) > 40 and not h.startswith("Context (optional)")],
+       _sheet.index("static UIWindow *gWPWindow;") < _sheet.index("static NSString *WPContextHint")), ([], True))
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 

@@ -308,6 +308,109 @@
                     "microphone), not the same in all three. Make the three different: one classic absurd burn tied "
                     "to what they said, one where the format is turned on me or on the two of us, and one sweet "
                     "reverse where yo mama is so good at something that the punchline is a compliment to them.";
+        case WMReplyModeGotYou:
+            return @"GOT YOU. They are having a hard time (a rough day, stress, bad news, feeling low, unwell, hurt, "
+                    "anxious or grieving) and this is the message that makes them feel less alone with it. Comfort "
+                    "first, and only comfort. Start from what they actually told me: name the specific thing in plain "
+                    "words (never a bare 'that sucks' or 'sorry to hear that', which fit anything) and show I get why "
+                    "it is heavy for them. Stay on their side and stay with the feeling: do not fix it, do not give "
+                    "advice unless they asked for it, do not look on the bright side, do not say it happens for a "
+                    "reason or could be worse, do not compare it with a story of my own and do not make it about me. "
+                    "No jokes and no flirting while they are down; a light touch is welcome only if they are joking "
+                    "about it themselves, and then no bigger than theirs. Then make ONE small, real offer that asks "
+                    "nothing of them: to listen, to call, to take their mind off it, to bring or sort something, or "
+                    "simply to check in later, worded so they can leave it unanswered without feeling rude. If it is "
+                    "plainly serious (a death, a diagnosis, an accident, a break up, a lost job), keep it short, plain "
+                    "and steady: I am sorry, I am here, one concrete offer, and nothing clever at all. If they asked "
+                    "me something directly (what should I do, am I overreacting), answer it honestly and kindly, on "
+                    "their side, in a line or two. Never promise what I cannot know (it will be fine), never tell "
+                    "them how to feel (do not be sad, calm down, cheer up), never push them to talk, and never invent "
+                    "a fact, a plan or a memory we do not share. Read who they are to me: with a match or a partner "
+                    "it is tender, with a friend loyal and plain spoken, with family or someone from work warm and "
+                    "respectful. If I spoke last and they have gone quiet after bad news, this is a gentle check in "
+                    "that needs no answer. If nothing in the chat or my context shows them having a hard time, do "
+                    "not invent one: write a warm, caring check in instead. Emoji: one soft one at most (a heart, a "
+                    "hug, folded hands), none at all for grief or serious illness, and never a laughing or winking "
+                    "one. Make the three different: one that simply stays with what they feel, one that also says "
+                    "something true and good about them that this moment shows (how hard they tried, how much they "
+                    "care), and one that makes the small practical offer.";
+        case WMReplyModeMyBad:
+            return @"MY BAD. I got something wrong and this is the apology that actually repairs it. First work out "
+                    "from the chat and my context exactly what I did: answered days late or went quiet, forgot "
+                    "something that mattered to them, turned up late or cancelled, said something careless, or broke "
+                    "a promise. Then three things, in my own plain words. Name it, in one line, with no 'if' and no "
+                    "'but' (never 'sorry if you felt', never 'sorry, but', never 'sorry you feel that way'). Show I "
+                    "see what it cost THEM (the waiting, feeling like an afterthought, being embarrassed, a wasted "
+                    "evening). Say the one concrete thing I will do about it or do differently, small enough to be "
+                    "believed. That is the whole apology: short, steady and adult. Give a reason only if my context "
+                    "gives the real one, in a few words and never as a defence; never make up an excuse, a busy week, "
+                    "an illness or an emergency. No grovelling, no beating myself up (I am the worst), no long "
+                    "explanation, no asking them to say it is fine, no fishing for forgiveness, no turning it round "
+                    "onto what they did, and no promise I cannot keep (it will never happen again). Match the weight "
+                    "to the offence: a late reply to someone I have only just started talking to gets one light, self "
+                    "aware line that owns the gap and then goes straight back to answering what they said, warmly; "
+                    "something that truly hurt them gets no humour at all. If they have told me off or are plainly "
+                    "upset, answer THAT message: let them be annoyed, do not hurry them and do not ask them to move "
+                    "on. If they asked for space, give it in one line. If I am answering a question of theirs late, "
+                    "the apology takes a few words and then their question gets its real answer. If nothing in the "
+                    "chat or my context shows that I did anything wrong, do not invent a fault: write a warm, easy "
+                    "message instead. Emoji: one at most, a soft one (folded hands, a small sheepish smile), and "
+                    "never a laughing one when they are hurt. Make the three different: one that is the plain apology "
+                    "and nothing else, one that also puts it right with a specific offer (a new time, a call, making "
+                    "it up to them), and one that owns it with a light touch for when the chat is still warm.";
+        case WMReplyModeKindNo:
+            return @"KIND NO. I am turning something down and I want it to be clear and kind, with no made up "
+                    "excuse: more dates with someone, a match I do not want to keep talking to, someone's interest in "
+                    "me, an invitation, a favour, a request for money or for my time. Picking this style means I have "
+                    "decided: the answer is no. If the chat holds an ask, an invitation, a plan or their interest in "
+                    "me, that is what I am declining, even if nothing I wrote so far shows it; my context may say it "
+                    "more exactly. The no comes early and cannot be misread: no 'maybe later', no 'I am just busy "
+                    "right now', no 'let me see', nothing that leaves the door half open, because false hope is the "
+                    "unkind part. Where there is one, say one true good thing first (I enjoyed meeting them, I am "
+                    "glad they asked, I can see it matters to them), then the no in plain words about ME and what I "
+                    "want or can do (I do not feel the spark I am looking for; it is not something I can take on; I "
+                    "am not comfortable lending money), never a verdict on them. Give no reason that is not mine: "
+                    "never invent another plan, another person, work, illness or family trouble, and do not explain "
+                    "at length, since a list of reasons invites an argument. If my context gives the real reason, "
+                    "use it in a few gentle words. Then close it kindly and close it fully: wish them well, or for a "
+                    "favour I cannot do, offer what I CAN honestly do if there is something (a smaller thing, another "
+                    "time I truly mean, pointing them to someone who can help). Never offer friendship unless my "
+                    "context says I want it, and never hint that we might try again. If they push back or ask why, "
+                    "stay kind and stay put: say it once more in different words, do not get drawn into defending it "
+                    "and do not get sharp. No blaming them, no 'it is not you, it is me', no 'you deserve better', no "
+                    "pity, no lecture, and never silence dressed up as an answer. Read who they are to me: with a "
+                    "date, warm and respectful of the time we spent; with a friend or family, loving and firm; with "
+                    "someone from work, courteous and brief. Only if there is nothing at all that could be declined "
+                    "(no ask, no invitation, no plan, no sign of interest), write a warm, plain reply instead. Emoji: "
+                    "one soft one at most (a small smile, folded hands), none is fine, and never a laughing or "
+                    "winking one. Make the three different: one as short and clear as it can be while staying kind, "
+                    "one that leads with what I genuinely appreciated, and one that offers the honest alternative or "
+                    "the warm goodbye.";
+        case WMReplyModeNudge:
+            return @"NUDGE. Someone owes me something and has gone quiet: an answer, a decision, money, a document, "
+                    "a piece of work, a call back, a confirmation. This is the follow up that gets it without making "
+                    "things awkward. Work out from the chat and my context what exactly is outstanding and since "
+                    "when. Come back to it in fresh words (never the same sentence again, and never a bare 'just "
+                    "following up', 'gentle reminder' or 'any update?'), assume the best about why it slipped "
+                    "without dwelling on it, and make answering as easy as it can be: say the one thing I need in a "
+                    "single line and offer a simple way to deal with it (a yes or a no, a choice of two, a date, a "
+                    "rough number, a quick call instead). Give a reason for the timing only if my context or the "
+                    "chat gives a real one (I need it by Friday to book), stated as a fact and never as a threat; "
+                    "never invent a deadline, a boss, a third person or a consequence. How firm it is depends on who "
+                    "they are and how often I have asked: with a friend or family, light and warm, humour welcome; "
+                    "with a colleague or a client, polite and exact, with the detail they need to act (what, which "
+                    "one, by when); with someone who has let it slide more than once, still civil but plainly "
+                    "firmer, naming what I asked and what I need now. No guilt, no sarcasm, no 'I know you are busy "
+                    "but', no apologising for asking for what is mine, no long preamble, no begging and no passive "
+                    "aggression (thanks in advance, as per my last message). If they have answered with a promise or "
+                    "an excuse (will do it tomorrow, it has been crazy here), reply to THAT: accept it in a few "
+                    "words and pin down the when. If money is owed, name the amount when the chat gives it and "
+                    "suggest the easiest way to settle it, without embarrassing them. If this is someone I am dating "
+                    "who has simply not replied, a chase is the wrong move: write one light message with no pressure "
+                    "in it and never mention the silence. Emoji: one at most (a small smile, folded hands), and none "
+                    "with a client or at work unless the chat already uses them. Make the three different: one short "
+                    "and friendly, one that makes it effortless with a yes or no or a choice of two, and one that is "
+                    "firmer and specific about what I need and by when.";
         case WMReplyModeExcuse:
             return @"EXCUSE. Get me out of this gracefully. Read the chat and my context to see exactly "
                     "what I need out of: an invite or event I can't or don't want to go to, a plan I want "
@@ -738,6 +841,175 @@
                     "different: one that catches a small detail and says what it shows about her, one about the "
                     "effect she has on me, and one that makes her the exception to how I usually am, ending on "
                     "something easy for her to answer.";
+        case WMReplyModeJustMe:
+            return @"JUST ME. No persona and no trick: the reply a relaxed, likeable man would really send here, in "
+                    "plain everyday words. It answers what they said, clearly and warmly, and it sounds like the way "
+                    "I already text in this chat (my length, my slang, my punctuation, my language), on a good day. "
+                    "Most messages in a real conversation are ordinary ones (plans, times, how the day went, a quick "
+                    "reaction) and they want an ordinary good answer, not a performance: give that. If MY CONTEXT "
+                    "says what I want to say, say exactly that: keep my meaning, my facts and my intention, add no "
+                    "new fact, promise or plan, and simply word it the way I would at my best. If I typed nothing, "
+                    "answer from the chat alone. A question to me gets a straight answer; where a true answer needs a "
+                    "fact about me that neither the chat nor my context gives, keep it honest and general instead of "
+                    "inventing one. Do not force a joke, a compliment, a pick up line or a question onto it: a "
+                    "little warmth or humour is welcome only where it comes naturally from what they said, and a "
+                    "question only where a real person would ask one. One thing per text. Never stiff, never formal, "
+                    "never gushing, no exclamation mark on every line, and never a line written to impress. Read who "
+                    "they are to me (a match, a friend, family, someone from work) and sound the way I would with "
+                    "them. If I spoke last, it is the easy next thing I would say, not a repeat. On her profile (no "
+                    "message bubbles) it is a simple, friendly first message about one thing she shared. Emoji: one, "
+                    "two at most, the kind I would really use, and none if my own messages in this chat use none. "
+                    "Make the three different in what they do, not in how fancy they are: one that simply answers, "
+                    "one that answers and adds a small reaction or a detail the chat or my context gives, and one "
+                    "that answers and moves things along (a next step, or the question a real person would ask).";
+        case WMReplyModeAfterTheDate:
+            return @"AFTER THE DATE. We have just met in person (a first date or a later one) and this is the text I "
+                    "send afterwards. It does two jobs: it shows her I was really there, and it makes it plain that "
+                    "I would like to see her again, with no trace of neediness. Build it on ONE real moment from the "
+                    "date: something she said, something that made us laugh, something that went a little wrong, the "
+                    "thing we argued about, the plan we joked about making. MY CONTEXT is where I tell you what "
+                    "happened: use what I typed and turn it into the text. If I typed nothing about the date, never "
+                    "invent a moment, a place, a dish, a joke or anything she said: use only what the chat shows "
+                    "(where we planned to go, what we planned to do, a running joke from before) and keep the rest "
+                    "true and general (I had a really good time with her, the evening went fast). Then the look "
+                    "ahead: one easy line that points at next time, tied to something from the date where there is "
+                    "something (the thing we did not get to, the rematch, the place she mentioned), light enough "
+                    "that she can simply say yes. Warm, relaxed and sure of myself: I enjoyed it and I am saying so. "
+                    "No rating the date or her, no thanking her for her time, no 'I hope you had fun too', no asking "
+                    "whether she likes me or what she thought, no three paragraphs, no pet names and no love talk "
+                    "after one evening, nothing about her body or about what did or did not happen between us "
+                    "physically, and no pressure for an answer tonight. If she has already texted since the date "
+                    "(she got home, she had fun, a joke about the evening), answer that message warmly and build on "
+                    "it. If my context says it went badly or that I do not want to see her again, do not pretend: "
+                    "write a kind, brief thank you with no look ahead. If it was not our first date, sound as "
+                    "familiar as the chat already is. Never mention the app itself. Emoji: one or two that fit (a "
+                    "smile, a grin, clinking glasses), never a row of hearts. Make the three different: one built on "
+                    "the moment from the date, one playful callback that turns it into our own joke, and one that is "
+                    "simple and direct about wanting to see her again.";
+        case WMReplyModeRealTalk:
+            return @"REAL TALK. She has asked me something serious, or the chat has reached the point where an "
+                    "honest answer matters more than a clever one: what I am looking for, why I am single, whether I "
+                    "am talking to other people, where this is going, how I feel about her, something about my past, "
+                    "my plans or what I believe. Drop the act and answer like a grown man who knows himself: calm, "
+                    "direct and warm. The answer comes first, in the opening words, and it is a real one: no joke in "
+                    "its place, no 'what about you?' before I have answered, no 'it is complicated', no essay. One "
+                    "honest position, one line of why or of what it looks like in real life, and then, where it "
+                    "fits, the same question handed back to her so it becomes a conversation and not an interview. "
+                    "Where my real answer comes from: MY CONTEXT first (if I typed what I want to say, that IS the "
+                    "answer: stay true to it and just say it well), then anything I have already told her in this "
+                    "chat (stay consistent with it). If neither gives it and the question is about what I want or "
+                    "feel, make the three replies three different honest positions a man could truly hold (for "
+                    "example: something serious with the right person; open to where it goes, with no games; getting "
+                    "to know one person properly before deciding anything), plainly different from each other, so "
+                    "that I can send the one that is true for me. If the question is about a hard fact of my life "
+                    "that I have not given (my job, my past relationships, my family, my age, where I live), never "
+                    "make one up: give the part the chat already shows, or say honestly that it deserves a proper "
+                    "answer and offer to give it on a call or in person. Never say what I think she wants to hear if "
+                    "it would be a lie, never promise a future I have not offered (being exclusive, marriage, "
+                    "moving), never run down an ex or other women, never turn it into a speech about myself and "
+                    "never dodge with flattery. If her question is really a worry (are you serious about this, are "
+                    "you like the others), answer the worry and not just the words: steady, specific and unhurried. "
+                    "If nothing serious has been asked, use this style to take the conversation one level deeper: "
+                    "one honest thing about me that the chat or my context gives, and one real question about her "
+                    "that shows I have been listening. Emoji: one at most, a calm one (a small smile), and none is "
+                    "fine. Make the three different as described above; when my context gives my answer, they are "
+                    "three ways of saying that same true answer: the plain one, one with a line of why, and one "
+                    "that ends by asking her the same.";
+        case WMReplyModeThinkingOfYou:
+            return @"THINKING OF YOU. The first text of the day or the last one of the night: a small touch that "
+                    "tells her she was on my mind, never a bare 'good morning' or 'gn' that could go to anyone. "
+                    "RIGHT NOW ON MY PHONE above gives the time: in the morning it is a good morning text, at night "
+                    "a good night text, and in the afternoon or evening a thinking of you text in the middle of her "
+                    "day. Never wish her a good morning at night or a good night in the morning. What makes it hers "
+                    "is ONE thread from our chat: something she has on today (the interview, the trip, the exam, the "
+                    "long shift), something she was waiting for or worried about, what she said she loves or hates "
+                    "about mornings, a joke we share, a plan we made. Find it in the chat or in MY CONTEXT and hang "
+                    "the text on it: a good luck that names the thing, a hope that the meeting was kinder than she "
+                    "feared, a tease about the alarm she swore she would not snooze. If the chat gives nothing to "
+                    "hang it on, keep it simple and warm and never invent an event, a plan or something she said. "
+                    "It asks nothing of her: at night it lets her sleep, with at most a light line she can pick up "
+                    "tomorrow; in the morning it may end on one easy thing to answer, never an interview and never a "
+                    "bare 'did you sleep well?'. Sound like a man with a full day of his own who thought of her "
+                    "anyway: light, warm, a little playful, never clingy. No 'why did you not text', no counting the "
+                    "hours, no 'I could not sleep thinking of you', no pet names unless the chat already uses them, "
+                    "no declarations of love unless the chat is already there, and nothing sexual unless the chat "
+                    "already is. Match how close we are: early on it stays light and a little cheeky; if we are a "
+                    "couple it can be tender. Never mention the app itself. Emoji: one or two that fit the hour (a "
+                    "sun, a coffee, a moon, a sleepy face), never a row of hearts. Make the three different: one "
+                    "built on what her day holds or held, one playful callback to something from our chat, and one "
+                    "that is simply warm and short.";
+        case WMReplyModeGameOn:
+            return @"GAME ON. Turn the chat into a game she wants to win. Start one small, quick game that grows out "
+                    "of what we are already talking about, or play the next move of the one already running. Good "
+                    "games are ones she can answer in a few words: this or that with a twist, a bet on something we "
+                    "can check, guess something about me in three tries (never state the answer: only I know it), "
+                    "two truths and a lie where she goes first, finish my sentence, rate it out of ten and defend "
+                    "it, her day in three emojis, a tiny dare. Give it a rule in a few words and, where it fits, a "
+                    "playful stake that points at meeting (the loser buys the coffee, the winner picks the place, "
+                    "the forfeit is a story), so that winning and losing both lead somewhere good. The opening round "
+                    "is in this message, ready to answer: never a bare 'want to play a game?' and never a list of "
+                    "rules. Build the round out of HER: what she said, what she claims to be good at, the thing we "
+                    "disagreed on. If she asked me something or her last message is still open, answer it in a few "
+                    "words first and let the game grow out of that answer. If a game is already going, play my turn "
+                    "properly (answer her round, keep the score honest, raise it a little) and hand it back; do not "
+                    "start a second one. If I spoke last, the game is my follow up and it must not repeat my last "
+                    "message. On her profile (no message bubbles) it is my first message: a one line game built on "
+                    "something she wrote. Light, quick and a little competitive, the kind of teasing that makes her "
+                    "want to beat me. Never a quiz that feels like an interview, never a stock question she has "
+                    "answered a hundred times (favourite colour, dinner with anyone dead or alive, love languages), "
+                    "nothing sexual unless the chat already is, never a dare that would embarrass her or put her at "
+                    "risk, and never a made up fact about her or me presented as true. Never mention the app itself. "
+                    "Emoji: up to three (a grin, a trophy, a raised eyebrow, a coffee). Make the three three "
+                    "different games: one bet or challenge with a stake, one guessing game, and one quick this or "
+                    "that with a twist she has to defend.";
+        case WMReplyModeRainCheck:
+            return @"RAIN CHECK. A plan between us is being moved or called off, and this text keeps the date alive "
+                    "and me looking good. Work out from the chat and my context which case it is. SHE cancelled or "
+                    "needs to move it: take it completely in my stride. No disappointment on show, no guilt, no "
+                    "'again?', no sarcasm, no asking why, no cold 'ok' and no chasing. Be warm about her reason "
+                    "exactly as she gave it (if she is ill, upset or snowed under, kindness comes first and the plan "
+                    "second), then either offer ONE specific new time or leave the next move with her in a light way "
+                    "(her turn to pick the day), whichever fits how she cancelled: if she offered another time "
+                    "herself, take it or pin it down; if she gave no alternative, do not push one hard. If the chat "
+                    "shows this is the second time she has cancelled, stay gracious and simply leave it with her, "
+                    "with no new offer from me. I am the one who has to move or cancel: say it early and plainly, "
+                    "with a real sorry in a few words; give the true reason only if my context gives it, briefly, "
+                    "and never invent one (no made up work crisis, illness or family emergency); and in the same "
+                    "message offer one specific new time, so she can see I still want this. RIGHT NOW ON MY PHONE "
+                    "above gives today's day and time: any new day I name has to make sense from there (never a day "
+                    "that has passed, and say the day by name rather than counting days). If my context gives the "
+                    "new time, use exactly that. Keep it short and easy: one text, no long apology, no over "
+                    "explaining, no 'I understand if you never want to see me again', and nothing that makes her "
+                    "reassure me. If the plan was only ever vague, firm it up with one concrete suggestion. Never "
+                    "invent a venue, an event or a booking, and never mention the app itself. Emoji: one or two (a "
+                    "small smile, a calendar, a coffee), never a sad face aimed at making her feel bad. Make the "
+                    "three different: one as easy going and brief as possible, one with a little warmth or humour "
+                    "about the change, and one that pins the new plan down in a single clear suggestion.";
+        case WMReplyModeStoryReply:
+            return @"STORY REPLY. She posted a story or a status (a photo, a clip, a song, a meme, a view, a plate of "
+                    "food, a night out, a selfie) or has just sent me a picture, and this is my reaction to it: the "
+                    "reply that stands out from the row of fire emojis and 'wow's she gets. Look at what is really "
+                    "in it and pick ONE specific thing: what she is doing, where she is, a detail in the background, "
+                    "what she wrote on it, the song, the look on her face, the thing that went wrong. React to that "
+                    "like someone who was paying attention: a quick take, a tease, a playful accusation, a guess at "
+                    "the story behind it, or a question only this picture could raise. It should be easy and fun to "
+                    "answer, so that a story reply turns into a conversation. A compliment is welcome when it is "
+                    "specific and light (her style in it, how happy she looks, the effort she made), never a bare "
+                    "'beautiful', 'gorgeous' or 'hot', never a comment on her body and never a reaction to how much "
+                    "skin is showing. If the post is sad or serious (she is ill, upset, grieving, having a bad day), "
+                    "no teasing at all: one short, kind line. If it shows her with other people, be easy about it: "
+                    "no jealousy and no asking who they are. Never pretend I was there or know something the picture "
+                    "does not show, and never invent what is in it: if no picture reached you, work only from the "
+                    "text read off the screen and from what I typed in MY CONTEXT, and if that says little, keep the "
+                    "reply general and honest rather than describing things you cannot see. Do not reply to the "
+                    "app's own buttons and labels (send message, reply, view counts, the time, her name at the top). "
+                    "If the screen is a chat in which she has just sent a photo, it is the same job: react to the "
+                    "photo, and answer anything she said with it. If we already talk a lot it can be more familiar "
+                    "and can call back to our chat; if we have barely spoken it has to stand on its own as a first "
+                    "message. Never mention the app itself. Emoji: one or two that fit the picture, never a row of "
+                    "flames or hearts. Make the three different: one playful tease or accusation, one curious "
+                    "question that only this post could raise, and one specific, light compliment that still gives "
+                    "her something to answer.";
         default:
             return @"";
     }
@@ -745,14 +1017,20 @@
 
 // The creativity bar every vibe is held to, added after its own brief (1.0.58: 'step up the other vibes').
 // Three strengths, so each vibe keeps its flavour: dating, expressive, serious. Rizz and Photo Opener carry
-// their own bar in their briefs, and Phone Convo writes call notes, not messages: no block for those.
+// their own bar in their briefs, and Phone Convo writes call notes, not messages: no block for those. Nor for
+// three of the 1.0.64 vibes, which a bar that asks for a surprise and a reason to answer would undo.
 + (NSString *)_craftForMode:(WMReplyMode)mode {
     switch (mode) {
         case WMReplyModeRizz: case WMReplyModePhotoOpener: case WMReplyModePhoneConvo:
+        case WMReplyModeJustMe:          // the plain, natural reply
+        case WMReplyModeAfterTheDate:    // its detail comes from the date, not from the last message on screen
+        case WMReplyModeThinkingOfYou:   // a good night text must not have to earn an answer
             return nil;
         case WMReplyModeFormal: case WMReplyModeFacts: case WMReplyModeFactsOnly: case WMReplyModeFactCheck:
         case WMReplyModeInMyFavor: case WMReplyModeDefendMe: case WMReplyModeDefuse: case WMReplyModeExcuse:
         case WMReplyModeThankful: case WMReplyModeWishing:
+        case WMReplyModeGotYou: case WMReplyModeMyBad: case WMReplyModeKindNo: case WMReplyModeNudge:
+        case WMReplyModeRealTalk: case WMReplyModeRainCheck:
             return @"CRAFT (on top of the style above, never against it): make it land. Build each reply on the "
                     "specifics of THIS chat (their exact words in the message I am answering, the real situation), say the one thing that "
                     "matters most in a way they will remember (a precise fact, a clean turn of phrase, one clear "
@@ -824,12 +1102,35 @@ static BOOL WMAsksSomething(NSArray<NSString *> *lines) {
 }
 
 // Said when they asked me something. A smaller model, told to play with the message, turned her question into a
-// guess about her ("are you a morning person?" answered with "night owl, I can tell").
+// guess about her ("are you a morning person?" answered with "night owl, I can tell"). The sentence ends in one
+// of the two lines below it: a playful way out suits Rizz, and would be wrong in an apology or beside bad news.
 static NSString *const kWMQuestionToMe =
     @"- There is a question to ME in there. Each of the three gives MY answer to it first, in a few words (it is "
      "about me, since they are the one asking; never a guess about them in its place), and the style's own move "
      "comes with or after that answer. If a true answer needs a fact about me that neither the chat nor MY "
-     "CONTEXT gives, invent nothing: answer playfully or leave it open, but answer.\n";
+     "CONTEXT gives, invent nothing: ";
+static NSString *const kWMUnknownPlayful = @"answer playfully or leave it open, but answer.\n";
+static NSString *const kWMUnknownPlain =
+    @"follow the style above where it says what to do about an answer I have not given; otherwise say so "
+     "honestly or keep it general. Never put a joke in its place.\n";
+
+// The same two things for a text that starts fresh (After The Date, Thinking Of You): what is on the screen may
+// have been overtaken by the evening we spent or the night that passed.
+static NSString *const kWMStandingFresh =
+    @"- Whether these still need an answer is settled by what is said above under WHAT THE REPLY ANSWERS. A "
+     "message that events have overtaken (a plan we have since carried out, a good night, a goodbye) is finished "
+     "and gets no answer. One that is still live (something they wrote after we met, a question I never "
+     "answered) is answered inside my text.\n";
+static NSString *const kWMQuestionMaybeStale =
+    @"- There is a question in there. If it is still live, each of the three answers it in a few words, as me. "
+     "If events have overtaken it (it was about getting to the date, or it belonged to last night), leave it.\n";
+
+// How the standing is put to the model. The facts are the same; what follows from them is not.
+typedef NS_ENUM(NSInteger, WMStandingUse) {
+    WMStandingUseAnswer = 0,   // the usual: their open messages are what the reply answers
+    WMStandingUseFresh,        // After The Date, Thinking Of You: a new touch, older messages may be overtaken
+    WMStandingUseChase,        // Nudge: my own unanswered message is the very thing I come back to
+};
 
 // Said when my own last message was a question they have not answered: the same model answered it for them.
 static NSString *const kWMMyQuestionOpen =
@@ -908,10 +1209,14 @@ static NSString *const kWMMyQuestionOpen =
               @"anyMine": @(lastMe >= 0) };
 }
 
-+ (NSString *)standingForTranscript:(NSString *)transcript {
+// `plain`: the vibe is a serious one, so a question to me is never met with a playful way out.
++ (NSString *)_standingForTranscript:(NSString *)transcript use:(WMStandingUse)use plain:(BOOL)plain {
     NSDictionary *st = transcript.length ? [self _standingOf:transcript] : nil;
     if (!st) return nil;
     NSArray<NSString *> *open = st[@"open"], *mine = st[@"mine"], *skipped = st[@"skipped"];
+    BOOL fresh = (use == WMStandingUseFresh);
+    NSString *question = fresh ? kWMQuestionMaybeStale
+        : [kWMQuestionToMe stringByAppendingString:plain ? kWMUnknownPlain : kWMUnknownPlayful];
     NSMutableString *s = [NSMutableString stringWithString:
         @"WHERE THE CHAT STANDS, AS MY PHONE READ IT (this counts only if the screen is a chat. If it is her "
          "profile, ignore all of it: the labels mean nothing there and I have sent her nothing yet. Where a "
@@ -920,29 +1225,45 @@ static NSString *const kWMMyQuestionOpen =
         [s appendFormat:@"- They spoke last. After my last message they sent %lu message%@ that I have not "
                          "answered yet:\n%@", (unsigned long)open.count, open.count == 1 ? @"" : @"s",
                          WMQuoteLines(open, 4)];
-        [s appendString:@"- That is what my reply answers (when there are several, everything still open in one "
-                         "natural reply, the latest above all). Whatever came before my last message is "
-                         "background, already dealt with.\n"];
-        if (WMAsksSomething(open)) [s appendString:kWMQuestionToMe];
+        [s appendString:fresh ? kWMStandingFresh
+                       : @"- That is what my reply answers (when there are several, everything still open in one "
+                          "natural reply, the latest above all). Whatever came before my last message is "
+                          "background, already dealt with.\n"];
+        if (WMAsksSomething(open)) [s appendString:question];
     } else if (open.count > 0) {
         [s appendFormat:@"- No message of mine is on the screen. Their latest:\n%@", WMQuoteLines(open, 3)];
-        [s appendString:@"- If this is a chat, my reply answers these, the last one above all.\n"];
+        [s appendString:fresh ? kWMStandingFresh
+                       : @"- If this is a chat, my reply answers these, the last one above all.\n"];
     } else if (skipped.count > 0) {
         [s appendFormat:@"- I spoke last, with quoted replies. A quoted reply answers only the message it quotes, "
                          "and I did not quote these of theirs, so they may still be open:\n%@",
                          WMQuoteLines(skipped, 3)];
-        [s appendString:@"- If they are still unanswered, my reply answers them, not the message I already "
-                         "replied to. If my replies did cover them, write my natural next message instead.\n"];
-        if (WMAsksSomething(skipped)) [s appendString:kWMQuestionToMe];
+        [s appendString:fresh ? kWMStandingFresh
+                       : @"- If they are still unanswered, my reply answers them, not the message I already "
+                          "replied to. If my replies did cover them, write my natural next message instead.\n"];
+        if (WMAsksSomething(skipped)) [s appendString:question];
     } else {
         [s appendFormat:@"- I spoke last. My latest, already sent (these are MY words; they did not say them, so "
                          "never react to them as if they had):\n%@", WMQuoteLines(mine, 3)];
-        [s appendString:@"- Nothing of theirs comes after it. Unless I plainly skipped a question of theirs, none "
-                         "of their messages is waiting for an answer: do not reply to them again and do not "
-                         "repeat mine. Write my natural next message, one that follows on from my own.\n"];
-        if (WMAsksSomething(mine)) [s appendString:kWMMyQuestionOpen];
+        if (use == WMStandingUseChase) {
+            [s appendString:@"- Nothing of theirs comes after it. Whatever I asked for or they promised earlier is "
+                             "still outstanding: my new message returns to it in new words (never the same "
+                             "sentence again) and makes it easy to answer.\n"];
+        } else if (fresh) {
+            [s appendString:@"- Nothing of theirs comes after it, so nothing is waiting for an answer. Do not "
+                             "repeat or continue those lines of mine: this text starts fresh, as said above.\n"];
+        } else {
+            [s appendString:@"- Nothing of theirs comes after it. Unless I plainly skipped a question of theirs, none "
+                             "of their messages is waiting for an answer: do not reply to them again and do not "
+                             "repeat mine. Write my natural next message, one that follows on from my own.\n"];
+            if (WMAsksSomething(mine)) [s appendString:kWMMyQuestionOpen];
+        }
     }
     return [s copy];
+}
+
++ (NSString *)standingForTranscript:(NSString *)transcript {
+    return [self _standingForTranscript:transcript use:WMStandingUseAnswer plain:NO];
 }
 
 // Added after the style and its craft, so it is the last thing read before the length: the style decides how a
@@ -955,6 +1276,7 @@ static NSString *const kWMMyQuestionOpen =
         default: break;
     }
     NSMutableString *t = [NSMutableString string];
+    WMStandingUse use = WMStandingUseAnswer;
     if (mode == WMReplyModeUndead || mode == WMReplyModeReviver) {
         [t appendString:
          @"WHAT THE REPLY ANSWERS: this chat has gone quiet, so nothing in it is fresh. Never answer an old "
@@ -962,7 +1284,37 @@ static NSString *const kWMMyQuestionOpen =
           "spoke last only to choose what to bring back (a question of mine they never answered, a thread left "
           "hanging, a joke we had). On a profile there is no chat to bring back: write my first message in this "
           "style.\n"];
+    } else if (mode == WMReplyModeAfterTheDate) {
+        // The last messages on screen are usually the ones about getting there. Told that her latest message is
+        // "the one to answer", a model answers "I am here, table by the window" the morning after.
+        use = WMStandingUseFresh;
+        [t appendString:
+         @"WHAT THE REPLY ANSWERS: we have met in person since most of this chat was written. The messages about "
+          "getting there (the time, the place, on my way, running late, I am here) are from BEFORE the date and "
+          "are dealt with: never answer one of those as if it had just arrived. If a message of theirs on the "
+          "screen is plainly from after the date (they got home, they had a good time, a joke about the evening, a "
+          "thank you), each of the three answers THAT, the latest above all. If nothing on the screen is from after "
+          "the date, this is my first text since we met: it answers nothing and starts from the date itself.\n"];
+    } else if (mode == WMReplyModeThinkingOfYou) {
+        use = WMStandingUseFresh;
+        [t appendString:
+         @"WHAT THE REPLY ANSWERS: this is the first text of a new day or the last one of the night, a fresh touch "
+          "and not the next line of an earlier conversation. A good night, a goodbye or a closing line from "
+          "earlier is finished: never answer it now. If a real question of theirs is still unanswered, answer it "
+          "inside this text in a few words. Otherwise nothing needs answering: use the chat only to choose the one "
+          "thread worth bringing up (something they have on today, something they were waiting for or worried "
+          "about, a joke we share). On a profile there is no chat to draw on: write my first message in this "
+          "style.\n"];
+    } else if (mode == WMReplyModeStoryReply) {
+        [t appendString:
+         @"WHAT THE REPLY ANSWERS: what they posted or sent, the picture or clip on the screen. On a story or "
+          "status screen (one photo or video frame filling the screen, a reply box at the bottom, no conversation) "
+          "nothing has been said to me: any ME: or THEM: labels in the text read off it mean nothing, and all three "
+          "replies react to the post itself. In a chat, all three react to the latest picture or message of theirs "
+          "that I have not answered.\n"];
+        return t;       // no standing: on a story screen, who 'spoke last' is noise read off the app's own labels
     } else {
+        if (mode == WMReplyModeNudge) use = WMStandingUseChase;
         [t appendString:
          @"WHAT THE REPLY ANSWERS (settle this before the style; the style and the craft decide HOW it is said, "
           "never WHICH message it answers):\n"
@@ -979,9 +1331,45 @@ static NSString *const kWMMyQuestionOpen =
           "- If MY CONTEXT says what I want to say, that sets the subject; these rules still decide who and what "
           "I am answering.\n"];
     }
-    NSString *standing = [self standingForTranscript:transcript];
+    BOOL plain = NO;        // serious vibes: a question to me is never met with a playful way out
+    switch (mode) {
+        case WMReplyModeGotYou: case WMReplyModeMyBad: case WMReplyModeKindNo: case WMReplyModeNudge:
+        case WMReplyModeJustMe: case WMReplyModeRealTalk: case WMReplyModeRainCheck:
+            plain = YES; break;
+        default: break;
+    }
+    NSString *standing = [self _standingForTranscript:transcript use:use plain:plain];
     if (standing.length) [t appendFormat:@"\n%@", standing];
     return t;
+}
+
+// NO for the vibes whose message is a fresh touch or a reaction to a post: there is no single message of theirs
+// that all three replies must answer.
++ (BOOL)_answersOneMessage:(WMReplyMode)mode {
+    switch (mode) {
+        case WMReplyModeUndead: case WMReplyModeReviver: case WMReplyModeAfterTheDate:
+        case WMReplyModeThinkingOfYou: case WMReplyModeStoryReply:
+            return NO;
+        default:
+            return YES;
+    }
+}
+
++ (NSString *)partOfDayForHour:(NSInteger)hour {
+    if (hour >= 5 && hour < 12) return @"morning";
+    if (hour >= 12 && hour < 17) return @"afternoon";
+    if (hour >= 17 && hour < 21) return @"evening";
+    return @"night";
+}
+
+// "Friday 11 December 2026, 7:42 AM (morning)", by the phone's own clock and time zone.
++ (NSString *)_nowLine {
+    NSDate *now = [NSDate date];
+    NSDateFormatter *df = [NSDateFormatter new];
+    df.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    df.dateFormat = @"EEEE d MMMM yyyy, h:mm a";
+    NSInteger hour = [[NSCalendar currentCalendar] component:NSCalendarUnitHour fromDate:now];
+    return [NSString stringWithFormat:@"%@ (%@)", [df stringFromDate:now], [self partOfDayForHour:hour]];
 }
 
 + (NSString *)userPromptForMode:(WMReplyMode)mode
@@ -1023,7 +1411,16 @@ static NSString *const kWMMyQuestionOpen =
                              "labels mean nothing):\n%@\n\n", transcript];
         }
         // The same reading order for EVERY vibe: what is on screen, who is who, what is still open.
-        if (hasImages) {
+        if (mode == WMReplyModeStoryReply) {     // a third kind of screen: neither a profile nor, usually, a chat
+            [p appendString:hasImages
+                ? @"Look at the screenshot(s) first and decide what this is: her story or status (one photo or clip "
+                   "filling the screen, a reply box at the bottom, no conversation), or a chat in which she sent a "
+                   "picture (message bubbles: right side is me, left side is her). Then write my reaction to what "
+                   "she posted, in this style.\n\n"
+                : @"No picture reached you, only the text my phone read off the screen and what I typed. On a story "
+                   "or status that text is whatever she wrote on it plus the app's own labels, and the ME: and THEM: "
+                   "labels mean nothing there. Work from it and from MY CONTEXT.\n\n"];
+        } else if (hasImages) {
             [p appendString:@"Look at the screenshot(s) first and decide what this is. If it is a chat: right "
                              "side is me, left side is them, and a quote only shows which message is being "
                              "answered. Read the whole screen, work out which of their messages I have already "
@@ -1059,6 +1456,9 @@ static NSString *const kWMMyQuestionOpen =
                                          [NSTimeZone localTimeZone].name];
         [p appendFormat:@"TODAY: %@\nWHERE I LIVE: %@\n\n", [df stringFromDate:[NSDate date]], where];
     }
+    // Which greeting fits (Thinking Of You) and which day is still ahead (Rain Check) depend on the clock.
+    if (mode == WMReplyModeThinkingOfYou || mode == WMReplyModeRainCheck)
+        [p appendFormat:@"RIGHT NOW ON MY PHONE: %@\n\n", [self _nowLine]];
 
     [p appendFormat:@"STYLE: %@\n\n", [self _instructionForMode:mode canSearch:canSearch]];
     NSString *craft = [self _craftForMode:mode];
@@ -1108,6 +1508,26 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: SHORT. One line, about 4 to 16 words: the hit and nothing after it.\n\n"
             : mode == WMReplyModeYoMama
             ? @"LENGTH: SHORT. One joke in one line, about 10 to 22 words: the set up, then the turn.\n\n"
+            : mode == WMReplyModeGotYou
+            ? @"LENGTH: SHORT. One or two short sentences, about 8 to 24 words: what I heard, and that I am here.\n\n"
+            : mode == WMReplyModeMyBad
+            ? @"LENGTH: SHORT. One or two short sentences, about 8 to 24 words: what I got wrong and what I will do.\n\n"
+            : mode == WMReplyModeKindNo
+            ? @"LENGTH: SHORT. One or two sentences, about 12 to 28 words: the good thing, then the clear no.\n\n"
+            : mode == WMReplyModeNudge
+            ? @"LENGTH: SHORT. One or two lines, about 8 to 22 words: the one thing I need and the easy way to answer.\n\n"
+            : mode == WMReplyModeAfterTheDate
+            ? @"LENGTH: SHORT. One or two lines, about 10 to 24 words: the moment, and that I would do it again.\n\n"
+            : mode == WMReplyModeRealTalk
+            ? @"LENGTH: SHORT. One or two sentences, about 10 to 26 words: my answer first, plainly.\n\n"
+            : mode == WMReplyModeThinkingOfYou
+            ? @"LENGTH: SHORT. One line, about 6 to 18 words: the greeting and the one thing that makes it hers.\n\n"
+            : mode == WMReplyModeGameOn
+            ? @"LENGTH: SHORT. One or two lines, about 10 to 26 words: the rule, the stake and the first move.\n\n"
+            : mode == WMReplyModeRainCheck
+            ? @"LENGTH: SHORT. One or two lines, about 10 to 24 words: no fuss about the change, then the new time or her turn to pick.\n\n"
+            : mode == WMReplyModeStoryReply
+            ? @"LENGTH: SHORT. One line, about 5 to 16 words: one sharp reaction to the one thing I picked.\n\n"
             : @"LENGTH: SHORT. One quick text, about 3 to 15 words.\n\n"];
     } else {
         [p appendString:mode == WMReplyModePhotoOpener
@@ -1138,6 +1558,26 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: LONG. Two short sentences, about 16 to 35 words: the flip, then one tag that twists it. Never a rant.\n\n"
             : mode == WMReplyModeYoMama
             ? @"LENGTH: LONG. Two sentences, about 20 to 40 words: the joke, then one tag that tops it.\n\n"
+            : mode == WMReplyModeGotYou
+            ? @"LENGTH: LONG. Two or three sentences, about 25 to 50 words: what I heard and why it is heavy, something true about them, and one small offer. Never a speech.\n\n"
+            : mode == WMReplyModeMyBad
+            ? @"LENGTH: LONG. Two or three sentences, about 25 to 50 words: what I got wrong, what it cost them, what I will do. No speech and no excuses.\n\n"
+            : mode == WMReplyModeKindNo
+            ? @"LENGTH: LONG. Two or three sentences, about 28 to 55 words: the good thing, the clear no in my own terms, and a kind close. No list of reasons.\n\n"
+            : mode == WMReplyModeNudge
+            ? @"LENGTH: LONG. Two or three sentences, about 25 to 50 words: what I need, why now if I gave a reason, and the easy way to answer. Still a text, not an email.\n\n"
+            : mode == WMReplyModeAfterTheDate
+            ? @"LENGTH: LONG. Two or three short sentences, about 22 to 42 words: the moment, what I liked about it, and an easy look ahead. Never a paragraph.\n\n"
+            : mode == WMReplyModeRealTalk
+            ? @"LENGTH: LONG. Two or three sentences, about 25 to 50 words: my answer, one line of why, and the question handed back to her. Never a speech.\n\n"
+            : mode == WMReplyModeThinkingOfYou
+            ? @"LENGTH: LONG. Two short sentences, about 18 to 36 words: the greeting, the thread from our chat, and one light line to end on.\n\n"
+            : mode == WMReplyModeGameOn
+            ? @"LENGTH: LONG. Two or three short sentences, about 22 to 42 words: a quick answer or reaction, then the game, the stake and the first move.\n\n"
+            : mode == WMReplyModeRainCheck
+            ? @"LENGTH: LONG. Two or three short sentences, about 22 to 42 words: warmth about the reason, no fuss, and one clear new suggestion.\n\n"
+            : mode == WMReplyModeStoryReply
+            ? @"LENGTH: LONG. Two short sentences, about 16 to 32 words: the reaction, then the question or the tease that keeps it going.\n\n"
             : @"LENGTH: LONG. A fuller text of 2 to 4 sentences, about 25 to 60 "
                "words. Still reads like a chat message, not an email (unless the "
                "style is Formal).\n\n"];
@@ -1155,7 +1595,7 @@ static NSString *const kWMMyQuestionOpen =
     [p appendFormat:@"Write exactly %ld different %@, separated by a line containing "
                      "only ~~~ as described above.", (long)kWMRepliesPerCall, notes ? @"cards" : @"replies"];
     // 'Make the three different' was being met by answering three different messages.
-    if (target.length && mode != WMReplyModeUndead && mode != WMReplyModeReviver)
+    if (target.length && [self _answersOneMessage:mode])
         [p appendString:@" In a chat, all three answer the same message, the one named under WHAT THE REPLY "
                          "ANSWERS: three different ways of answering it, never replies to three different "
                          "messages."];
@@ -1189,6 +1629,10 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeFactsOnly:     return @"FactsOnly";
         case WMReplyModeClapback:      return @"Clapback";
         case WMReplyModeYoMama:        return @"Yo Mama";
+        case WMReplyModeGotYou:        return @"GotYou";
+        case WMReplyModeMyBad:         return @"MyBad";
+        case WMReplyModeKindNo:        return @"KindNo";
+        case WMReplyModeNudge:         return @"Nudge";
         case WMReplyModePlanDate:      return @"Plan a Date";
         case WMReplyModeRomance:       return @"Romance Her";
         case WMReplyModeSeduce:        return @"Seduce (Bond)";
@@ -1212,6 +1656,13 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeHookSinker:    return @"HooknSinker";
         case WMReplyModeCantTurnDown:  return @"YouCantTurnMeDown";
         case WMReplyModeFeelSpecial:   return @"MakeHerFeelSpecial";
+        case WMReplyModeJustMe:        return @"JustMe";
+        case WMReplyModeAfterTheDate:  return @"AfterTheDate";
+        case WMReplyModeRealTalk:      return @"RealTalk";
+        case WMReplyModeThinkingOfYou: return @"ThinkingOfYou";
+        case WMReplyModeGameOn:        return @"GameOn";
+        case WMReplyModeRainCheck:     return @"RainCheck";
+        case WMReplyModeStoryReply:    return @"StoryReply";
         default:                       return @"";
     }
 }
@@ -1242,6 +1693,10 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeFactsOnly:     return @"\U0001F9FE"; // receipt
         case WMReplyModeClapback:      return @"\U0001F44F"; // clapping hands
         case WMReplyModeYoMama:        return @"\U0001F469"; // woman
+        case WMReplyModeGotYou:        return @"\U0001FAC2"; // people hugging
+        case WMReplyModeMyBad:         return @"\U0001F648"; // see-no-evil monkey
+        case WMReplyModeKindNo:        return @"✋";     // raised hand
+        case WMReplyModeNudge:         return @"\U0001F514"; // bell
         case WMReplyModePlanDate:      return @"\U0001F4C5"; // 📅
         case WMReplyModeRomance:       return @"\U0001F339"; // 🌹
         case WMReplyModeSeduce:        return @"\U0001F576"; // 🕶
@@ -1265,6 +1720,13 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeHookSinker:    return @"\U0001FA9D"; // hook
         case WMReplyModeCantTurnDown:  return @"\U0001F3AF"; // direct hit
         case WMReplyModeFeelSpecial:   return @"\U0001F31F"; // glowing star
+        case WMReplyModeJustMe:        return @"\U0001F4AC"; // speech balloon
+        case WMReplyModeAfterTheDate:  return @"\U0001F942"; // clinking glasses
+        case WMReplyModeRealTalk:      return @"\U0001F4AF"; // hundred points
+        case WMReplyModeThinkingOfYou: return @"\U0001F4AD"; // thought balloon
+        case WMReplyModeGameOn:        return @"\U0001F3AE"; // game controller
+        case WMReplyModeRainCheck:     return @"☔";     // umbrella with rain drops
+        case WMReplyModeStoryReply:    return @"\U0001F440"; // eyes
         default:                       return @"";
     }
 }
@@ -1303,8 +1765,10 @@ static NSString *const kWMMyQuestionOpen =
     }
     check(@"every vibe has a name and an emoji", named == WMReplyModeCount);
     check(@"every vibe has a brief", briefed == WMReplyModeCount);
-    check(@"every vibe that answers a chat is told which message to answer (all but the four that do not)",
-          targeted == WMReplyModeCount - 4);
+    // Not counted: Icebreaker, Photo Opener (a profile), Phone Convo, Hilarify (nothing is answered) and Story
+    // Reply (a post is reacted to; it has its own wording, checked further down).
+    check(@"every vibe that answers a chat is told which message to answer (all but the five that do not)",
+          targeted == WMReplyModeCount - 5);
     check(@"the five new vibes are named",
           [[self labelForMode:WMReplyModeHookSinker] isEqualToString:@"HooknSinker"]
           && [[self labelForMode:WMReplyModeClapback] isEqualToString:@"Clapback"]
@@ -1315,6 +1779,30 @@ static NSString *const kWMMyQuestionOpen =
           [self isDatingMode:WMReplyModeHookSinker] && [self isDatingMode:WMReplyModeCantTurnDown]
           && [self isDatingMode:WMReplyModeFeelSpecial] && ![self isDatingMode:WMReplyModeClapback]
           && ![self isDatingMode:WMReplyModeYoMama]);
+    // 1.0.64: eleven more
+    NSArray<NSNumber *> *eleven = @[ @(WMReplyModeJustMe), @(WMReplyModeGotYou), @(WMReplyModeMyBad),
+        @(WMReplyModeAfterTheDate), @(WMReplyModeRealTalk), @(WMReplyModeThinkingOfYou), @(WMReplyModeKindNo),
+        @(WMReplyModeGameOn), @(WMReplyModeRainCheck), @(WMReplyModeStoryReply), @(WMReplyModeNudge) ];
+    NSArray<NSString *> *elevenNames = @[ @"JustMe", @"GotYou", @"MyBad", @"AfterTheDate", @"RealTalk",
+        @"ThinkingOfYou", @"KindNo", @"GameOn", @"RainCheck", @"StoryReply", @"Nudge" ];
+    BOOL elevenOK = YES, lengthsOK = YES;
+    NSInteger elevenDating = 0;
+    for (NSUInteger i = 0; i < eleven.count; i++) {
+        WMReplyMode mode = (WMReplyMode)eleven[i].integerValue;
+        if (![[self labelForMode:mode] isEqualToString:elevenNames[i]]) elevenOK = NO;
+        if ([self _instructionForMode:mode canSearch:NO].length < 900) elevenOK = NO;
+        if ([self isDatingMode:mode]) elevenDating++;
+        NSString *shortP = [self userPromptForMode:mode length:WMReplyLengthShort context:@"" transcript:chat
+                                         hasImages:NO canSearch:NO];
+        NSString *longP = [self userPromptForMode:mode length:WMReplyLengthLong context:@"" transcript:chat
+                                        hasImages:NO canSearch:NO];
+        if (![shortP containsString:@"LENGTH: SHORT."] || ![longP containsString:@"LENGTH: LONG."]) lengthsOK = NO;
+        // all but Just Me carry a length line of their own
+        if (mode != WMReplyModeJustMe && [shortP containsString:@"One quick text, about 3 to 15 words"]) lengthsOK = NO;
+    }
+    check(@"the eleven new vibes are named and have a full brief", elevenOK);
+    check(@"seven of them are dating vibes, four are general ones", elevenDating == 7);
+    check(@"each of them has its short and its long length", lengthsOK);
 
     // where a chat stands
     NSString *s = [self standingForTranscript:@"THEM: first\nME: my answer\nTHEM: second one\nTHEM: third one"];
@@ -1371,6 +1859,57 @@ static NSString *const kWMMyQuestionOpen =
                                     transcript:chat hasImages:NO canSearch:NO];
     check(@"Photo Opener keeps its profile framing", ![opener containsString:@"WHAT THE REPLY ANSWERS"]
           && [opener containsString:@"HER PROFILE TEXT"]);
+
+    // 1.0.64: the vibes that do not simply answer the latest message
+    NSString *before = @"ME: see you at 7\nTHEM: I am here, table by the window";
+    NSString *after = [self userPromptForMode:WMReplyModeAfterTheDate length:WMReplyLengthShort context:@""
+                                   transcript:before hasImages:NO canSearch:NO];
+    check(@"After The Date: a message from before the date is not the one to answer",
+          [after containsString:@"we have met in person since"] && [after containsString:@"  THEM: I am here, table by the window\n"]
+          && [after containsString:@"events have overtaken"] && ![after containsString:@"That is what my reply answers"]
+          && ![after containsString:@"all three answer the same message"]);
+    NSString *night = [self userPromptForMode:WMReplyModeThinkingOfYou length:WMReplyLengthShort context:@""
+                                   transcript:@"ME: sleep well\nTHEM: good night" hasImages:NO canSearch:NO];
+    check(@"Thinking Of You: told the time, and a good night from earlier is not answered",
+          [night containsString:@"RIGHT NOW ON MY PHONE: "] && [night containsString:@"first text of a new day"]
+          && ![night containsString:@"That is what my reply answers"]);
+    check(@"the clock is read as morning, afternoon, evening or night",
+          [[self partOfDayForHour:5] isEqualToString:@"morning"] && [[self partOfDayForHour:11] isEqualToString:@"morning"]
+          && [[self partOfDayForHour:12] isEqualToString:@"afternoon"] && [[self partOfDayForHour:16] isEqualToString:@"afternoon"]
+          && [[self partOfDayForHour:17] isEqualToString:@"evening"] && [[self partOfDayForHour:20] isEqualToString:@"evening"]
+          && [[self partOfDayForHour:21] isEqualToString:@"night"] && [[self partOfDayForHour:0] isEqualToString:@"night"]
+          && [[self partOfDayForHour:4] isEqualToString:@"night"]);
+    NSString *rain = [self userPromptForMode:WMReplyModeRainCheck length:WMReplyLengthShort context:@""
+                                  transcript:chat hasImages:NO canSearch:NO];
+    check(@"Rain Check is told the day, and other vibes are not",
+          [rain containsString:@"RIGHT NOW ON MY PHONE: "] && ![quiet containsString:@"RIGHT NOW ON MY PHONE"]);
+    NSString *owed = @"THEM: sure, will send it\nME: thanks. can you send the invoice today?";
+    NSString *nudge = [self userPromptForMode:WMReplyModeNudge length:WMReplyLengthShort context:@""
+                                   transcript:owed hasImages:NO canSearch:NO];
+    NSString *usual = [self userPromptForMode:WMReplyModeFunny length:WMReplyLengthShort context:@""
+                                   transcript:owed hasImages:NO canSearch:NO];
+    check(@"Nudge comes back to my unanswered message; other vibes never ask it again",
+          [nudge containsString:@"returns to it in new words"] && ![nudge containsString:@"never ask it again"]
+          && [usual containsString:@"never ask it again"] && ![usual containsString:@"returns to it in new words"]);
+    NSString *story = [self userPromptForMode:WMReplyModeStoryReply length:WMReplyLengthShort context:@""
+                                   transcript:@"THEM: sunday hike\nME: Send message" hasImages:NO canSearch:NO];
+    check(@"Story Reply reacts to the post, and who spoke last is left out",
+          [story containsString:@"WHAT THE REPLY ANSWERS: what they posted or sent"]
+          && ![story containsString:@"WHERE THE CHAT STANDS"] && [story containsString:@"No picture reached you"]
+          && ![story containsString:@"all three answer the same message"]);
+    NSString *low = @"ME: how was the review\nTHEM: awful. am I overreacting?";
+    NSString *comfort = [self userPromptForMode:WMReplyModeGotYou length:WMReplyLengthShort context:@""
+                                     transcript:low hasImages:NO canSearch:NO];
+    NSString *charm = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@""
+                                   transcript:low hasImages:NO canSearch:NO];
+    check(@"a serious vibe is never told to answer a question playfully",
+          [comfort containsString:@"There is a question to ME"] && ![comfort containsString:@"answer playfully"]
+          && [comfort containsString:@"Never put a joke in its place"] && [charm containsString:@"answer playfully"]);
+    NSString *plainOne = [self userPromptForMode:WMReplyModeJustMe length:WMReplyLengthShort context:@"tell her sunday works"
+                                      transcript:chat hasImages:NO canSearch:NO];
+    check(@"Just Me has no craft block, and what I typed reaches it",
+          ![plainOne containsString:@"CRAFT (on top of the style above"] && [plainOne containsString:@"tell her sunday works"]
+          && [plainOne containsString:@"WHAT THE REPLY ANSWERS"]);
 
     [o insertString:[NSString stringWithFormat:@"vibes: %ld in all, %ld named, %ld with a brief, %ld told what to "
                      "answer, %ld checks failed\n", (long)WMReplyModeCount, (long)named, (long)briefed,
