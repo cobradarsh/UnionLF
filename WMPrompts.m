@@ -329,7 +329,8 @@
                     "it is tender, with a friend loyal and plain spoken, with family or someone from work warm and "
                     "respectful. If I spoke last and they have gone quiet after bad news, this is a gentle check in "
                     "that needs no answer. If nothing in the chat or my context shows them having a hard time, do "
-                    "not invent one: write a warm, caring check in instead. Emoji: one soft one at most (a heart, a "
+                    "not invent one and do not treat an ordinary story as a wound: answer what they actually said, "
+                    "a question of theirs first, in a warm and caring voice. Emoji: one soft one at most (a heart, a "
                     "hug, folded hands), none at all for grief or serious illness, and never a laughing or winking "
                     "one. Make the three different: one that simply stays with what they feel, one that also says "
                     "something true and good about them that this moment shows (how hard they tried, how much they "
@@ -352,7 +353,10 @@
                     "something that truly hurt them gets no humour at all. If they have told me off or are plainly "
                     "upset, answer THAT message: let them be annoyed, do not hurry them and do not ask them to move "
                     "on. If they asked for space, give it in one line. If I am answering a question of theirs late, "
-                    "the apology takes a few words and then their question gets its real answer. If nothing in the "
+                    "the apology takes a few words and then their question gets its real answer in the same text: "
+                    "from my context if I gave it there, and if I did not and it is a matter of taste (a "
+                    "favourite, a this or that), each of the three gives a different believable answer so that I "
+                    "can send the true one. Never put the answer off to a later message. If nothing in the "
                     "chat or my context shows that I did anything wrong, do not invent a fault: write a warm, easy "
                     "message instead. Emoji: one at most, a soft one (folded hands, a small sheepish smile), and "
                     "never a laughing one when they are hurt. Make the three different: one that is the plain apology "
@@ -902,9 +906,15 @@
                     "example: something serious with the right person; open to where it goes, with no games; getting "
                     "to know one person properly before deciding anything), plainly different from each other, so "
                     "that I can send the one that is true for me. If the question is about a hard fact of my life "
-                    "that I have not given (my job, my past relationships, my family, my age, where I live), never "
-                    "make one up: give the part the chat already shows, or say honestly that it deserves a proper "
-                    "answer and offer to give it on a call or in person. Never say what I think she wants to hear if "
+                    "that I have not given, never make one up and never hint at one. When it can only be a yes or a "
+                    "no (have I been married or engaged, do I have children, am I talking to other people, do I "
+                    "smoke), one reply is the plain no and one the plain yes, each in a few calm words with no "
+                    "detail added to it, and the third says I would rather tell her properly on a call or in "
+                    "person, without suggesting which way it goes: I send the true one. For any other fact (my "
+                    "job, my family, my age, where I live, what happened with an ex), give the part the chat "
+                    "already shows, or say honestly that it deserves a proper answer and offer to give it on a "
+                    "call or in person, with no hint of a big story behind it. "
+                    "Never say what I think she wants to hear if "
                     "it would be a lie, never promise a future I have not offered (being exclusive, marriage, "
                     "moving), never run down an ex or other women, never turn it into a speech about myself and "
                     "never dodge with flattery. If her question is really a worry (are you serious about this, are "
@@ -1111,8 +1121,11 @@ static NSString *const kWMQuestionToMe =
      "CONTEXT gives, invent nothing: ";
 static NSString *const kWMUnknownPlayful = @"answer playfully or leave it open, but answer.\n";
 static NSString *const kWMUnknownPlain =
-    @"follow the style above where it says what to do about an answer I have not given; otherwise say so "
-     "honestly or keep it general. Never put a joke in its place.\n";
+    @"follow the style above where it says what to do about an answer I have not given. Where it says nothing: "
+     "if it is a matter of taste or opinion (a favourite, a this or that, what I think of something), each of "
+     "the three gives a different believable answer, so that I can send the one that is true for me; if it is a "
+     "fact about my life (my work, my past, my plans, where I was), never make one up: keep it general or say "
+     "honestly that I will tell them. Never put a joke in its place.\n";
 
 // The same two things for a text that starts fresh (After The Date, Thinking Of You): what is on the screen may
 // have been overtaken by the evening we spent or the night that passed.
