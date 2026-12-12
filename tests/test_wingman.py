@@ -439,6 +439,16 @@ check("the sheet shows that hint for the vibe that is picked", "_contextHint.tex
 check("the context box asks for what the typed-input vibes need, in a line that fits",
       ([h for h in re.findall(r'return @"(.*?)";', _hint) if len(h) > 40 and not h.startswith("Context (optional)")],
        _sheet.index("static UIWindow *gWPWindow;") < _sheet.index("static NSString *WPContextHint")), ([], True))
+# 1.0.65: the user's rule (2026-12-12), a reply always carries an emoji, in the serious vibes too
+_sober = ("WMReplyModeGotYou", "WMReplyModeMyBad", "WMReplyModeKindNo", "WMReplyModeNudge", "WMReplyModeRealTalk",
+          "WMReplyModeJustMe")
+_may_skip = ("none is fine", "none at all", "and none ", "one at most", "one soft one at most")
+check("the serious new vibes always carry one emoji",
+      [m for m in _sober if "one in every reply" not in _briefs[m] or any(x in _briefs[m] for x in _may_skip)], [])
+check("no new vibe is allowed to leave the emoji out",
+      [m for m, b in _briefs.items() if any(x in b for x in _may_skip)], [])
+check("a heavy moment gets one gentle emoji, not none", ("or a heart, or none" in _prompts, "use only one, a gentle one" in _prompts),
+      (False, True))
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 

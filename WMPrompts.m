@@ -108,7 +108,7 @@
          "person would naturally put them (right after the phrase they colour, or at the end), "
          "not the same ones in all three replies. Never a row of the same emoji and never an "
          "emoji in place of a word. In a genuinely heavy moment (grief, illness, an emergency) "
-         "use only a gentle one such as folded hands or a heart, or none. If the STYLE gives "
+         "use only one, a gentle one such as folded hands or a heart. If the STYLE gives "
          "its own emoji instructions (Formal uses none; Emojify, call cards and Photo Opener "
          "have their own), follow those instead.\n\n"
 
@@ -330,8 +330,9 @@
                     "respectful. If I spoke last and they have gone quiet after bad news, this is a gentle check in "
                     "that needs no answer. If nothing in the chat or my context shows them having a hard time, do "
                     "not invent one and do not treat an ordinary story as a wound: answer what they actually said, "
-                    "a question of theirs first, in a warm and caring voice. Emoji: one soft one at most (a heart, a "
-                    "hug, folded hands), none at all for grief or serious illness, and never a laughing or winking "
+                    "a question of theirs first, in a warm and caring voice. Emoji: exactly one in every reply, a "
+                    "soft one (a heart, a hug, folded hands); for grief or serious illness a white heart or folded "
+                    "hands. Never a laughing or winking "
                     "one. Make the three different: one that simply stays with what they feel, one that also says "
                     "something true and good about them that this moment shows (how hard they tried, how much they "
                     "care), and one that makes the small practical offer.";
@@ -358,7 +359,8 @@
                     "favourite, a this or that), each of the three gives a different believable answer so that I "
                     "can send the true one. Never put the answer off to a later message. If nothing in the "
                     "chat or my context shows that I did anything wrong, do not invent a fault: write a warm, easy "
-                    "message instead. Emoji: one at most, a soft one (folded hands, a small sheepish smile), and "
+                    "message instead. Emoji: exactly one in every reply, a soft one (folded hands, a small sheepish "
+                    "smile), and "
                     "never a laughing one when they are hurt. Make the three different: one that is the plain apology "
                     "with nothing dressed up around it (a question of theirs that is waiting still gets its answer "
                     "in all three), one that also puts it right with a specific offer (a new time, a call, making "
@@ -387,7 +389,7 @@
                     "date, warm and respectful of the time we spent; with a friend or family, loving and firm; with "
                     "someone from work, courteous and brief. Only if there is nothing at all that could be declined "
                     "(no ask, no invitation, no plan, no sign of interest), write a warm, plain reply instead. Emoji: "
-                    "one soft one at most (a small smile, folded hands), none is fine, and never a laughing or "
+                    "exactly one in every reply, a soft one (a small smile, folded hands), and never a laughing or "
                     "winking one. Make the three different: one as short and clear as it can be while staying kind, "
                     "one that leads with what I genuinely appreciated, and one that offers the honest alternative or "
                     "the warm goodbye.";
@@ -412,8 +414,8 @@
                     "words and pin down the when. If money is owed, name the amount when the chat gives it and "
                     "suggest the easiest way to settle it, without embarrassing them. If this is someone I am dating "
                     "who has simply not replied, a chase is the wrong move: write one light message with no pressure "
-                    "in it and never mention the silence. Emoji: one at most (a small smile, folded hands), and none "
-                    "with a client or at work unless the chat already uses them. Make the three different: one short "
+                    "in it and never mention the silence. Emoji: exactly one in every reply (a small smile, folded "
+                    "hands), a plain and polite one with a client or at work. Make the three different: one short "
                     "and friendly, one that makes it effortless with a yes or no or a choice of two, and one that is "
                     "firmer and specific about what I need and by when.";
         case WMReplyModeExcuse:
@@ -862,8 +864,9 @@
                     "never gushing, no exclamation mark on every line, and never a line written to impress. Read who "
                     "they are to me (a match, a friend, family, someone from work) and sound the way I would with "
                     "them. If I spoke last, it is the easy next thing I would say, not a repeat. On her profile (no "
-                    "message bubbles) it is a simple, friendly first message about one thing she shared. Emoji: one, "
-                    "two at most, the kind I would really use, and none if my own messages in this chat use none. "
+                    "message bubbles) it is a simple, friendly first message about one thing she shared. Emoji: one "
+                    "in every reply, two at most, the kind I would really use; when my own messages in this chat "
+                    "use none, a single plain one. "
                     "Make the three different in what they do, not in how fancy they are: one that simply answers, "
                     "one that answers and adds a small reaction or a detail the chat or my context gives, and one "
                     "that answers and moves things along (a next step, or the question a real person would ask).";
@@ -922,8 +925,9 @@
                     "you like the others), answer the worry and not just the words: steady, specific and unhurried. "
                     "If nothing serious has been asked, use this style to take the conversation one level deeper: "
                     "one honest thing about me that the chat or my context gives, and one real question about her "
-                    "that shows I have been listening. Emoji: one at most, a calm one (a small smile), and none is "
-                    "fine. Make the three different as described above; when my context gives my answer, they are "
+                    "that shows I have been listening. Emoji: exactly one in every reply, a calm one (a small smile, "
+                    "or a warm one where the chat is already close). Make the three different as described above; "
+                    "when my context gives my answer, they are "
                     "three ways of saying that same true answer: the plain one, one with a line of why, and one "
                     "that ends by asking her the same.";
         case WMReplyModeThinkingOfYou:
@@ -1926,6 +1930,15 @@ static NSString *const kWMMyQuestionOpen =
     check(@"Just Me has no craft block, and what I typed reaches it",
           ![plainOne containsString:@"CRAFT (on top of the style above"] && [plainOne containsString:@"tell her sunday works"]
           && [plainOne containsString:@"WHAT THE REPLY ANSWERS"]);
+    // User rule (2026-12-12): a reply always carries an emoji, in the serious vibes too.
+    BOOL always = YES;
+    WMReplyMode sober[] = { WMReplyModeGotYou, WMReplyModeMyBad, WMReplyModeKindNo, WMReplyModeNudge,
+                            WMReplyModeRealTalk, WMReplyModeJustMe };
+    for (NSUInteger i = 0; i < sizeof(sober) / sizeof(sober[0]); i++) {
+        NSString *b = [self _instructionForMode:sober[i] canSearch:NO];
+        if (![b containsString:@"one in every reply"] || [b containsString:@"none is fine"]) always = NO;
+    }
+    check(@"the serious vibes always carry one emoji", always);
 
     [o insertString:[NSString stringWithFormat:@"vibes: %ld in all, %ld named, %ld with a brief, %ld told what to "
                      "answer, %ld checks failed\n", (long)WMReplyModeCount, (long)named, (long)briefed,
