@@ -1,8 +1,8 @@
 /*  WASettingsUITests.m — the check a person would do by hand, run by the build on the iOS Simulator.
 
     It opens the Settings app, goes to General › Keyboard › Keyboards › Add New Keyboard, and looks for Wingman
-    in that list: the list a phone shows. When Wingman is there it adds the keyboard, opens the app's keyboard
-    check (a text box that asks for the Wingman keyboard) and takes a picture. Every page it passes is
+    in that list: the list a phone shows. When Wingman is there it adds the keyboard, opens a text box in the
+    app, switches to Wingman with the globe key and takes a picture. Every page it passes is
     photographed and its text written down (out/shots/settings-check.txt), so a failure says where it stopped. */
 
 #import <XCTest/XCTest.h>
@@ -107,6 +107,27 @@
     NSString *said = note.exists ? note.label : @"(the keyboard check wrote nothing)";
     [self _say:[NSString stringWithFormat:@"the app's keyboard check: %@", [said stringByReplacingOccurrencesOfString:@"\n" withString:@" / "]]];
     XCTAssertTrue([said containsString:@"iOS has the Wingman keyboard: yes"], @"iOS did not hand the app the Wingman keyboard");
+
+    // Switch keyboards the way a person does, with the globe key, until the letters are gone and Wingman is up.
+    XCUIApplication *home = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];
+    NSPredicate *globeName = [NSPredicate predicateWithFormat:@"label ==[c] %@ OR identifier ==[c] %@", @"Next keyboard", @"Next keyboard"];
+    BOOL ran = NO;
+    for (int press = 1; press <= 3 && !ran; press++) {
+        XCUIElement *globe = nil;
+        for (XCUIApplication *where in @[ app, home ]) {
+            XCUIElement *e = [where.buttons matchingPredicate:globeName].firstMatch;
+            if (e.exists) { globe = e; break; }
+        }
+        if (!globe) { [self _say:@"the globe key was not found"]; break; }
+        [globe tap];
+        sleep(6);
+        [self _shot:[NSString stringWithFormat:@"s7-after-globe-%d", press]];
+        NSString *now = note.exists ? note.label : @"";
+        ran = [now containsString:@"the keyboard has run: yes"];
+        [self _say:[NSString stringWithFormat:@"globe key pressed %d time(s): letter keys on screen: %@, the Wingman keyboard has run: %@",
+                    press, app.keys[@"Q"].exists || app.keys[@"q"].exists ? @"yes" : @"no", ran ? @"yes" : @"no"]];
+    }
+    XCTAssertTrue(ran, @"the Wingman keyboard did not say it ran");
 }
 
 @end

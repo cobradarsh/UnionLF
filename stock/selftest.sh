@@ -12,11 +12,13 @@ mkdir -p out/shots
 # holds a folding iPhone is not taken first: its two screens need a display number for every picture.
 DEV=$(xcrun simctl list devices available -j | python3 -c '
 import json, re, sys
-want = sys.argv[1]
+want, want_os = sys.argv[1], sys.argv[2]         # want_os: "" = the newest, or a version such as 27.0
 d = json.load(sys.stdin)["devices"]
 def version(runtime):                       # ...SimRuntime.iOS-27-2 -> (27, 2)
     return tuple(int(n) for n in re.findall(r"[0-9]+", runtime.rsplit(".", 1)[-1]))
 phones = [(version(rt), dev) for rt in d if "iOS" in rt for dev in d[rt] if dev["name"].startswith("iPhone")]
+if want_os:
+    phones = [p for p in phones if ".".join(str(n) for n in p[0]) == want_os]
 phones.sort(key=lambda p: p[0], reverse=True)
 best = None
 for ok in (lambda n: want in n, lambda n: "Duo" not in n and "Fold" not in n, lambda n: True):
@@ -25,8 +27,9 @@ for ok in (lambda n: want in n, lambda n: "Duo" not in n and "Fold" not in n, la
             best = dev["udid"]
             break
     if best: break
-print(best or "")' "${WA_SIM_DEVICE:-Pro Max}")
-[ -n "$DEV" ] || { echo "no iPhone simulator on this machine"; xcrun simctl list devices available; exit 1; }
+print(best or "")' "${WA_SIM_DEVICE:-Pro Max}" "${WA_SIM_OS:-}")
+[ -n "$DEV" ] || { echo "no iPhone simulator on this machine${WA_SIM_OS:+ with iOS $WA_SIM_OS}"; xcrun simctl list devices available; exit 1; }
+xcrun simctl list devices available | grep -B40 "$DEV" | grep "^-- " | tail -1 | tee out/shots/ios.txt || true   # which iOS it runs
 xcrun simctl list devices available | grep "$DEV" | tee out/shots/device.txt || true      # which iPhone the pictures are of
 
 xcrun simctl boot "$DEV" || true
@@ -106,6 +109,7 @@ cat out/shots/settings-check.txt 2>/dev/null || echo "NOTE: the Settings check w
 cp "$DATA/Documents/keyboard-check.txt" out/shots/keyboard-check.txt 2>/dev/null || true
 echo "what iOS logged about the keyboard ($(wc -l < out/shots/keyboard-log.txt) lines, the last 30):"
 tail -30 out/shots/keyboard-log.txt | cut -c1-320
+ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i wingman | sed 's/^/crash report: /' || true
 grep -q "^Wingman is in the list of keyboards: yes" out/shots/settings-check.txt 2>/dev/null \
   || echo "NOTE: Settings did not list the Wingman keyboard in this Simulator, or the check did not get that far"
 xcrun simctl shutdown "$DEV" || true

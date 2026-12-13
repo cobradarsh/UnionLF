@@ -18,6 +18,10 @@ on:
       - '.github/workflows/stock.yml'
   workflow_dispatch:
     inputs:
+      sim_os:
+        description: 'iOS version of the Simulator for the self-test (e.g. 27.0); empty = the newest'
+        required: false
+        default: ''
       runner:
         description: Build machine (xcode-27 or macos-latest)
         default: xcode-27
@@ -60,6 +64,8 @@ jobs:
           path: stock/out/*.ipa
 
       - name: Self-test on the iOS Simulator
+        env:
+          WA_SIM_OS: ${{ inputs.sim_os }}
         run: bash stock/selftest.sh
 
       - name: Upload self-test output and screen pictures (always)

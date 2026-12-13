@@ -130,7 +130,7 @@ static NSString *WAKeyboardsFromApps(void) {
     NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     [text writeToFile:[doc stringByAppendingPathComponent:@"keyboard-check.txt"] atomically:YES
              encoding:NSUTF8StringEncoding error:NULL];
-    if (++_seconds > 20) return;
+    if (++_seconds > 60) return;
     __weak typeof(self) weak = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weak _look]; });
 }
