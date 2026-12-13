@@ -113,6 +113,16 @@
     UIImage *cut = [WAShots image:sample withoutBottom:0.4];
     check(@"cutting the keyboard off keeps the top 60%",
           fabs((double)CGImageGetHeight(cut.CGImage) - 0.6 * (double)CGImageGetHeight(sample.CGImage)) < 2);
+    UIGraphicsImageRenderer *solidRenderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(96, 96)];
+    UIImage *solidWhite = [solidRenderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [UIColor.whiteColor setFill]; [ctx fillRect:CGRectMake(0, 0, 96, 96)];
+    }];
+    UIImage *solidBlack = [solidRenderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [UIColor.blackColor setFill]; [ctx fillRect:CGRectMake(0, 0, 96, 96)];
+    }];
+    check(@"a solid white screenshot is rejected", [[WAShots validationProblemForImage:solidWhite] containsString:@"blank"]);
+    check(@"a solid black screenshot is rejected", [[WAShots validationProblemForImage:solidBlack] containsString:@"blank"]);
+    check(@"the real sample chat passes blank-frame validation", [WAShots validationProblemForImage:sample] == nil);
 
     CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
     NSMutableString *readerView = [NSMutableString string];        // every line the reader found and what it took it for

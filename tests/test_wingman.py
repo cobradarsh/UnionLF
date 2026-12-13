@@ -277,6 +277,49 @@ _pv = re.search(r'MARKETING_VERSION: "(.*?)"', _read("stock/project.yml")).group
 _hv = re.search(r'#define WA_VERSION @"(.*?)"', _read("stock/Shared/WAShared.h")).group(1)
 check("stock app version is the same in project.yml and WAShared.h", _pv, _hv)
 
+# ───────────────────────── 6b. stock screenshot validation ─────────────────────────
+print("\n6b. Stock iPhone app: blank screenshots fail closed")
+def blank_verdict(pixels, side=48):
+    """The fixed-sample decision in +[WAShots validationProblemForImage:]."""
+    buckets = [0] * 512
+    total = total2 = edge_total = 0.0
+    low, high, edge_count = 255.0, 0.0, 0
+    for y in range(side):
+        for x in range(side):
+            r, g, b = pixels[y * side + x]
+            lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            total += lum; total2 += lum * lum
+            low, high = min(low, lum), max(high, lum)
+            buckets[((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5)] += 1
+            for q in ((y * side + x + 1) if x + 1 < side else None,
+                      ((y + 1) * side + x) if y + 1 < side else None):
+                if q is None: continue
+                qr, qg, qb = pixels[q]
+                edge_total += abs(lum - (0.2126 * qr + 0.7152 * qg + 0.0722 * qb)); edge_count += 1
+    n = side * side
+    mean = total / n
+    variance = max(0, total2 / n - mean * mean)
+    edge_mean = edge_total / edge_count if edge_count else 0
+    return (high - low < 18 and variance < 40 and edge_mean < 1.5) or (max(buckets) / n > 0.985 and edge_mean < 1.0)
+
+check("solid white is blank", blank_verdict([(255, 255, 255)] * (48 * 48)), True)
+check("solid black is blank", blank_verdict([(0, 0, 0)] * (48 * 48)), True)
+_almost_white = [(255, 255, 255)] * (48 * 48)
+_almost_white[:8] = [(240, 240, 240)] * 8
+check("a nearly solid protected capture is blank", blank_verdict(_almost_white), True)
+check("a two-tone chat is not blank", blank_verdict([(255, 255, 255)] * (48 * 24) + [(35, 35, 40)] * (48 * 24)), False)
+_gradient = [(x * 5, x * 5, x * 5) for y in range(48) for x in range(48)]
+check("a shaded profile photo is not blank", blank_verdict(_gradient), False)
+_shotsrc, _panel, _engine = _read("stock/Shared/WAShots.m"), _read("stock/Shared/WAPanel.m"), _read("stock/Shared/WAEngine.m")
+check("Photos loads request the current original and ignore degraded results",
+      ("PHImageRequestOptionsVersionCurrent" in _shotsrc, "PHImageResultIsDegradedKey" in _shotsrc), (True, True))
+check("the cropped image is validated too",
+      _panel.index("withoutBottom:share") < _panel.index("validationProblemForImage:img]"), True)
+check("a blank newest screenshot never falls back to an older chat",
+      "if (!frames.count || newest.loadProblem.length)" in _panel, True)
+check("the engine rejects a blank frame before OCR or the API",
+      _engine.index("validationProblemForImage:frame") < _engine.index("generateRepliesWithProvider"), True)
+
 # ───────────────────────── 7. which message a reply answers ─────────────────────────
 def standing_of(transcript):
     """+[WMPrompts _standingOf:] line for line: who spoke last, what is still open."""

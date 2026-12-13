@@ -74,6 +74,11 @@ static NSString *const kWACapVersionKey = @"wa.ocrCapVersion";
               photoStyle:(NSInteger)photoStyle
                 progress:(void(^)(NSString *))progress
               completion:(void(^)(NSArray<NSString *> *, NSString *))done {
+    // Last gate before Vision or a paid API request: a protected/blank capture is not reply context.
+    for (UIImage *frame in frames) {
+        NSString *problem = [WAShots validationProblemForImage:frame];
+        if (problem) { if (done) done(nil, problem); return; }
+    }
     WMSettings *s = [WMSettings shared];
     [s reload];
     WMAPIProvider provider = s.provider;

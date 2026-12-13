@@ -12,7 +12,7 @@
 #import "Wingman.h"
 #import <Photos/Photos.h>
 
-#define WA_VERSION @"1.0.3"      // keep in step with MARKETING_VERSION in project.yml
+#define WA_VERSION @"1.0.4"      // keep in step with MARKETING_VERSION in project.yml
 
 // ── colours: the palette of the Wingman Plus sheet ──
 UIColor *WAHex(uint32_t rgb);
@@ -61,6 +61,7 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
 @property (nonatomic, strong) NSDate *date;
 @property (nonatomic) BOOL isScreenshot;
 @property (nonatomic, strong) UIImage *image;            // filled by loadImagesFor:
+@property (nonatomic, copy) NSString *loadProblem;       // set when Photos loading or image validation rejects it
 @end
 
 @interface WAShots : NSObject
@@ -70,7 +71,9 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
 + (void)requestAccess:(void(^)(PHAuthorizationStatus status))done;
 + (NSArray<WAShot *> *)latest:(NSInteger)count;          // newest first; screenshots when there are any
 + (void)thumbnailFor:(WAShot *)shot side:(CGFloat)side completion:(void(^)(UIImage *image))done;
-// Loads the full-size picture into each shot; hands back the ones that opened, oldest first.
+// nil = usable. Blank/near-solid images are rejected before OCR or an API request.
++ (NSString *)validationProblemForImage:(UIImage *)image;
+// Loads full-size, current, non-degraded pictures; hands back usable ones, oldest first.
 + (void)loadImagesFor:(NSArray<WAShot *> *)shots completion:(void(^)(NSArray<WAShot *> *loaded))done;
 + (UIImage *)image:(UIImage *)image withoutBottom:(CGFloat)fraction;   // cut the keyboard off a screenshot
 @end

@@ -409,11 +409,15 @@ static NSUInteger WAComposedLength(NSString *s) {
     NSString *ident = first.asset.localIdentifier;
     if (!first) { _thumb.image = nil; _thumbID = nil; }
     else if (![ident isEqualToString:_thumbID]) {
+        _status = nil;                              // a new screenshot clears the previous capture error
         _thumbID = ident;
         __weak WAPanel *weak = self;
         [WAShots thumbnailFor:first side:30 completion:^(UIImage *image) {
             WAPanel *me = weak;
-            if (me && [me->_thumbID isEqualToString:ident]) me->_thumb.image = image;
+            if (me && [me->_thumbID isEqualToString:ident]) {
+                me->_thumb.image = image;
+                [me _refreshLabels];
+            }
         }];
     }
     [self _refreshLabels];
@@ -435,6 +439,10 @@ static NSUInteger WAComposedLength(NSString *s) {
     } else if (!first) {
         t1 = @"No screenshot yet";
         hint = @"Take a screenshot of the chat, then come back here.";
+    } else if (first.loadProblem.length) {
+        t1 = @"Screenshot cannot be used";
+        c1 = WA_ERROR;
+        hint = first.loadProblem;
     } else {
         NSString *noun = first.isScreenshot ? @"Screenshot" : @"Latest picture";
         t1 = (_shots.count > 1)
@@ -637,14 +645,28 @@ static NSUInteger WAComposedLength(NSString *s) {
             shot.image = nil;
             if (!img) continue;
             if (share > 0 && [self _wasVisibleAt:shot.date]) { img = [WAShots image:img withoutBottom:share]; cut++; }
+            NSString *problem = [WAShots validationProblemForImage:img];
+            if (problem) { shot.loadProblem = problem; continue; }
             [frames addObject:img];
         }
-        if (!frames.count) {
+        WAShot *newest = self->_shots.firstObject;
+        NSString *problem = newest.loadProblem;
+        if (!problem.length) {
+            for (WAShot *shot in self->_shots) if (shot.loadProblem.length) { problem = shot.loadProblem; break; }
+        }
+        // Never replace a blank newest capture with an older conversation. For multi-screen capture, usable
+        // additional frames may still be used when the newest frame itself is good.
+        if (!frames.count || newest.loadProblem.length) {
             self->_busy = NO;
             [self _styleBottom];
-            [self _say:@"Could not open the screenshot. Try taking it again." color:WA_ERROR];
+            [self _say:(problem.length ? problem : @"Could not open the screenshot. Try taking it again, or use Typed.")
+                 color:WA_ERROR];
             return;
         }
+        if (loaded.count < self->_shots.count)
+            [WAStore log:[NSString stringWithFormat:@"rejected %lu unreadable or blank selected screenshot%@",
+                          (unsigned long)(self->_shots.count - loaded.count),
+                          self->_shots.count - loaded.count == 1 ? @"" : @"s"]];
         if (cut) [WAStore log:[NSString stringWithFormat:@"keyboard cut off %ld of %lu screenshots",
                                (long)cut, (unsigned long)frames.count]];
         [self _runWithFrames:frames draft:draft];

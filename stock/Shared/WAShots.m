@@ -5,6 +5,7 @@
     The permission question itself can only be asked by the app, not by the keyboard.                      */
 
 #import "WAShared.h"
+#import <string.h>
 
 @implementation WAShot
 @end
@@ -65,15 +66,81 @@
     o.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;   // one callback, not two
     o.resizeMode = PHImageRequestOptionsResizeModeFast;
     o.networkAccessAllowed = NO;
+    o.version = PHImageRequestOptionsVersionCurrent;
     CGFloat px = side * [UIScreen mainScreen].scale;
     [[PHImageManager defaultManager] requestImageForAsset:shot.asset targetSize:CGSizeMake(px, px * 2.2)
                                               contentMode:PHImageContentModeAspectFill options:o
                                             resultHandler:^(UIImage *image, NSDictionary *info) {
-        dispatch_async(dispatch_get_main_queue(), ^{ if (done) done(image); });
+        BOOL degraded = [info[PHImageResultIsDegradedKey] boolValue];
+        BOOL cancelled = [info[PHImageCancelledKey] boolValue];
+        NSError *error = info[PHImageErrorKey];
+        UIImage *usable = nil;
+        NSString *problem = nil;
+        if (image && !degraded && !cancelled && !error) {
+            problem = [self validationProblemForImage:image];
+            if (!problem) usable = image;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (problem) shot.loadProblem = problem;
+            else if (usable) shot.loadProblem = nil;
+            if (done) done(usable);
+        });
     }];
 }
 
-// Full-size pictures, oldest first (the order WMOCR merges frames in).
++ (NSString *)validationProblemForImage:(UIImage *)image {
+    CGImageRef cg = image.CGImage;
+    if (!cg) return @"The screenshot could not be opened. Take it again, or use Typed.";
+    size_t w = CGImageGetWidth(cg), h = CGImageGetHeight(cg);
+    if (w < 64 || h < 64) return @"The screenshot is too small to read. Take it again, or use Typed.";
+
+    // A fixed 48 x 48 sample is enough to reject a solid/near-solid protected capture and costs only a few KB.
+    enum { side = 48, count = side * side };
+    uint8_t px[count * 4];
+    memset(px, 0, sizeof(px));
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = space ? CGBitmapContextCreate(px, side, side, 8, side * 4, space,
+        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big) : NULL;
+    if (space) CGColorSpaceRelease(space);
+    if (!c) return @"The screenshot could not be checked. Try opening it in the Wingman app first.";
+    CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
+    CGContextDrawImage(c, CGRectMake(0, 0, side, side), cg);
+    CGContextRelease(c);
+
+    NSUInteger buckets[512] = {0};
+    double sum = 0, sumSq = 0, edgeTotal = 0, low = 255, high = 0;
+    NSUInteger edgeCount = 0;
+    for (NSUInteger y = 0; y < side; y++) {
+        for (NSUInteger x = 0; x < side; x++) {
+            NSUInteger i = y * side + x, p = i * 4;
+            uint8_t r = px[p], g = px[p + 1], b = px[p + 2];
+            double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            sum += lum; sumSq += lum * lum;
+            low = MIN(low, lum); high = MAX(high, lum);
+            buckets[((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5)]++;
+            if (x + 1 < side) {
+                uint8_t *q = px + p + 4;
+                edgeTotal += fabs(lum - (0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2])); edgeCount++;
+            }
+            if (y + 1 < side) {
+                uint8_t *q = px + p + side * 4;
+                edgeTotal += fabs(lum - (0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2])); edgeCount++;
+            }
+        }
+    }
+    double mean = sum / count;
+    double variance = MAX(0, sumSq / count - mean * mean);
+    double edgeMean = edgeCount ? edgeTotal / edgeCount : 0;
+    NSUInteger dominant = 0;
+    for (NSUInteger i = 0; i < 512; i++) dominant = MAX(dominant, buckets[i]);
+    BOOL solid = high - low < 18 && variance < 40 && edgeMean < 1.5;
+    BOOL nearlySolid = (double)dominant / count > 0.985 && edgeMean < 1.0;
+    if (solid || nearlySolid)
+        return @"This screenshot looks blank. Check it in Photos; if it is blank there too, the app did not allow its contents to be captured. Use Typed instead.";
+    return nil;
+}
+
+// Full-size pictures, oldest first (the order WMOCR merges frames in). Blank and failed loads stay out of the result.
 + (void)loadImagesFor:(NSArray<WAShot *> *)shots completion:(void(^)(NSArray<WAShot *> *))done {
     NSArray<WAShot *> *ordered = [shots sortedArrayUsingComparator:^NSComparisonResult(WAShot *a, WAShot *b) {
         return [a.date compare:b.date];
@@ -88,11 +155,28 @@
                 o.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
                 o.resizeMode = PHImageRequestOptionsResizeModeNone;
                 o.networkAccessAllowed = YES;
+                o.version = PHImageRequestOptionsVersionCurrent;
                 __block UIImage *got = nil;
+                __block NSString *problem = nil;
                 [[PHImageManager defaultManager] requestImageForAsset:s.asset targetSize:PHImageManagerMaximumSize
                                                           contentMode:PHImageContentModeDefault options:o
-                                                        resultHandler:^(UIImage *image, NSDictionary *info) { got = image; }];
-                if (got) { s.image = got; [loaded addObject:s]; }
+                                                        resultHandler:^(UIImage *image, NSDictionary *info) {
+                    BOOL degraded = [info[PHImageResultIsDegradedKey] boolValue];
+                    BOOL cancelled = [info[PHImageCancelledKey] boolValue];
+                    NSError *error = info[PHImageErrorKey];
+                    if (degraded || cancelled) return;
+                    if (image && !error) got = image;
+                    else if (error) problem = @"Photos could not open the original screenshot. Make sure it is downloaded to this iPhone, then try again.";
+                }];
+                if (got) problem = [self validationProblemForImage:got];
+                if (got && !problem) {
+                    s.image = got;
+                    s.loadProblem = nil;
+                    [loaded addObject:s];
+                } else {
+                    s.image = nil;
+                    s.loadProblem = problem ?: @"The screenshot could not be opened. Take it again, or use Typed.";
+                }
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{ if (done) done(loaded); });

@@ -10,6 +10,11 @@ same chat reader, same AI calls), reached a different way, because an app cannot
 
 `Typed` on the keyboard writes from what is in the message box alone, for screens that cannot be captured.
 
+Version 1.0.4 checks the full-quality image from Photos and checks it again after any keyboard crop. Solid or
+near-solid screenshots are rejected before OCR or an AI request, with a message to inspect the image in Photos.
+If the newest selected capture is blank, Wingman never substitutes an older conversation. This detects a blocked
+capture; a stock app cannot recover content that is already blank in Photos. Use `Typed` for that screen.
+
 ## Layout
 
 | Folder | What it is |
