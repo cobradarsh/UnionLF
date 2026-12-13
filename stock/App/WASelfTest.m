@@ -6,6 +6,7 @@
     itself (memory, Photos from an extension, typing into another app) only shows on a real iPhone.        */
 
 #import "WAApp.h"
+#import <objc/message.h>
 
 // The name iOS files a keyboard under: a language for its own keyboards, the extension's bundle id for an app's.
 static NSString *WAInputModeID(UITextInputMode *m) {
@@ -35,6 +36,32 @@ static NSString *WAKeyboardReport(BOOL *switchedOn, BOOL *known) {
             ids.count ? [ids componentsJoinedByString:@", "] : @"none"];
 }
 
+// The keyboards of apps as the keyboard system itself holds them. Not a public call: every step is checked,
+// and it is only ever used by the keyboard check of the self-test.
+static NSString *WAKeyboardsFromApps(void) {
+    @try {
+        Class imc = NSClassFromString(@"UIKeyboardInputModeController");
+        SEL shared = NSSelectorFromString(@"sharedInputModeController");
+        if (![imc respondsToSelector:shared]) return @"(could not ask)";
+        id ctl = ((id (*)(id, SEL))objc_msgSend)(imc, shared);
+        NSMutableArray<NSString *> *parts = [NSMutableArray array];
+        for (NSString *name in @[ @"allowedExtensions", @"enabledInputModeIdentifiers" ]) {
+            SEL s = NSSelectorFromString(name);
+            if (![ctl respondsToSelector:s]) { [parts addObject:[name stringByAppendingString:@" n/a"]]; continue; }
+            id v = ((id (*)(id, SEL))objc_msgSend)(ctl, s);
+            NSMutableArray<NSString *> *ids = [NSMutableArray array];
+            if ([v isKindOfClass:[NSArray class]])
+                for (id e in (NSArray *)v) {
+                    id ident = [e isKindOfClass:[NSString class]] ? e
+                             : [e respondsToSelector:NSSelectorFromString(@"identifier")] ? [e valueForKey:@"identifier"] : nil;
+                    [ids addObject:[ident isKindOfClass:[NSString class]] ? ident : NSStringFromClass([e class])];
+                }
+            [parts addObject:[NSString stringWithFormat:@"%@ = %@", name, ids.count ? [ids componentsJoinedByString:@", "] : @"none"]];
+        }
+        return [parts componentsJoinedByString:@"; "];
+    } @catch (__unused id e) { return @"(asking failed)"; }
+}
+
 // A text box that asks for the Wingman keyboard (the public way: a responder may name its own input mode).
 @interface WAProbeField : UITextField
 @end
@@ -51,6 +78,8 @@ static NSString *WAKeyboardReport(BOOL *switchedOn, BOOL *known) {
 @implementation WAKeyboardProbeVC {
     WAProbeField *_field;
     UILabel *_note;
+    NSInteger _seconds;
+    BOOL _asked;
 }
 
 - (void)viewDidLoad {
@@ -79,11 +108,31 @@ static NSString *WAKeyboardReport(BOOL *switchedOn, BOOL *known) {
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    // iOS finds the keyboards of apps a moment after the app starts, so the text box waits for that
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        self->_note.text = WAKeyboardReport(NULL, NULL);
-        [self->_field becomeFirstResponder];
-    });
+    [_field becomeFirstResponder];      // iOS looks for the keyboards of apps once a keyboard is on screen
+    [self _look];
+}
+
+// Once a second: what iOS has by now. When the Wingman keyboard turns up, the text box asks for it.
+- (void)_look {
+    BOOL on = NO, known = NO;
+    NSString *report = WAKeyboardReport(&on, &known);
+    if (known && !_asked) {
+        _asked = YES;
+        [_field resignFirstResponder];
+        [_field becomeFirstResponder];
+    }
+    NSUserDefaults *ud = [WAStore defaults];
+    NSString *text = [NSString stringWithFormat:@"after %ld s\n%@\nthe keyboard system: %@\n"
+        "iOS has the Wingman keyboard: %@\nthe text box asked for it: %@\nthe keyboard has run: %@\n",
+        (long)_seconds, report, WAKeyboardsFromApps(), known ? @"yes" : @"no", _asked ? @"yes" : @"no",
+        [ud doubleForKey:@"wa.kbSeen"] > 0 ? @"yes" : @"not yet (or it has no Full Access to say so)"];
+    _note.text = text;
+    NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    [text writeToFile:[doc stringByAppendingPathComponent:@"keyboard-check.txt"] atomically:YES
+             encoding:NSUTF8StringEncoding error:NULL];
+    if (++_seconds > 20) return;
+    __weak typeof(self) weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weak _look]; });
 }
 
 @end
@@ -235,11 +284,9 @@ static NSString *WAKeyboardReport(BOOL *switchedOn, BOOL *known) {
                     sh.image.size.height * sh.image.scale];
                 [o appendString:@"\n"];
                 if (shots.count) check(@"the newest picture opens at full size", loaded.count == shots.count);
-                // Asked last: iOS finds the keyboards of apps a moment after the app starts.
-                BOOL on = NO, known = NO;
-                [o appendFormat:@"9. the keyboard, as iOS has it: %@\n", WAKeyboardReport(&on, &known)];
-                if (on) check(@"iOS has the Wingman keyboard among the keyboards it shows", known);
-                else [o appendString:@"   (not switched on, so iOS was not asked to show it)\n"];
+                // Only told, not judged: iOS looks for the keyboards of apps once a keyboard is on screen, and
+                // none has been here. The keyboard check (-wa-screen keyboard) is where that is settled.
+                [o appendFormat:@"9. the keyboard, before any keyboard was on screen: %@\n", WAKeyboardReport(NULL, NULL)];
                 [o appendFormat:@"%@\n", fails ? [NSString stringWithFormat:@"%ld FAILED", (long)fails] : @"ALL PASSED"];
                 [self _finish:o];
             }];

@@ -353,10 +353,9 @@ check("the app says so when a signing tool removed its keyboard",
 check("the status text names the profile the app and the keyboard were signed with",
       _home.count("signingNoteForBundle:"), 2)
 check("the self-test switches the keyboard on, asks iOS for it and photographs it open",
-      ("defaults write -g AppleKeyboards" in _self, "shot 6-keyboard-open light -wa-screen keyboard" in _self,
-       "iOS has the Wingman keyboard among the keyboards it shows" in _read("stock/App/WASelfTest.m")),
+      ("defaults write -g AppleKeyboards" in _self, "shot 6-keyboard-early light -wa-screen keyboard" in _self,
+       "iOS has the Wingman keyboard: %@" in _read("stock/App/WASelfTest.m")),
       (True, True, True))
-check("the self-test photographs the app's page in Settings", "shot 7-settings-app light -wa-screen settings" in _self, True)
 check("a blank small picture keeps its warning across refreshes",
       "first.loadProblem.length || _thumbProblem.length" in _panel, True)
 

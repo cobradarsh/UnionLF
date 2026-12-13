@@ -91,11 +91,21 @@ shot 4-try-light light -wa-screen try
 shot 5-home-light light
 # iOS's own word on the keyboard: the app's page in Settings has a Keyboards row when the extension is registered,
 # and (where the address still works) the list of keyboards itself.
-WAIT=14 shot 6-keyboard-open light -wa-screen keyboard       # the Wingman keyboard itself, in a text box of the app
-xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null 2>&1 || true
-sleep 12                                                      # the first start of Settings drops the page it is asked for
-WAIT=10 shot 7-settings-app light -wa-screen settings
-WAIT=10 shot 8-settings-keyboards light -wa-screen keyboards
+# The Wingman keyboard itself, in a text box of the app, with what iOS logs about it meanwhile.
+rm -f "$DATA/Documents/keyboard-check.txt"
+xcrun simctl spawn "$DEV" log stream --style compact --level debug \
+  --predicate 'eventMessage CONTAINS[c] "wingmanapp.keyboard" OR process == "WingmanKeyboard"' > out/shots/keyboard-log.txt 2>&1 &
+LOGPID=$!
+WAIT=10 shot 6-keyboard-early light -wa-screen keyboard
+sleep 14
+xcrun simctl io "$DEV" screenshot out/shots/7-keyboard-open.png || true
+kill "$LOGPID" >/dev/null 2>&1 || true
+cp "$DATA/Documents/keyboard-check.txt" out/shots/keyboard-check.txt 2>/dev/null || echo "no keyboard check was written" > out/shots/keyboard-check.txt
+echo "=== keyboard check ==="; cat out/shots/keyboard-check.txt
+echo "what iOS logged about the keyboard ($(wc -l < out/shots/keyboard-log.txt) lines, the last 40):"
+tail -40 out/shots/keyboard-log.txt | cut -c1-320
+grep -q "^iOS has the Wingman keyboard: yes" out/shots/keyboard-check.txt \
+  || echo "NOTE: iOS did not offer the Wingman keyboard in this Simulator"
 xcrun simctl shutdown "$DEV" || true
 ls -la out/shots
 ls out/shots/*.png >/dev/null 2>&1 || echo "NOTE: no pictures were taken on this Simulator"

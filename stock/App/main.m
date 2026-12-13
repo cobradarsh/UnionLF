@@ -40,15 +40,6 @@
         [nav pushViewController:t animated:NO];
     }
     if ([screen isEqualToString:@"keyboard"]) [nav pushViewController:[WAKeyboardProbeVC new] animated:NO];
-    // "settings": the app's own page in Settings, which has a Keyboards row when iOS registered the keyboard.
-    // "keyboards": the list of keyboards itself, by an address that not every iOS still answers.
-    NSString *address = [screen isEqualToString:@"settings"] ? UIApplicationOpenSettingsURLString
-                      : [screen isEqualToString:@"keyboards"] ? @"prefs:root=General&path=Keyboard/KEYBOARDS" : nil;
-    if (address)
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            NSURL *u = [NSURL URLWithString:address];
-            if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
-        });
     if ([args boolForKey:@"wa-selftest"]) [WASelfTest run];
 }
 
