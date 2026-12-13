@@ -6,7 +6,87 @@
     itself (memory, Photos from an extension, typing into another app) only shows on a real iPhone.        */
 
 #import "WAApp.h"
-#import <objc/message.h>
+
+// The name iOS files a keyboard under: a language for its own keyboards, the extension's bundle id for an app's.
+static NSString *WAInputModeID(UITextInputMode *m) {
+    @try {
+        id v = [m valueForKey:@"identifier"];
+        return [v isKindOfClass:[NSString class]] ? v : (m.primaryLanguage ?: @"?");
+    } @catch (__unused id e) { return m.primaryLanguage ?: @"?"; }
+}
+
+// Is the Wingman keyboard switched on (the list Settings keeps), and does iOS have it among the keyboards it
+// will actually show? The second is only true when iOS registered the extension of this copy of the app.
+static NSString *WAKeyboardReport(BOOL *switchedOn, BOOL *known) {
+    NSString *want = [WAStore keyboardBundle].bundleIdentifier;
+    BOOL on = NO, has = NO;
+    id list = [[NSUserDefaults standardUserDefaults] objectForKey:@"AppleKeyboards"];
+    if ([list isKindOfClass:[NSArray class]])
+        for (id k in (NSArray *)list) if ([k isKindOfClass:[NSString class]] && want.length && [k hasPrefix:want]) on = YES;
+    NSMutableArray<NSString *> *ids = [NSMutableArray array];
+    for (UITextInputMode *m in [UITextInputMode activeInputModes]) {
+        NSString *ident = WAInputModeID(m);
+        [ids addObject:ident];
+        if (want.length && [ident isEqualToString:want]) has = YES;
+    }
+    if (switchedOn) *switchedOn = on;
+    if (known) *known = has;
+    return [NSString stringWithFormat:@"switched on in Settings: %@; keyboards iOS will show: %@", on ? @"yes" : @"no",
+            ids.count ? [ids componentsJoinedByString:@", "] : @"none"];
+}
+
+// A text box that asks for the Wingman keyboard (the public way: a responder may name its own input mode).
+@interface WAProbeField : UITextField
+@end
+
+@implementation WAProbeField
+- (UITextInputMode *)textInputMode {
+    NSString *want = [WAStore keyboardBundle].bundleIdentifier;
+    for (UITextInputMode *m in [UITextInputMode activeInputModes])
+        if (want.length && [WAInputModeID(m) isEqualToString:want]) return m;
+    return [super textInputMode];
+}
+@end
+
+@implementation WAKeyboardProbeVC {
+    WAProbeField *_field;
+    UILabel *_note;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Keyboard check";
+    self.view.backgroundColor = WA_BG;
+    _field = [WAProbeField new];
+    _field.borderStyle = UITextBorderStyleRoundedRect;
+    _field.placeholder = @"A text box that asks for the Wingman keyboard";
+    _note = [UILabel new];
+    _note.numberOfLines = 0;
+    _note.font = [UIFont systemFontOfSize:13];
+    _note.textColor = WA_SUBTEXT;
+    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[ _field, _note ]];
+    st.axis = UILayoutConstraintAxisVertical;
+    st.spacing = 12;
+    st.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:st];
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [st.topAnchor constraintEqualToAnchor:g.topAnchor constant:16],
+        [st.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:20],
+        [st.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-20],
+    ]];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    // iOS finds the keyboards of apps a moment after the app starts, so the text box waits for that
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        self->_note.text = WAKeyboardReport(NULL, NULL);
+        [self->_field becomeFirstResponder];
+    });
+}
+
+@end
 
 @implementation WASelfTest
 
@@ -46,23 +126,6 @@
           [[kb.infoDictionary valueForKeyPath:@"NSExtension.NSExtensionAttributes.RequestsOpenAccess"] boolValue]);
     check(@"keyboard and app name the same App Group",
           [kb.infoDictionary[@"WAAppGroup"] isEqual:[NSBundle mainBundle].infoDictionary[@"WAAppGroup"]]);
-
-    // Does iOS itself know the keyboard? Asked the way Settings asks; this is not a public call, so every step
-    // is checked and the answer is printed, not counted as a pass or a fail.
-    @try {
-        Class imc = NSClassFromString(@"UIKeyboardInputModeController");
-        SEL shared = NSSelectorFromString(@"sharedInputModeController"), allowed = NSSelectorFromString(@"allowedExtensions");
-        id ctl = [imc respondsToSelector:shared] ? ((id (*)(id, SEL))objc_msgSend)(imc, shared) : nil;
-        id exts = [ctl respondsToSelector:allowed] ? ((id (*)(id, SEL))objc_msgSend)(ctl, allowed) : nil;
-        NSMutableArray<NSString *> *ids = [NSMutableArray array];
-        if ([exts isKindOfClass:[NSArray class]])
-            for (id e in (NSArray *)exts) {
-                id ident = [e respondsToSelector:@selector(identifier)] ? [e performSelector:@selector(identifier)] : nil;
-                if ([ident isKindOfClass:[NSString class]]) [ids addObject:ident];
-            }
-        [o appendFormat:@"   keyboards iOS knows from apps: %@%@\n", ctl ? @"" : @"(could not ask) ",
-            ids.count ? [ids componentsJoinedByString:@", "] : @"none reported"];
-    } @catch (__unused id e) { [o appendString:@"   keyboards iOS knows from apps: (asking failed)\n"]; }
 
     // 2. settings
     [o appendString:@"2. settings\n"];
@@ -172,6 +235,11 @@
                     sh.image.size.height * sh.image.scale];
                 [o appendString:@"\n"];
                 if (shots.count) check(@"the newest picture opens at full size", loaded.count == shots.count);
+                // Asked last: iOS finds the keyboards of apps a moment after the app starts.
+                BOOL on = NO, known = NO;
+                [o appendFormat:@"9. the keyboard, as iOS has it: %@\n", WAKeyboardReport(&on, &known)];
+                if (on) check(@"iOS has the Wingman keyboard among the keyboards it shows", known);
+                else [o appendString:@"   (not switched on, so iOS was not asked to show it)\n"];
                 [o appendFormat:@"%@\n", fails ? [NSString stringWithFormat:@"%ld FAILED", (long)fails] : @"ALL PASSED"];
                 [self _finish:o];
             }];

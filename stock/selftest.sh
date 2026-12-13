@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs the app on the iOS Simulator: the self-test (out/selftest.txt) and pictures of its screens (out/shots).
-# The keyboard extension itself is not exercised here; see stock/README.md.
+# The keyboard is switched on the way Settings does it and opened once in a text box of the app, so the pictures
+# show that iOS registers and starts it. Typing into other apps is not exercised here; see stock/README.md.
 set -uo pipefail
 cd "$(dirname "$0")"
 APP=out/sim/Wingman.app
@@ -33,6 +34,14 @@ xcrun simctl bootstatus "$DEV" -b | tail -1
 xcrun simctl install "$DEV" "$APP"
 xcrun simctl privacy "$DEV" grant photos "$BID" || true
 xcrun simctl addmedia "$DEV" App/sample-chat.png || true
+# Switch the Wingman keyboard on: Settings keeps the keyboards that are on in this list. iOS only shows the ones
+# it has registered, which is what the self-test (9.) and the keyboard picture then tell.
+xcrun simctl spawn "$DEV" defaults write -g AppleKeyboards -array "en_US@sw=QWERTY;hw=Automatic" "emoji@sw=Emoji" "$BID.keyboard" \
+  || echo "NOTE: the keyboard could not be switched on in this Simulator"
+echo "keyboards switched on: $(xcrun simctl spawn "$DEV" defaults read -g AppleKeyboards 2>&1 | tr -s ' \n' ' ')"
+echo "keyboard extensions iOS has registered (pluginkit):"
+xcrun simctl spawn "$DEV" pluginkit -m -v -p com.apple.keyboard-service 2>&1 | tee out/shots/pluginkit.txt | sed 's/^/  /' \
+  || echo "  (pluginkit is not in this Simulator)"
 sleep 3
 DATA=$(xcrun simctl get_app_container "$DEV" "$BID" data)
 TCC="$HOME/Library/Developer/CoreSimulator/Devices/$DEV/data/Library/TCC/TCC.db"
@@ -73,7 +82,7 @@ shot() {   # name, appearance, launch switches...
   xcrun simctl terminate "$DEV" "$BID" >/dev/null 2>&1 || true
   xcrun simctl ui "$DEV" appearance "$look" || true
   xcrun simctl launch "$DEV" "$BID" "$@" >/dev/null
-  sleep 6
+  sleep "${WAIT:-6}"
   xcrun simctl io "$DEV" screenshot "out/shots/$name.png" || true
 }
 shot 2-try-dark dark -wa-screen try
@@ -82,11 +91,11 @@ shot 4-try-light light -wa-screen try
 shot 5-home-light light
 # iOS's own word on the keyboard: the app's page in Settings has a Keyboards row when the extension is registered,
 # and (where the address still works) the list of keyboards itself.
-shot 6-settings-app light -wa-screen settings
-xcrun simctl terminate "$DEV" com.apple.Preferences >/dev/null 2>&1 || true
-if xcrun simctl openurl "$DEV" "prefs:root=General&path=Keyboard/KEYBOARDS" >/dev/null 2>&1; then
-  sleep 6; xcrun simctl io "$DEV" screenshot out/shots/7-keyboards.png || true
-else echo "NOTE: the Keyboards page could not be opened by its address on this iOS"; fi
+WAIT=14 shot 6-keyboard-open light -wa-screen keyboard       # the Wingman keyboard itself, in a text box of the app
+xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null 2>&1 || true
+sleep 12                                                      # the first start of Settings drops the page it is asked for
+WAIT=10 shot 7-settings-app light -wa-screen settings
+WAIT=10 shot 8-settings-keyboards light -wa-screen keyboards
 xcrun simctl shutdown "$DEV" || true
 ls -la out/shots
 ls out/shots/*.png >/dev/null 2>&1 || echo "NOTE: no pictures were taken on this Simulator"

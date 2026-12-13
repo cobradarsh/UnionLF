@@ -18,6 +18,10 @@
 @property (nonatomic) BOOL demoReplies;      // self-test: show three sample replies for a picture of the list
 @end
 
+// self-test: a text box that asks for the Wingman keyboard, to see iOS open it
+@interface WAKeyboardProbeVC : UIViewController
+@end
+
 // run by the build on the iOS Simulator; writes Documents/selftest.txt
 @interface WASelfTest : NSObject
 + (void)run;

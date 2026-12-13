@@ -68,4 +68,5 @@ the app says so and offers "Copy settings to the keyboard"; the keyboard then sh
 
 - `-wa-selftest 1` writes `Documents/selftest.txt`
 - `-wa-screen try` opens "Try it here"; `-wa-screen replies` opens it with three sample replies
+- `-wa-screen keyboard` opens a text box that asks for the Wingman keyboard (the build switches it on first)
 - `-wa-screen settings` opens the app's page in Settings (it has a Keyboards row when iOS registered the keyboard)
