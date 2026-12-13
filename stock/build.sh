@@ -26,6 +26,7 @@ grep -q "BUILD SUCCEEDED" out/phone-build.log || { echo "iPhone build failed:"; 
 
 APP="build/phone/Release-iphoneos/Wingman.app"
 test -d "$APP/PlugIns/WingmanKeyboard.appex" || { echo "the keyboard is not inside the app"; exit 1; }
+test ! -e "$APP/sample-chat.png" || echo "NOTE: the self-test's sample chat is still in the phone app"
 lipo -info "$APP/Wingman" "$APP/PlugIns/WingmanKeyboard.appex/WingmanKeyboard"
 echo "built with SDK $(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.plist"), runs on iOS $(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist") and later"
 
@@ -57,4 +58,5 @@ xcodebuild -project Wingman.xcodeproj -target Wingman -configuration Release -sd
   build 2>&1 | tee out/sim-build.log | grep -E "error|BUILD|\*\*" || true
 grep -q "BUILD SUCCEEDED" out/sim-build.log || { echo "Simulator build failed:"; grep -n -B2 -A12 "error" out/sim-build.log | head -150; exit 1; }
 mkdir -p out/sim && cp -R build/sim/Release-iphonesimulator/Wingman.app out/sim/
+test -f out/sim/Wingman.app/sample-chat.png || { echo "the sample chat is missing from the Simulator app"; exit 1; }
 echo "built Wingman $VER"

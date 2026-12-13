@@ -67,6 +67,8 @@ targets:
         PRODUCT_NAME: Wingman
         TARGETED_DEVICE_FAMILY: "1"                 # iPhone only
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The made-up chat is only read by the Simulator self-test: it stays out of the app that goes on a phone.
+        "EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]": sample-chat.png
     dependencies:
       - target: WingmanKeyboard
   WingmanKeyboard:

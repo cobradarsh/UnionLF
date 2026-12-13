@@ -7,18 +7,24 @@ APP=out/sim/Wingman.app
 BID=com.adarsh.wingmanapp
 mkdir -p out/shots
 
+# The newest iOS that has the wanted iPhone (a Pro Max unless WA_SIM_DEVICE names another). A runtime that only
+# holds a folding iPhone is not taken first: its two screens need a display number for every picture.
 DEV=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
+import json, re, sys
+want = sys.argv[1]
 d = json.load(sys.stdin)["devices"]
+def version(runtime):                       # ...SimRuntime.iOS-27-2 -> (27, 2)
+    return tuple(int(n) for n in re.findall(r"[0-9]+", runtime.rsplit(".", 1)[-1]))
+phones = [(version(rt), dev) for rt in d if "iOS" in rt for dev in d[rt] if dev["name"].startswith("iPhone")]
+phones.sort(key=lambda p: p[0], reverse=True)
 best = None
-for runtime in sorted(d, reverse=True):
-    if "iOS" not in runtime: continue
-    for dev in d[runtime]:
-        if dev["name"].startswith("iPhone") and "Pro Max" in dev["name"]: best = best or dev["udid"]
-    for dev in d[runtime]:
-        if dev["name"].startswith("iPhone"): best = best or dev["udid"]
+for ok in (lambda n: want in n, lambda n: "Duo" not in n and "Fold" not in n, lambda n: True):
+    for _, dev in phones:
+        if ok(dev["name"]):
+            best = dev["udid"]
+            break
     if best: break
-print(best or "")')
+print(best or "")' "${WA_SIM_DEVICE:-Pro Max}")
 [ -n "$DEV" ] || { echo "no iPhone simulator on this machine"; xcrun simctl list devices available; exit 1; }
 xcrun simctl list devices available | grep "$DEV" | tee out/shots/device.txt || true      # which iPhone the pictures are of
 
@@ -76,6 +82,7 @@ shot 4-try-light light -wa-screen try
 shot 5-home-light light
 xcrun simctl shutdown "$DEV" || true
 ls -la out/shots
+ls out/shots/*.png >/dev/null 2>&1 || echo "NOTE: no pictures were taken on this Simulator"
 
 grep -q "ALL PASSED" out/selftest.txt || { echo "SELF-TEST DID NOT PASS"; exit 1; }
 grep -q "^5. photos: full access" out/selftest.txt || echo "NOTE: Photos access could not be given on this Simulator, so reading pictures from Photos was not exercised"

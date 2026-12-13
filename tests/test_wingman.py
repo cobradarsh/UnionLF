@@ -331,6 +331,11 @@ check("the binaries are stripped before they are signed, and the symbols are kep
       _build.index("out/dsym") < _build.index("xcrun strip") < _build.index("codesign -f -s -"), True)
 check("the Simulator self-test runs the Release build", "-configuration Debug" in _build, False)
 check("still installs on iOS 16", 'iOS: "16.0"' in _proj, True)
+check("the self-test's made-up chat stays out of the phone app",
+      '"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]": sample-chat.png' in _proj, True)
+_self = _read("stock/selftest.sh")
+check("the self-test looks for a Pro Max before any other iPhone, and a folding one last",
+      ("${WA_SIM_DEVICE:-Pro Max}" in _self, _self.index("want in n") < _self.index('"Duo" not in n')), (True, True))
 check("the build machine has the iOS 27 SDK", "'xcode-27'" in _flow, True)
 def panel_height(w, h):
     """+[WAPanel preferredHeight] for a screen of w x h points."""
