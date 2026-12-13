@@ -22,6 +22,11 @@ chat the self-test reads is left out of the phone app (a quarter of the .ipa). I
 installs on iOS 16 and later. The warning for a blank screenshot now stays up until a new screenshot is taken
 (in 1.0.4 it went away after two seconds).
 
+Version 1.0.6 says so when the keyboard is not in the installed copy. The keyboard is an app extension, and some
+signing tools remove extensions (a switch often named "Remove PlugIns" or "Remove app extensions"): the app then
+opens, but Settings has no Wingman keyboard to add. The set-up card now shows this in red, and the status text
+lists whether the keyboard is inside and what kind of profile the app and the keyboard were signed with.
+
 ## Layout
 
 | Folder | What it is |
@@ -63,3 +68,4 @@ the app says so and offers "Copy settings to the keyboard"; the keyboard then sh
 
 - `-wa-selftest 1` writes `Documents/selftest.txt`
 - `-wa-screen try` opens "Try it here"; `-wa-screen replies` opens it with three sample replies
+- `-wa-screen settings` opens the app's page in Settings (it has a Keyboards row when iOS registered the keyboard)

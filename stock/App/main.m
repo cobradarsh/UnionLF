@@ -39,6 +39,11 @@
         t.demoReplies = [screen isEqualToString:@"replies"];
         [nav pushViewController:t animated:NO];
     }
+    if ([screen isEqualToString:@"settings"])           // the app's own page in Settings: iOS shows a Keyboards row there
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            NSURL *u = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
+            if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+        });
     if ([args boolForKey:@"wa-selftest"]) [WASelfTest run];
 }
 

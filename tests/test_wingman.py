@@ -346,6 +346,13 @@ check("Pro Max and Plus screens get the taller keyboard",
       [panel_height(440, 956), panel_height(430, 932), panel_height(428, 926)], [372, 372, 372])
 check("smaller iPhones and a phone on its side keep 324",
       [panel_height(402, 874), panel_height(393, 852), panel_height(375, 667), panel_height(956, 440)], [324] * 4)
+_home, _store = _read("stock/App/WAHomeVC.m"), _read("stock/Shared/WAStore.m")
+check("the app says so when a signing tool removed its keyboard",
+      ("This copy of Wingman has no keyboard inside" in _home, "_missingNote.hidden = inside" in _home,
+       "com.apple.keyboard-service" in _store), (True, True, True))
+check("the status text names the profile the app and the keyboard were signed with",
+      _home.count("signingNoteForBundle:"), 2)
+check("the self-test photographs the app's page in Settings", "6-settings-app light -wa-screen settings" in _self, True)
 check("a blank small picture keeps its warning across refreshes",
       "first.loadProblem.length || _thumbProblem.length" in _panel, True)
 

@@ -80,6 +80,13 @@ shot 2-try-dark dark -wa-screen try
 shot 3-replies-dark dark -wa-screen replies
 shot 4-try-light light -wa-screen try
 shot 5-home-light light
+# iOS's own word on the keyboard: the app's page in Settings has a Keyboards row when the extension is registered,
+# and (where the address still works) the list of keyboards itself.
+shot 6-settings-app light -wa-screen settings
+xcrun simctl terminate "$DEV" com.apple.Preferences >/dev/null 2>&1 || true
+if xcrun simctl openurl "$DEV" "prefs:root=General&path=Keyboard/KEYBOARDS" >/dev/null 2>&1; then
+  sleep 6; xcrun simctl io "$DEV" screenshot out/shots/7-keyboards.png || true
+else echo "NOTE: the Keyboards page could not be opened by its address on this iOS"; fi
 xcrun simctl shutdown "$DEV" || true
 ls -la out/shots
 ls out/shots/*.png >/dev/null 2>&1 || echo "NOTE: no pictures were taken on this Simulator"

@@ -9,7 +9,7 @@
 @implementation WAHomeVC {
     UIScrollView *_scroll;
     UIStackView *_stack;
-    UILabel *_stepKeyboard, *_stepAccess, *_stepPhotos;
+    UILabel *_stepKeyboard, *_stepAccess, *_stepPhotos, *_missingNote;
     UIButton *_photosButton;
     UISegmentedControl *_providerSeg;
     UITextField *_keyField, *_styleField, *_cityField;
@@ -100,11 +100,18 @@
     _stepAccess   = [self _label:@"" size:15 weight:UIFontWeightMedium color:WA_TEXT];
     _stepPhotos   = [self _label:@"" size:15 weight:UIFontWeightMedium color:WA_TEXT];
     _photosButton = [self _button:@"Allow Photos" primary:YES action:@selector(_photos)];
+    // Shown only when this copy has no keyboard extension in it (see +[WAStore keyboardBundle]).
+    _missingNote = [self _label:@"The tool that signed this copy took the keyboard out, so iOS has no Wingman keyboard "
+                                 "to list in Settings. Sign the .ipa again with the switch that removes app extensions "
+                                 "(also called PlugIns) turned off.\n\nUntil then Try it here below still works: take a "
+                                 "screenshot, open Wingman, tap a reply, Copy."
+                           size:13 weight:UIFontWeightMedium color:WA_ERROR];
+    _missingNote.hidden = YES;
     UILabel *how = [self _label:@"Add the keyboard in Settings › General › Keyboard › Keyboards › Add New Keyboard › "
                                  "Wingman, then tap Wingman in that list and turn on Allow Full Access.\n\nIn a chat: take a "
                                  "screenshot, hold the globe key, choose Wingman, pick a vibe, tap a reply."
                            size:13 weight:UIFontWeightRegular color:WA_SUBTEXT];
-    UIView *setup = [self _card:@"SET UP" rows:@[ _stepKeyboard, _stepAccess, _stepPhotos, _photosButton,
+    UIView *setup = [self _card:@"SET UP" rows:@[ _stepKeyboard, _missingNote, _stepAccess, _stepPhotos, _photosButton,
         [self _button:@"Open iPhone Settings" primary:NO action:@selector(_openSettings)], how ]];
 
     // 2. AI
@@ -167,10 +174,7 @@
 
 #pragma mark - state
 
-- (NSString *)_keyboardID {
-    NSURL *plug = [[NSBundle mainBundle].builtInPlugInsURL URLByAppendingPathComponent:@"WingmanKeyboard.appex"];
-    return [NSBundle bundleWithURL:plug].bundleIdentifier;
-}
+- (NSString *)_keyboardID { return [WAStore keyboardBundle].bundleIdentifier; }
 
 // iOS lists the keyboards you have added in a setting every app can read.
 - (BOOL)_keyboardAdded {
@@ -191,8 +195,14 @@
     [s reload];
     NSUserDefaults *ud = [WAStore defaults];
 
-    BOOL added = [self _keyboardAdded];
+    BOOL inside = ([WAStore keyboardBundle] != nil);
+    BOOL added = inside && [self _keyboardAdded];
     [self _step:_stepKeyboard done:added text:added ? @"Wingman keyboard added" : @"Add the Wingman keyboard"];
+    if (!inside) {
+        _stepKeyboard.text = @"✗  This copy of Wingman has no keyboard inside";
+        _stepKeyboard.textColor = WA_ERROR;
+    }
+    _missingNote.hidden = inside;
 
     BOOL seen = [WAStore isShared] && [ud doubleForKey:@"wa.kbSeen"] > 0;
     BOOL access = seen && [ud boolForKey:@"wa.kbFullAccess"];
@@ -242,6 +252,11 @@
     [t appendFormat:@"iOS %@\n", [UIDevice currentDevice].systemVersion];
     [t appendFormat:@"%@\n", [WAStore sharingNote]];
     if ([WAStore groupID]) [t appendFormat:@"group: %@\n", [WAStore groupID]];
+    NSBundle *kb = [WAStore keyboardBundle];
+    [t appendFormat:@"keyboard inside this copy: %@\n",
+        kb ? [NSString stringWithFormat:@"yes (%@)", kb.bundleIdentifier] : @"NO, removed when it was signed"];
+    [t appendFormat:@"signed, app: %@\n", [WAStore signingNoteForBundle:[NSBundle mainBundle]]];
+    [t appendFormat:@"signed, keyboard: %@\n", [WAStore signingNoteForBundle:kb]];
     [t appendFormat:@"keyboard: %@, %@\n", [self _keyboardAdded] ? @"added" : @"not added",
         [ud doubleForKey:@"wa.kbSeen"] > 0 ? ([ud boolForKey:@"wa.kbFullAccess"] ? @"full access on" : @"full access OFF")
                                            : @"not opened yet"];

@@ -25,19 +25,25 @@ UIColor *WADyn(uint32_t dark, uint32_t light) {
     }];
 }
 
-// The App Groups a provisioning profile grants. The profile is a signed blob with a plain XML plist inside.
-static NSArray<NSString *> *WAGroupsInProfile(NSString *bundlePath) {
-    if (!bundlePath.length) return @[];
+// The provisioning profile a signing tool put inside a bundle: a signed blob with a plain XML plist inside.
+static NSDictionary *WAProfile(NSString *bundlePath) {
+    if (!bundlePath.length) return nil;
     NSData *d = [NSData dataWithContentsOfFile:[bundlePath stringByAppendingPathComponent:@"embedded.mobileprovision"]];
-    if (!d.length) return @[];
+    if (!d.length) return nil;
     NSRange a = [d rangeOfData:[@"<?xml" dataUsingEncoding:NSASCIIStringEncoding] options:0 range:NSMakeRange(0, d.length)];
-    if (a.location == NSNotFound) return @[];
+    if (a.location == NSNotFound) return nil;
     NSData *endTag = [@"</plist>" dataUsingEncoding:NSASCIIStringEncoding];
     NSRange b = [d rangeOfData:endTag options:0 range:NSMakeRange(a.location, d.length - a.location)];
-    if (b.location == NSNotFound) return @[];
+    if (b.location == NSNotFound) return nil;
     NSData *xml = [d subdataWithRange:NSMakeRange(a.location, NSMaxRange(b) - a.location)];
     id plist = [NSPropertyListSerialization propertyListWithData:xml options:0 format:NULL error:NULL];
-    if (![plist isKindOfClass:[NSDictionary class]]) return @[];
+    return [plist isKindOfClass:[NSDictionary class]] ? plist : nil;
+}
+
+// The App Groups that profile grants.
+static NSArray<NSString *> *WAGroupsInProfile(NSString *bundlePath) {
+    NSDictionary *plist = WAProfile(bundlePath);
+    if (!plist) return @[];
     id ent = plist[@"Entitlements"];
     if (![ent isKindOfClass:[NSDictionary class]]) return @[];
     id groups = ent[@"com.apple.security.application-groups"];
@@ -90,6 +96,46 @@ static NSString *gTried;
     [self _resolve];
     if (gGroup) return @"Shared with the keyboard";
     return [NSString stringWithFormat:@"Not shared (%@): settings go over with Copy and Import", gTried];
+}
+
+#pragma mark - what the signing tool left
+
+// The keyboard is an app extension inside the app. A signing tool that removes extensions leaves an app that
+// opens and still works under "Try it here", but iOS then has no Wingman keyboard to list in Settings.
++ (NSBundle *)keyboardBundle {
+    NSBundle *me = [NSBundle mainBundle];
+    if ([self isExtension]) return me;
+    NSURL *dir = me.builtInPlugInsURL;
+    if (!dir) return nil;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSURL *u in [fm contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:0 error:NULL] ?: @[]) {
+        if (![u.pathExtension isEqualToString:@"appex"]) continue;
+        NSBundle *b = [NSBundle bundleWithURL:u];
+        id point = [b.infoDictionary valueForKeyPath:@"NSExtension.NSExtensionPointIdentifier"];
+        NSString *exe = b.executablePath;
+        if ([point isEqual:@"com.apple.keyboard-service"] && exe.length && [fm fileExistsAtPath:exe]) return b;
+    }
+    return nil;
+}
+
++ (NSString *)signingNoteForBundle:(NSBundle *)bundle {
+    if (!bundle) return @"not there";
+    NSDictionary *p = WAProfile(bundle.bundlePath);
+    if (!p) return @"no profile inside (Simulator, App Store or TestFlight)";
+    NSDictionary *ent = [p[@"Entitlements"] isKindOfClass:[NSDictionary class]] ? p[@"Entitlements"] : @{};
+    NSString *kind = [p[@"ProvisionsAllDevices"] boolValue] ? @"enterprise"
+                   : [ent[@"get-task-allow"] boolValue] ? @"development"
+                   : [p[@"ProvisionedDevices"] isKindOfClass:[NSArray class]] ? @"ad hoc" : @"distribution";
+    id appID = ent[@"application-identifier"];
+    NSString *until = @"?";
+    if ([p[@"ExpirationDate"] isKindOfClass:[NSDate class]]) {
+        NSDateFormatter *df = [NSDateFormatter new];
+        df.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        df.dateFormat = @"d MMM yyyy";
+        until = [df stringFromDate:p[@"ExpirationDate"]];
+    }
+    return [NSString stringWithFormat:@"%@ profile for %@, good until %@", kind,
+            [appID isKindOfClass:[NSString class]] ? appID : @"?", until];
 }
 
 #pragma mark - log

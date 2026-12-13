@@ -12,7 +12,7 @@
 #import "Wingman.h"
 #import <Photos/Photos.h>
 
-#define WA_VERSION @"1.0.5"      // keep in step with MARKETING_VERSION in project.yml
+#define WA_VERSION @"1.0.6"      // keep in step with MARKETING_VERSION in project.yml
 
 // ── colours: the palette of the Wingman Plus sheet ──
 UIColor *WAHex(uint32_t rgb);
@@ -34,6 +34,8 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
 + (NSString *)groupID;                   // the group in use, or nil
 + (BOOL)isExtension;                     // YES inside the keyboard
 + (NSString *)sharingNote;               // one line for the status text
++ (NSBundle *)keyboardBundle;            // the keyboard extension inside this copy of the app; nil = a signing tool removed it
++ (NSString *)signingNoteForBundle:(NSBundle *)bundle;   // the kind of profile it was signed with, and until when
 + (void)log:(NSString *)line;            // rolling log: counts and names only, never chat text or keys
 + (NSString *)logText;
 + (void)copySettingsForKeyboard;         // app: put the settings on the clipboard (this phone only, 5 minutes)

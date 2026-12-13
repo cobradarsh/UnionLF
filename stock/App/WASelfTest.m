@@ -6,6 +6,7 @@
     itself (memory, Photos from an extension, typing into another app) only shows on a real iPhone.        */
 
 #import "WAApp.h"
+#import <objc/message.h>
 
 @implementation WASelfTest
 
@@ -37,13 +38,31 @@
     // 1. the store
     [o appendFormat:@"1. store: %@, group %@, free memory %lu MB\n", [WAStore sharingNote], [WAStore groupID] ?: @"none",
         (unsigned long)[WAStore freeMemoryMB]];
-    NSURL *plug = [[NSBundle mainBundle].builtInPlugInsURL URLByAppendingPathComponent:@"WingmanKeyboard.appex"];
-    NSBundle *kb = [NSBundle bundleWithURL:plug];
+    NSBundle *kb = [WAStore keyboardBundle];
+    [o appendFormat:@"   signed, app: %@\n   signed, keyboard: %@\n", [WAStore signingNoteForBundle:[NSBundle mainBundle]],
+        [WAStore signingNoteForBundle:kb]];
     check([NSString stringWithFormat:@"keyboard extension is inside the app (%@)", kb.bundleIdentifier ?: @"missing"], kb != nil);
     check(@"keyboard asks for Full Access",
           [[kb.infoDictionary valueForKeyPath:@"NSExtension.NSExtensionAttributes.RequestsOpenAccess"] boolValue]);
     check(@"keyboard and app name the same App Group",
           [kb.infoDictionary[@"WAAppGroup"] isEqual:[NSBundle mainBundle].infoDictionary[@"WAAppGroup"]]);
+
+    // Does iOS itself know the keyboard? Asked the way Settings asks; this is not a public call, so every step
+    // is checked and the answer is printed, not counted as a pass or a fail.
+    @try {
+        Class imc = NSClassFromString(@"UIKeyboardInputModeController");
+        SEL shared = NSSelectorFromString(@"sharedInputModeController"), allowed = NSSelectorFromString(@"allowedExtensions");
+        id ctl = [imc respondsToSelector:shared] ? ((id (*)(id, SEL))objc_msgSend)(imc, shared) : nil;
+        id exts = [ctl respondsToSelector:allowed] ? ((id (*)(id, SEL))objc_msgSend)(ctl, allowed) : nil;
+        NSMutableArray<NSString *> *ids = [NSMutableArray array];
+        if ([exts isKindOfClass:[NSArray class]])
+            for (id e in (NSArray *)exts) {
+                id ident = [e respondsToSelector:@selector(identifier)] ? [e performSelector:@selector(identifier)] : nil;
+                if ([ident isKindOfClass:[NSString class]]) [ids addObject:ident];
+            }
+        [o appendFormat:@"   keyboards iOS knows from apps: %@%@\n", ctl ? @"" : @"(could not ask) ",
+            ids.count ? [ids componentsJoinedByString:@", "] : @"none reported"];
+    } @catch (__unused id e) { [o appendString:@"   keyboards iOS knows from apps: (asking failed)\n"]; }
 
     // 2. settings
     [o appendString:@"2. settings\n"];
