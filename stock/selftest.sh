@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the app on the iOS Simulator: the self-test (out/selftest.txt) and pictures of its screens (out/shots).
-# The keyboard is switched on the way Settings does it and opened once in a text box of the app, so the pictures
-# show that iOS registers and starts it. Typing into other apps is not exercised here; see stock/README.md.
+# Then a UI test goes through the Settings app to Add New Keyboard, looks for Wingman in that list, adds it and
+# opens it in a text box of the app. Typing into other apps is not exercised here; see stock/README.md.
 set -uo pipefail
 cd "$(dirname "$0")"
 APP=out/sim/Wingman.app
@@ -34,11 +34,6 @@ xcrun simctl bootstatus "$DEV" -b | tail -1
 xcrun simctl install "$DEV" "$APP"
 xcrun simctl privacy "$DEV" grant photos "$BID" || true
 xcrun simctl addmedia "$DEV" App/sample-chat.png || true
-# Switch the Wingman keyboard on: Settings keeps the keyboards that are on in this list. iOS only shows the ones
-# it has registered, which is what the self-test (9.) and the keyboard picture then tell.
-xcrun simctl spawn "$DEV" defaults write -g AppleKeyboards -array "en_US@sw=QWERTY;hw=Automatic" "emoji@sw=Emoji" "$BID.keyboard" \
-  || echo "NOTE: the keyboard could not be switched on in this Simulator"
-echo "keyboards switched on: $(xcrun simctl spawn "$DEV" defaults read -g AppleKeyboards 2>&1 | tr -s ' \n' ' ')"
 echo "keyboard extensions iOS has registered (pluginkit):"
 xcrun simctl spawn "$DEV" pluginkit -m -v -p com.apple.keyboard-service 2>&1 | tee out/shots/pluginkit.txt | sed 's/^/  /' \
   || echo "  (pluginkit is not in this Simulator)"
@@ -91,21 +86,28 @@ shot 4-try-light light -wa-screen try
 shot 5-home-light light
 # iOS's own word on the keyboard: the app's page in Settings has a Keyboards row when the extension is registered,
 # and (where the address still works) the list of keyboards itself.
-# The Wingman keyboard itself, in a text box of the app, with what iOS logs about it meanwhile.
+# The check a person would do: Settings > General > Keyboard > Keyboards > Add New Keyboard, is Wingman there?
+# The UI test (UITests/WASettingsUITests.m) writes out/shots/settings-check.txt and a picture of every page.
+echo "=== Settings check ==="
+xcrun simctl terminate "$DEV" "$BID" >/dev/null 2>&1 || true
 rm -f "$DATA/Documents/keyboard-check.txt"
-xcrun simctl spawn "$DEV" log stream --style compact --level debug \
-  --predicate 'eventMessage CONTAINS[c] "wingmanapp.keyboard" OR process == "WingmanKeyboard"' > out/shots/keyboard-log.txt 2>&1 &
+xcrun simctl spawn "$DEV" log stream --style compact \
+  --predicate '(eventMessage CONTAINS[c] "wingmanapp.keyboard" AND NOT eventMessage CONTAINS "AppleKeyboards") OR process == "WingmanKeyboard"' \
+  > out/shots/keyboard-log.txt 2>&1 &
 LOGPID=$!
-WAIT=10 shot 6-keyboard-early light -wa-screen keyboard
-sleep 14
-xcrun simctl io "$DEV" screenshot out/shots/7-keyboard-open.png || true
+TEST_RUNNER_WA_SHOTS="$PWD/out/shots" xcodebuild test -project Wingman.xcodeproj -scheme WingmanUITests \
+  -destination "id=$DEV" -derivedDataPath "$PWD/build/uitest" \
+  CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
+  > out/uitest.log 2>&1 || true
 kill "$LOGPID" >/dev/null 2>&1 || true
-cp "$DATA/Documents/keyboard-check.txt" out/shots/keyboard-check.txt 2>/dev/null || echo "no keyboard check was written" > out/shots/keyboard-check.txt
-echo "=== keyboard check ==="; cat out/shots/keyboard-check.txt
-echo "what iOS logged about the keyboard ($(wc -l < out/shots/keyboard-log.txt) lines, the last 40):"
-tail -40 out/shots/keyboard-log.txt | cut -c1-320
-grep -q "^iOS has the Wingman keyboard: yes" out/shots/keyboard-check.txt \
-  || echo "NOTE: iOS did not offer the Wingman keyboard in this Simulator"
+grep -E "Test Case|error:|\*\* TEST|Testing failed|XCTAssert" out/uitest.log | cut -c1-260 | tail -25
+tail -150 out/uitest.log > out/shots/uitest-log-end.txt
+cat out/shots/settings-check.txt 2>/dev/null || echo "NOTE: the Settings check wrote nothing (see uitest-log-end.txt)"
+cp "$DATA/Documents/keyboard-check.txt" out/shots/keyboard-check.txt 2>/dev/null || true
+echo "what iOS logged about the keyboard ($(wc -l < out/shots/keyboard-log.txt) lines, the last 30):"
+tail -30 out/shots/keyboard-log.txt | cut -c1-320
+grep -q "^Wingman is in the list of keyboards: yes" out/shots/settings-check.txt 2>/dev/null \
+  || echo "NOTE: Settings did not list the Wingman keyboard in this Simulator, or the check did not get that far"
 xcrun simctl shutdown "$DEV" || true
 ls -la out/shots
 ls out/shots/*.png >/dev/null 2>&1 || echo "NOTE: no pictures were taken on this Simulator"
