@@ -20,7 +20,7 @@ for runtime in sorted(d, reverse=True):
     if best: break
 print(best or "")')
 [ -n "$DEV" ] || { echo "no iPhone simulator on this machine"; xcrun simctl list devices available; exit 1; }
-xcrun simctl list devices available | grep "$DEV" || true
+xcrun simctl list devices available | grep "$DEV" | tee out/shots/device.txt || true      # which iPhone the pictures are of
 
 xcrun simctl boot "$DEV" || true
 xcrun simctl bootstatus "$DEV" -b | tail -1

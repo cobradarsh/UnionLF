@@ -1,5 +1,7 @@
 # Builds Wingman for a stock iPhone (no jailbreak): the app with its keyboard, as an .ipa to sign with an Apple ID,
 # then runs it on the iOS Simulator (self-test and pictures of its screens).
+# The build machine is GitHub's xcode-27 image: the iOS 27 SDK and an iPhone 18 Pro Max simulator. Started by hand
+# it can be given another machine (macos-latest: Xcode 26, iPhone 17 Pro Max simulator).
 name: Build Wingman app (stock iPhone)
 on:
   push:
@@ -15,17 +17,25 @@ on:
       - 'tests/**'
       - '.github/workflows/stock.yml'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Build machine (xcode-27 or macos-latest)
+        default: xcode-27
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show toolchain
+      - name: Use the newest released Xcode on this machine, show the toolchain
         run: |
           sw_vers || true
+          ls -d /Applications/Xcode*.app || true
+          NEWEST=$(ls -d /Applications/Xcode_[0-9]*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST/Contents/Developer"; fi
           xcodebuild -version || true
+          xcodebuild -showsdks | grep -i "iphone" || true
 
       - name: Run logic tests
         run: python3 tests/test_wingman.py
@@ -38,7 +48,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: wingman-app-build-logs
-          path: stock/out/*.log
+          path: |
+            stock/out/*.log
+            stock/out/dsym
           if-no-files-found: ignore
 
       - name: Upload the .ipa

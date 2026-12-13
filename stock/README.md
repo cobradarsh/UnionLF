@@ -15,6 +15,12 @@ near-solid screenshots are rejected before OCR or an AI request, with a message 
 If the newest selected capture is blank, Wingman never substitutes an older conversation. This detects a blocked
 capture; a stock app cannot recover content that is already blank in Photos. Use `Typed` for that screen.
 
+Version 1.0.5 is the same app built for the newest iPhones (iPhone 18 Pro Max, iOS 27): compiled with the iOS 27
+SDK, smallest-code settings with unused code removed and the binaries stripped, animations at 120 Hz on ProMotion
+screens, and a taller keyboard (372 points instead of 324) on Plus and Pro Max screens held upright. It still
+installs on iOS 16 and later. The warning for a blank screenshot now stays up until a new screenshot is taken
+(in 1.0.4 it went away after two seconds).
+
 ## Layout
 
 | Folder | What it is |
@@ -29,11 +35,14 @@ capture; a stock app cannot recover content that is already blank in Photos. Use
 
 ## Building
 
-GitHub builds it (`.github/workflows/stock.yml`) on every push that touches these files:
+GitHub builds it (`.github/workflows/stock.yml`) on every push that touches these files, on its `xcode-27`
+machine (iOS 27 SDK, iPhone 18 Pro Max simulator); started by hand, the workflow takes another machine name:
 
 - `wingman-app-ipa`: `Wingman-<version>.ipa`, signed ad hoc only. Sign it for a phone with an Apple ID
   (Sideloadly, AltStore, or Xcode).
-- `wingman-app-selftest`: `selftest.txt` and pictures of the app's screens from the iOS Simulator.
+- `wingman-app-selftest`: `selftest.txt` and pictures of the app's screens from the iOS Simulator
+  (`shots/device.txt` names the simulated iPhone). The Simulator runs the Release build, optimised like the .ipa.
+- `wingman-app-build-logs`: the build logs and `dsym/`, the symbol files for reading a crash report.
 
 On a Mac: `bash stock/build.sh && bash stock/selftest.sh`.
 

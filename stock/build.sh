@@ -27,23 +27,34 @@ grep -q "BUILD SUCCEEDED" out/phone-build.log || { echo "iPhone build failed:"; 
 APP="build/phone/Release-iphoneos/Wingman.app"
 test -d "$APP/PlugIns/WingmanKeyboard.appex" || { echo "the keyboard is not inside the app"; exit 1; }
 lipo -info "$APP/Wingman" "$APP/PlugIns/WingmanKeyboard.appex/WingmanKeyboard"
+echo "built with SDK $(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.plist"), runs on iOS $(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist") and later"
+
+# The phone needs no symbol names: they go to out/dsym (for reading a crash report), the binaries are stripped.
+mkdir -p out/dsym
+cp -R build/phone/Release-iphoneos/*.dSYM out/dsym/ 2>/dev/null || echo "no .dSYM made"
+for BIN in "$APP/Wingman" "$APP/PlugIns/WingmanKeyboard.appex/WingmanKeyboard"; do
+  BEFORE=$(stat -f %z "$BIN")
+  xcrun strip -x -S "$BIN"
+  echo "stripped $(basename "$BIN"): $BEFORE -> $(stat -f %z "$BIN") bytes"
+done
 
 # An ad hoc signature that carries the entitlements, so the tool that signs it for the phone sees the App Group.
 codesign -f -s - --entitlements gen/WingmanKeyboard.entitlements "$APP/PlugIns/WingmanKeyboard.appex"
 codesign -f -s - --entitlements gen/Wingman.entitlements "$APP"
 codesign -d --entitlements - "$APP" 2>&1 | grep -c "application-groups" || true
+codesign --verify --deep --strict "$APP" && echo "ad hoc signature is whole" || echo "WARNING: the ad hoc signature did not verify"
 
 rm -rf build/ipa && mkdir -p build/ipa/Payload
 cp -R "$APP" build/ipa/Payload/
 (cd build/ipa && zip -qry "../../out/Wingman-$VER.ipa" Payload)
 ls -la out/*.ipa
 
-echo "=== Simulator build ==="
-xcodebuild -project Wingman.xcodeproj -target Wingman -configuration Debug -sdk iphonesimulator \
+echo "=== Simulator build (Release too: the self-test runs the code as it is optimised for the phone) ==="
+xcodebuild -project Wingman.xcodeproj -target Wingman -configuration Release -sdk iphonesimulator \
   SYMROOT="$PWD/build/sim" OBJROOT="$PWD/build/sim-obj" \
   ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
   CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
   build 2>&1 | tee out/sim-build.log | grep -E "error|BUILD|\*\*" || true
 grep -q "BUILD SUCCEEDED" out/sim-build.log || { echo "Simulator build failed:"; grep -n -B2 -A12 "error" out/sim-build.log | head -150; exit 1; }
-mkdir -p out/sim && cp -R build/sim/Debug-iphonesimulator/Wingman.app out/sim/
+mkdir -p out/sim && cp -R build/sim/Release-iphonesimulator/Wingman.app out/sim/
 echo "built Wingman $VER"

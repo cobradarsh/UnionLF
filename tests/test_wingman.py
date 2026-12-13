@@ -320,6 +320,30 @@ check("a blank newest screenshot never falls back to an older chat",
 check("the engine rejects a blank frame before OCR or the API",
       _engine.index("validationProblemForImage:frame") < _engine.index("generateRepliesWithProvider"), True)
 
+# ───────────────────────── 6c. stock build for the newest iPhones ─────────────────────────
+print("\n6c. Stock iPhone app: the build for the phone")
+_proj, _build, _flow = _read("stock/project.yml"), _read("stock/build.sh"), _read(".github/workflows/stock.yml")
+check("the app and the keyboard both ask for 120 Hz on ProMotion screens",
+      _proj.count("CADisableMinimumFrameDurationOnPhone: true"), 2)
+check("the phone build is optimised for size with unused code removed",
+      all(k in _proj for k in ("GCC_OPTIMIZATION_LEVEL: s", 'LLVM_LTO: "YES"', "DEAD_CODE_STRIPPING: YES")), True)
+check("the binaries are stripped before they are signed, and the symbols are kept beside the build",
+      _build.index("out/dsym") < _build.index("xcrun strip") < _build.index("codesign -f -s -"), True)
+check("the Simulator self-test runs the Release build", "-configuration Debug" in _build, False)
+check("still installs on iOS 16", 'iOS: "16.0"' in _proj, True)
+check("the build machine has the iOS 27 SDK", "'xcode-27'" in _flow, True)
+def panel_height(w, h):
+    """+[WAPanel preferredHeight] for a screen of w x h points."""
+    return 372 if (h >= 926 and h > w) else 324
+check("the keyboard height rule is the one in WAPanel.m",
+      "(s.height >= 926 && s.height > s.width) ? 372 : 324" in _panel, True)
+check("Pro Max and Plus screens get the taller keyboard",
+      [panel_height(440, 956), panel_height(430, 932), panel_height(428, 926)], [372, 372, 372])
+check("smaller iPhones and a phone on its side keep 324",
+      [panel_height(402, 874), panel_height(393, 852), panel_height(375, 667), panel_height(956, 440)], [324] * 4)
+check("a blank small picture keeps its warning across refreshes",
+      "first.loadProblem.length || _thumbProblem.length" in _panel, True)
+
 # ───────────────────────── 7. which message a reply answers ─────────────────────────
 def standing_of(transcript):
     """+[WMPrompts _standingOf:] line for line: who spoke last, what is still open."""

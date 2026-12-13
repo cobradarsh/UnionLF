@@ -56,6 +56,7 @@ static NSUInteger WAComposedLength(NSString *s) {
     NSInteger _photoStyle;
     NSArray<WAShot *> *_shots;
     NSString *_thumbID;
+    NSString *_thumbProblem;          // what the small-picture check found for _thumbID (each refresh makes new WAShots)
     NSTimer *_tick;
     NSTimer *_delRepeat;
     NSInteger _ticks;
@@ -68,7 +69,12 @@ static NSUInteger WAComposedLength(NSString *s) {
     NSDate *_shownAt;
 }
 
-+ (CGFloat)preferredHeight { return 324; }
+// Plus and Pro Max screens (926 points tall and up, held upright) have room for a taller panel, so more of the
+// three replies shows without scrolling. Every other screen, and any phone on its side, keeps 324.
++ (CGFloat)preferredHeight {
+    CGSize s = [UIScreen mainScreen].bounds.size;
+    return (s.height >= 926 && s.height > s.width) ? 372 : 324;
+}
 
 - (instancetype)initWithHost:(id<WAPanelHost>)host {
     self = [super initWithFrame:CGRectMake(0, 0, 390, [WAPanel preferredHeight])];
@@ -407,15 +413,17 @@ static NSUInteger WAComposedLength(NSString *s) {
     _shots = (want > 0) ? [WAShots latest:want] : @[];
     WAShot *first = _shots.firstObject;
     NSString *ident = first.asset.localIdentifier;
-    if (!first) { _thumb.image = nil; _thumbID = nil; }
+    if (!first) { _thumb.image = nil; _thumbID = nil; _thumbProblem = nil; }
     else if (![ident isEqualToString:_thumbID]) {
         _status = nil;                              // a new screenshot clears the previous capture error
         _thumbID = ident;
+        _thumbProblem = nil;
         __weak WAPanel *weak = self;
         [WAShots thumbnailFor:first side:30 completion:^(UIImage *image) {
             WAPanel *me = weak;
             if (me && [me->_thumbID isEqualToString:ident]) {
                 me->_thumb.image = image;
+                me->_thumbProblem = first.loadProblem;   // kept here: the next refresh replaces `first`
                 [me _refreshLabels];
             }
         }];
@@ -439,10 +447,10 @@ static NSUInteger WAComposedLength(NSString *s) {
     } else if (!first) {
         t1 = @"No screenshot yet";
         hint = @"Take a screenshot of the chat, then come back here.";
-    } else if (first.loadProblem.length) {
+    } else if (first.loadProblem.length || _thumbProblem.length) {
         t1 = @"Screenshot cannot be used";
         c1 = WA_ERROR;
-        hint = first.loadProblem;
+        hint = first.loadProblem.length ? first.loadProblem : _thumbProblem;
     } else {
         NSString *noun = first.isScreenshot ? @"Screenshot" : @"Latest picture";
         t1 = (_shots.count > 1)
@@ -663,6 +671,7 @@ static NSUInteger WAComposedLength(NSString *s) {
                  color:WA_ERROR];
             return;
         }
+        self->_thumbProblem = nil;                  // the full-size picture opened and is not blank: that decides
         if (loaded.count < self->_shots.count)
             [WAStore log:[NSString stringWithFormat:@"rejected %lu unreadable or blank selected screenshot%@",
                           (unsigned long)(self->_shots.count - loaded.count),

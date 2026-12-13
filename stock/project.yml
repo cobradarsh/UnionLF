@@ -9,8 +9,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.0.4"          # keep in step with WA_VERSION in Shared/WAShared.h
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "1.0.5"          # keep in step with WA_VERSION in Shared/WAShared.h
+    CURRENT_PROJECT_VERSION: "6"
     CLANG_ENABLE_OBJC_ARC: YES
     CLANG_ENABLE_MODULES: YES
     ENABLE_BITCODE: NO
@@ -19,6 +19,13 @@ settings:
     OTHER_CFLAGS: ["$(inherited)", "-Wno-deprecated-declarations"]
     GCC_WARN_ABOUT_DEPRECATED_FUNCTIONS: NO
     GENERATE_INFOPLIST_FILE: NO
+  configs:
+    Release:                            # the build that goes on the phone: smallest code, nothing unused kept
+      GCC_OPTIMIZATION_LEVEL: s
+      LLVM_LTO: "YES"
+      DEAD_CODE_STRIPPING: YES
+      GCC_SYMBOLS_PRIVATE_EXTERN: YES
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym   # symbols go to a .dSYM; build.sh strips the binaries
 targets:
   Wingman:
     type: application
@@ -46,6 +53,7 @@ targets:
                 UISceneDelegateClassName: WASceneDelegate
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIFileSharingEnabled: true
+        CADisableMinimumFrameDurationOnPhone: true   # ProMotion iPhones (Pro, Pro Max): animations at 120 Hz
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryUsageDescription: Wingman reads the newest screenshot of your chat to suggest replies.
         WAAppGroup: group.com.adarsh.wingmanapp
@@ -79,6 +87,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSPhotoLibraryUsageDescription: Wingman reads the newest screenshot of your chat to suggest replies.
         WAAppGroup: group.com.adarsh.wingmanapp
+        CADisableMinimumFrameDurationOnPhone: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: KeyboardViewController
