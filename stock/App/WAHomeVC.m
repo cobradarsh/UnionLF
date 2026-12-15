@@ -2,6 +2,7 @@
     a way to try Wingman without the keyboard, and a status text to send when something does not work.     */
 
 #import "WAApp.h"
+#import <ReplayKit/ReplayKit.h>
 
 @interface WAHomeVC () <UITextFieldDelegate>
 @end
@@ -14,7 +15,9 @@
     UISegmentedControl *_providerSeg;
     UITextField *_keyField, *_styleField, *_cityField;
     UIButton *_modelButton, *_copyButton;
-    UILabel *_aiNote, *_shareNote, *_diag;
+    UILabel *_aiNote, *_shareNote, *_diag, *_capNote;
+    UIButton *_capButton;
+    RPSystemBroadcastPickerView *_picker;     // iOS's own start/stop sheet for a screen broadcast
 }
 
 #pragma mark - building blocks
@@ -138,13 +141,31 @@
     UIView *use = [self _card:@"USE IT" rows:@[
         [self _button:@"Try it here" primary:YES action:@selector(_try)], _copyButton, _shareNote ]];
 
+    // 4b. the screen without a screenshot
+    _capNote = [self _label:@"" size:15 weight:UIFontWeightMedium color:WA_TEXT];
+    _capButton = [self _button:@"Start screen capture" primary:NO action:@selector(_capture)];
+    UILabel *capHow = [self _label:@"iOS lets no keyboard take a screenshot, so there are two ways to skip the buttons.\n\n"
+        "1. Back Tap. Settings › Accessibility › Touch › Back Tap › Double Tap › Screenshot. Two taps on the back of "
+        "the phone take a screenshot and the keyboard picks it up by itself.\n\n"
+        "2. Screen capture. Start it here and tap Start Broadcast. While iOS shows its red recording mark, the 📸 "
+        "button in the keyboard takes the screen as it is. Wingman keeps only the newest frame in memory and saves one "
+        "only when you tap 📸. Stop it from the red mark, or here. It uses some battery, and apps that hide their "
+        "screen from recordings come out blank."
+                              size:13 weight:UIFontWeightRegular color:WA_SUBTEXT];
+    UIView *cap = [self _card:@"NO-BUTTON SCREENSHOT" rows:@[ _capNote, _capButton, capHow ]];
+    _picker = [[RPSystemBroadcastPickerView alloc] initWithFrame:CGRectMake(0, 0, 44, 44)];
+    _picker.showsMicrophoneButton = NO;
+    _picker.preferredExtension = [WAStore broadcastBundle].bundleIdentifier;
+    _picker.hidden = YES;
+    [self.view addSubview:_picker];
+
     // 5. status
     _diag = [self _label:@"" size:11.5 weight:UIFontWeightRegular color:WA_SUBTEXT];
     _diag.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
     UIView *status = [self _card:@"STATUS" rows:@[ _diag,
         [self _button:@"Copy status" primary:NO action:@selector(_copyStatus)] ]];
 
-    _stack = [[UIStackView alloc] initWithArrangedSubviews:@[ setup, ai, me, use, status ]];
+    _stack = [[UIStackView alloc] initWithArrangedSubviews:@[ setup, ai, me, use, cap, status ]];
     _stack.axis = UILayoutConstraintAxisVertical;
     _stack.spacing = 16;
     _stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -241,7 +262,34 @@
         : @"This install did not keep the storage the app and the keyboard share. After changing anything here, tap Copy "
            "settings to the keyboard, switch to the Wingman keyboard and tap Import settings.";
 
+    NSBundle *bc = [WAStore broadcastBundle];
+    BOOL running = WACaptureRunning();
+    if (!bc) { _capNote.text = @"✗  This copy has no screen-capture part (removed when it was signed)"; _capNote.textColor = WA_ERROR; }
+    else if (!WACaptureDir()) { _capNote.text = @"✗  Signed without shared storage: 📸 cannot work, Back Tap can"; _capNote.textColor = WA_ERROR; }
+    else [self _step:_capNote done:running text:running ? @"Screen capture is running: tap 📸 in the keyboard" : @"Screen capture is off"];
+    _capButton.hidden = !bc || !WACaptureDir();
+    [_capButton setTitle:(running ? @"Stop screen capture" : @"Start screen capture") forState:UIControlStateNormal];
+
     _diag.text = [self _statusText];
+}
+
+// The picker is iOS's own control; its one button opens the Start Broadcast sheet with Wingman chosen.
+- (void)_capture {
+    _picker.preferredExtension = [WAStore broadcastBundle].bundleIdentifier;
+    BOOL sent = NO;
+    for (UIView *v in _picker.subviews)
+        if ([v isKindOfClass:[UIButton class]]) { [(UIButton *)v sendActionsForControlEvents:UIControlEventAllTouchEvents]; sent = YES; }
+    if (!sent) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Start it from Control Centre"
+            message:@"Open Control Centre, hold the Screen Recording button, choose Wingman and tap Start Broadcast."
+            preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    }
+    __weak WAHomeVC *weak = self;                       // the mark appears a moment after the sheet's countdown
+    for (NSNumber *t in @[ @4, @8, @14 ])
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(),
+                       ^{ [weak _refresh]; });
 }
 
 - (NSString *)_statusText {
@@ -257,6 +305,11 @@
         kb ? [NSString stringWithFormat:@"yes (%@)", kb.bundleIdentifier] : @"NO, removed when it was signed"];
     [t appendFormat:@"signed, app: %@\n", [WAStore signingNoteForBundle:[NSBundle mainBundle]]];
     [t appendFormat:@"signed, keyboard: %@\n", [WAStore signingNoteForBundle:kb]];
+    NSBundle *bc = [WAStore broadcastBundle];
+    [t appendFormat:@"screen capture inside this copy: %@\n",
+        bc ? [NSString stringWithFormat:@"yes (%@)", bc.bundleIdentifier] : @"NO, removed when it was signed"];
+    [t appendFormat:@"signed, screen capture: %@\n", [WAStore signingNoteForBundle:bc]];
+    [t appendFormat:@"screen capture: %@\n", WACaptureRunning() ? @"running" : @"off"];
     [t appendFormat:@"keyboard: %@, %@\n", [self _keyboardAdded] ? @"added" : @"not added",
         [ud doubleForKey:@"wa.kbSeen"] > 0 ? ([ud boolForKey:@"wa.kbFullAccess"] ? @"full access on" : @"full access OFF")
                                            : @"not opened yet"];

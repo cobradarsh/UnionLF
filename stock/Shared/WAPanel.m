@@ -4,6 +4,8 @@
     Second row  Short / Longer, and Dating / Chat (a keyboard is not told which app it is in)
     Middle      the vibes, or the three replies once they are written
     Bottom row  back to your own keyboard, delete, return, and the button that does the work
+    Camera      the round button over the vibes: takes the screen as it is now, through Wingman's screen
+                broadcast when one is running (WACapture.h). iOS lets a keyboard take no screenshot itself.
 
     "Typed" writes from the words in the text box alone, with no screenshot. That is the way in for screens an
     app will not let anyone capture (Hinge profiles in India): type what her profile shows, pick a vibe.
@@ -50,7 +52,10 @@ static NSUInteger WAComposedLength(NSString *s) {
     UISegmentedControl *_countSeg, *_lengthSeg, *_kindSeg;
     UIScrollView *_scroll;
     UIView *_content;                 // everything in the scroll view lives in here, so it can be swapped whole
-    UIButton *_abc, *_del, *_ret, *_back, *_go;
+    UIButton *_abc, *_del, *_ret, *_back, *_go, *_cam;
+    UIImage *_captured;               // the screen taken with the camera button, keyboard already cut off
+    NSDate *_capturedAt;
+    BOOL _capturing;
 
     WMReplyMode _mode;
     NSInteger _photoStyle;
@@ -149,6 +154,21 @@ static NSUInteger WAComposedLength(NSString *s) {
     [_go addTarget:self action:@selector(_goTapped) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_go];
 
+    _cam = [UIButton buttonWithType:UIButtonTypeCustom];
+    [_cam setTitle:@"📸" forState:UIControlStateNormal];
+    _cam.titleLabel.font = [UIFont systemFontOfSize:22];
+    _cam.backgroundColor = WA_CARD;
+    _cam.layer.cornerRadius = 24;
+    _cam.layer.borderWidth = 1.5;
+    _cam.layer.borderColor = WA_ACCENT.CGColor;
+    _cam.layer.shadowColor = UIColor.blackColor.CGColor;
+    _cam.layer.shadowOpacity = 0.22;
+    _cam.layer.shadowRadius = 5;
+    _cam.layer.shadowOffset = CGSizeMake(0, 2);
+    _cam.accessibilityLabel = @"Capture the screen";
+    [_cam addTarget:self action:@selector(_captureTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:_cam];
+
     [self _styleBottom];
     return self;
 }
@@ -209,6 +229,9 @@ static NSUInteger WAComposedLength(NSString *s) {
 
     CGFloat ym = y2 + kRowH + 6;
     _scroll.frame = CGRectMake(0, ym, W, MAX(40, yb - 6 - ym));
+    _cam.frame = CGRectMake(W - kPad - 48, yb - 6 - 48 - 2, 48, 48);     // over the vibes, bottom right
+    _cam.hidden = _showingReplies || _countSeg.selectedSegmentIndex == 0;
+    [self bringSubviewToFront:_cam];
     if (fabs(W - _builtWidth) > 0.5) [self _rebuildMiddle];
 }
 
@@ -253,7 +276,7 @@ static NSUInteger WAComposedLength(NSString *s) {
                      [WAStore isShared] ? @"settings shared with the app" : @"settings not shared",
                      [WAShots statusText], [WAEngine readerNote]];
         [_content addSubview:foot];
-        y += 34;
+        y += 34 + 50;                                   // the camera button floats over the last 50 points
     }
     _content.frame = CGRectMake(0, 0, W, y + 4);
     _scroll.contentSize = CGSizeMake(W, y + 4);
@@ -412,6 +435,12 @@ static NSUInteger WAComposedLength(NSString *s) {
     NSInteger want = _countSeg.selectedSegmentIndex;
     _shots = (want > 0) ? [WAShots latest:want] : @[];
     WAShot *first = _shots.firstObject;
+    // A captured screen is used until a newer screenshot turns up, or it gets old.
+    if (_captured && (-[_capturedAt timeIntervalSinceNow] > kStaleAfter
+                      || (first.date && [first.date compare:_capturedAt] == NSOrderedDescending))) {
+        _captured = nil; _capturedAt = nil; _thumbID = nil; _thumb.image = nil;
+    }
+    if (_captured) { [self _refreshLabels]; return; }
     NSString *ident = first.asset.localIdentifier;
     if (!first) { _thumb.image = nil; _thumbID = nil; _thumbProblem = nil; }
     else if (![ident isEqualToString:_thumbID]) {
@@ -440,13 +469,16 @@ static NSUInteger WAComposedLength(NSString *s) {
     if (want == 0) {
         t1 = @"Writing from what you typed";
         hint = @"Type what she said or what her profile shows, then pick a vibe.";
+    } else if (_captured) {
+        t1 = [NSString stringWithFormat:@"Captured screen · %@", WAAge(_capturedAt)];
+        hint = @"Pick a vibe and tap Get replies. Typed words are used as a hint.";
     } else if (![WAShots canRead]) {
         t1 = @"Photos access needed";
         c1 = WA_WARN;
         hint = @"Open the Wingman app to allow it, or use Typed.";
     } else if (!first) {
         t1 = @"No screenshot yet";
-        hint = @"Take a screenshot of the chat, then come back here.";
+        hint = @"Take a screenshot of the chat, or tap 📸 with screen capture on.";
     } else if (first.loadProblem.length || _thumbProblem.length) {
         t1 = @"Screenshot cannot be used";
         c1 = WA_ERROR;
@@ -459,7 +491,7 @@ static NSUInteger WAComposedLength(NSString *s) {
             : [NSString stringWithFormat:@"%@ · %@", noun, WAAge(first.date)];
         BOOL stale = -[first.date timeIntervalSinceNow] > kStaleAfter;
         if (stale) c1 = WA_WARN;
-        hint = stale ? @"That one is old. Take a new screenshot of the chat?"
+        hint = stale ? @"That one is old. Take a new screenshot, or tap 📸."
                      : @"Pick a vibe and tap Get replies. Typed words are used as a hint.";
     }
     _line1.text = t1;
@@ -637,8 +669,9 @@ static NSUInteger WAComposedLength(NSString *s) {
         [self _runWithFrames:@[] draft:draft];
         return;
     }
-    if (![WAShots canRead]) { [self _say:@"Photos access is needed: open the Wingman app, or use Typed." color:WA_ERROR]; return; }
     [self _refreshShots];
+    if (_captured) { [self _runWithFrames:@[ _captured ] draft:draft]; return; }
+    if (![WAShots canRead]) { [self _say:@"Photos access is needed: open the Wingman app, or use Typed." color:WA_ERROR]; return; }
     if (!_shots.count) { [self _say:@"No screenshot found. Take one of the chat first." color:WA_ERROR]; return; }
 
     _busy = YES;
@@ -680,6 +713,66 @@ static NSUInteger WAComposedLength(NSString *s) {
                                (long)cut, (unsigned long)frames.count]];
         [self _runWithFrames:frames draft:draft];
     }];
+}
+
+#pragma mark - the camera button
+
+// Asks Wingman's screen broadcast for the screen as it is now. The frame comes back as a file in the App Group
+// within a moment; with no broadcast running nothing comes, and the way to start one is said instead.
+- (void)_captureTapped {
+    if (_busy || _capturing) return;
+    if (![_host panelHasFullAccess]) { [self _say:@"Allow Full Access is off: see the note below." color:WA_ERROR]; return; }
+    NSURL *file = WACaptureFile();
+    if (!file) {
+        [self _say:@"This copy was signed without shared storage, so 📸 cannot work. Take a screenshot instead." color:WA_ERROR];
+        return;
+    }
+    [[NSFileManager defaultManager] removeItemAtURL:file error:NULL];
+    _capturing = YES;
+    _cam.alpha = 0.5;
+    [[UIImpactFeedbackGenerator new] impactOccurred];
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR(WA_CAPTURE_REQUEST), NULL, NULL, true);
+    [self _say:@"Capturing the screen…" color:WA_SUBTEXT];
+    [self _awaitCapture:file tries:0];
+}
+
+- (void)_awaitCapture:(NSURL *)file tries:(NSInteger)tries {
+    __weak WAPanel *weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        WAPanel *me = weak;
+        if (!me) return;
+        NSData *d = [NSData dataWithContentsOfURL:file];
+        UIImage *img = d.length ? [UIImage imageWithData:d] : nil;
+        if (!img && tries < 16) { [me _awaitCapture:file tries:tries + 1]; return; }     // about two seconds
+        [[NSFileManager defaultManager] removeItemAtURL:file error:NULL];
+        me->_capturing = NO;
+        me->_cam.alpha = 1;
+        if (!img) {
+            [me _say:(WACaptureRunning() ? @"The capture did not arrive. Tap 📸 once more."
+                                         : @"Screen capture is off. Start it in the Wingman app, or take a screenshot (Back Tap does it).")
+               color:WA_ERROR];
+            return;
+        }
+        CGFloat share = [WAStore isExtension] ? [me _keyboardShareOfScreen] : 0;
+        if (share > 0) img = [WAShots image:img withoutBottom:share];           // this keyboard is in the picture
+        NSString *problem = [WAShots validationProblemForImage:img];
+        if (problem) { [me _say:problem color:WA_ERROR]; return; }
+        me->_captured = img;
+        me->_capturedAt = [NSDate date];
+        me->_thumbID = nil;
+        CGSize ts = CGSizeMake(60, 92);
+        UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
+        f.scale = 1; f.opaque = YES;
+        me->_thumb.image = [[[UIGraphicsImageRenderer alloc] initWithSize:ts format:f]
+                            imageWithActions:^(UIGraphicsImageRendererContext *c) {
+            CGFloat k = MAX(ts.width / img.size.width, ts.height / img.size.height);
+            [img drawInRect:CGRectMake(0, 0, img.size.width * k, img.size.height * k)];
+        }];
+        [WAStore log:@"screen captured through the broadcast"];
+        me->_status = nil;
+        [me _refreshLabels];
+        [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+    });
 }
 
 - (void)_runWithFrames:(NSArray<UIImage *> *)frames draft:(NSString *)draft {

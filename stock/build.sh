@@ -26,6 +26,7 @@ grep -q "BUILD SUCCEEDED" out/phone-build.log || { echo "iPhone build failed:"; 
 
 APP="build/phone/Release-iphoneos/Wingman.app"
 test -d "$APP/PlugIns/WingmanKeyboard.appex" || { echo "the keyboard is not inside the app"; exit 1; }
+test -d "$APP/PlugIns/WingmanBroadcast.appex" || { echo "the screen broadcast is not inside the app"; exit 1; }
 test ! -e "$APP/sample-chat.png" || echo "NOTE: the self-test's sample chat is still in the phone app"
 lipo -info "$APP/Wingman" "$APP/PlugIns/WingmanKeyboard.appex/WingmanKeyboard"
 echo "built with SDK $(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.plist"), runs on iOS $(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist") and later"
@@ -33,7 +34,7 @@ echo "built with SDK $(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.
 # The phone needs no symbol names: they go to out/dsym (for reading a crash report), the binaries are stripped.
 mkdir -p out/dsym
 cp -R build/phone/Release-iphoneos/*.dSYM out/dsym/ 2>/dev/null || echo "no .dSYM made"
-for BIN in "$APP/Wingman" "$APP/PlugIns/WingmanKeyboard.appex/WingmanKeyboard"; do
+for BIN in "$APP/Wingman" "$APP/PlugIns/WingmanKeyboard.appex/WingmanKeyboard" "$APP/PlugIns/WingmanBroadcast.appex/WingmanBroadcast"; do
   BEFORE=$(stat -f %z "$BIN")
   xcrun strip -x -S "$BIN"
   echo "stripped $(basename "$BIN"): $BEFORE -> $(stat -f %z "$BIN") bytes"
@@ -41,6 +42,7 @@ done
 
 # An ad hoc signature that carries the entitlements, so the tool that signs it for the phone sees the App Group.
 codesign -f -s - --entitlements gen/WingmanKeyboard.entitlements "$APP/PlugIns/WingmanKeyboard.appex"
+codesign -f -s - --entitlements gen/WingmanBroadcast.entitlements "$APP/PlugIns/WingmanBroadcast.appex"
 codesign -f -s - --entitlements gen/Wingman.entitlements "$APP"
 codesign -d --entitlements - "$APP" 2>&1 | grep -c "application-groups" || true
 codesign --verify --deep --strict "$APP" && echo "ad hoc signature is whole" || echo "WARNING: the ad hoc signature did not verify"

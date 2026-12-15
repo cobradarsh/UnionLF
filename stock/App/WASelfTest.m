@@ -244,6 +244,40 @@ static NSString *WAKeyboardsFromApps(void) {
     UIImage *cut = [WAShots image:sample withoutBottom:0.4];
     check(@"cutting the keyboard off keeps the top 60%",
           fabs((double)CGImageGetHeight(cut.CGImage) - 0.6 * (double)CGImageGetHeight(sample.CGImage)) < 2);
+    // the screen broadcast: its extension is inside, and one of its frames (the 4:2:0 kind iOS hands over)
+    // becomes a picture the reader can open
+    NSBundle *bc = [WAStore broadcastBundle];
+    check([NSString stringWithFormat:@"screen broadcast extension is inside the app (%@)", bc.bundleIdentifier ?: @"missing"], bc != nil);
+    check(@"it is a sample-buffer broadcast run by WABroadcastHandler",
+          [[bc.infoDictionary valueForKeyPath:@"NSExtension.RPBroadcastProcessMode"] isEqual:@"RPBroadcastProcessModeSampleBuffer"]
+          && [[bc.infoDictionary valueForKeyPath:@"NSExtension.NSExtensionPrincipalClass"] isEqual:@"WABroadcastHandler"]);
+    check(@"broadcast and app name the same App Group",
+          [bc.infoDictionary[@"WAAppGroup"] isEqual:[NSBundle mainBundle].infoDictionary[@"WAAppGroup"]]);
+    {
+        CVPixelBufferRef px = NULL;
+        size_t fw = 886, fh = 1920;
+        CVPixelBufferCreate(NULL, fw, fh, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                            (__bridge CFDictionaryRef)@{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }, &px);
+        BOOL framed = NO, upright = NO;
+        if (px) {
+            CVPixelBufferLockBaseAddress(px, 0);
+            uint8_t *yp = CVPixelBufferGetBaseAddressOfPlane(px, 0), *cp = CVPixelBufferGetBaseAddressOfPlane(px, 1);
+            size_t ys = CVPixelBufferGetBytesPerRowOfPlane(px, 0), cs = CVPixelBufferGetBytesPerRowOfPlane(px, 1);
+            for (size_t y = 0; y < fh; y++) memset(yp + y * ys, y < fh / 2 ? 235 : 40, fw);     // light top, dark bottom
+            for (size_t y = 0; y < fh / 2; y++) memset(cp + y * cs, 128, fw);
+            CVPixelBufferUnlockBaseAddress(px, 0);
+            UIImage *got = [UIImage imageWithData:WACaptureJPEG(px, 0) ?: [NSData data]];
+            framed = got && (size_t)got.size.width == fw && (size_t)got.size.height == fh
+                  && [WAShots validationProblemForImage:got] == nil;
+            UIImage *turned = [UIImage imageWithData:WACaptureJPEG(px, 6) ?: [NSData data]];
+            upright = turned && turned.imageOrientation == UIImageOrientationUp && (size_t)turned.size.width == fh;
+            CVPixelBufferRelease(px);
+        }
+        check(@"a broadcast frame becomes a full-size picture that passes the blank check", framed);
+        check(@"a frame from a turned phone comes out upright", upright);
+    }
+    [o appendFormat:@"   screen capture: group folder %@, %@\n", WACaptureDir() ? @"found" : @"not found",
+        WACaptureRunning() ? @"running" : @"not running"];
     UIGraphicsImageRenderer *solidRenderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(96, 96)];
     UIImage *solidWhite = [solidRenderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
         [UIColor.whiteColor setFill]; [ctx fillRect:CGRectMake(0, 0, 96, 96)];

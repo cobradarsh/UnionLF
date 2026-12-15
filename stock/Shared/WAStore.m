@@ -118,6 +118,20 @@ static NSString *gTried;
     return nil;
 }
 
++ (NSBundle *)broadcastBundle {
+    NSURL *dir = [self isExtension] ? nil : [NSBundle mainBundle].builtInPlugInsURL;
+    if (!dir) return nil;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSURL *u in [fm contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:0 error:NULL] ?: @[]) {
+        if (![u.pathExtension isEqualToString:@"appex"]) continue;
+        NSBundle *b = [NSBundle bundleWithURL:u];
+        id point = [b.infoDictionary valueForKeyPath:@"NSExtension.NSExtensionPointIdentifier"];
+        NSString *exe = b.executablePath;
+        if ([point isEqual:@"com.apple.broadcast-services-upload"] && exe.length && [fm fileExistsAtPath:exe]) return b;
+    }
+    return nil;
+}
+
 + (NSString *)signingNoteForBundle:(NSBundle *)bundle {
     if (!bundle) return @"not there";
     NSDictionary *p = WAProfile(bundle.bundlePath);
