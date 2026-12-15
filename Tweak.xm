@@ -2655,25 +2655,84 @@ static char LGAppLibraryWallpaperSampleKey;
 @property (nonatomic, weak) UIWindow *window;
 @property (nonatomic, strong) NSHashTable<UIView *> *cards;
 @property (nonatomic, strong) CADisplayLink *displayLink;
+@property (nonatomic, strong) CADisplayLink *restLink;
 @property (nonatomic, strong) UIImage *image;
 @property (nonatomic) CGRect capturedBounds;
 @property (nonatomic) CFTimeInterval nextCapture;
+@property (nonatomic) CFTimeInterval lastMovement;
+@property (nonatomic) double geometry;
 @property (nonatomic) NSUInteger attempts;
 - (void)update:(CADisplayLink *)link;
+- (void)wake;
 @end
 
+// Plus: the cards need a pass per frame only while something is moving. Upstream kept the
+// per-frame pass going for as long as a card existed, which after the first look at Control
+// Center means for good: about a tenth of a core in SpringBoard with nothing on screen to
+// follow. Now, once every card has kept its place for LGWallpaperRestAfter, the display link is
+// paused and a slow second link looks in instead. A layout pass of a card, a touch in the cards'
+// window, a Control Center transition, or the slow look finding a card somewhere new starts the
+// per-frame passes again before the next frame.
+static const CFTimeInterval LGWallpaperRestAfter = 0.5;
+static const NSInteger LGWallpaperRestLooksPerSecond = 4;
+static NSInteger LGRestingWallpaperCount;
+static NSHashTable<LGAppLibraryWallpaper *> *LGWallpaperTrackers;
+
 @implementation LGAppLibraryWallpaper
+- (void)endRest {
+    if (!self.restLink) return;
+    [self.restLink invalidate];
+    self.restLink = nil;
+    LGRestingWallpaperCount--;
+}
+- (void)stop {
+    [self.displayLink invalidate];
+    self.displayLink = nil;
+    [self endRest];
+    self.image = nil;
+}
+- (void)wake {
+    self.lastMovement = CACurrentMediaTime();
+    if (!self.restLink) return;
+    [self endRest];
+    self.displayLink.paused = NO;
+}
+- (void)rest {
+    if (self.restLink || !self.displayLink) return;
+    self.displayLink.paused = YES;
+    self.restLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(look:)];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    self.restLink.preferredFramesPerSecond = LGWallpaperRestLooksPerSecond;
+#pragma clang diagnostic pop
+    [self.restLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    LGRestingWallpaperCount++;
+}
+- (void)noteGeometry:(double)geometry {
+    if (geometry == self.geometry) return;
+    self.geometry = geometry;
+    self.lastMovement = CACurrentMediaTime();
+}
+- (void)look:(CADisplayLink *)link {
+    CFTimeInterval before = self.lastMovement;
+    if ([self pass] && self.lastMovement != before) [self wake];
+}
 - (void)update:(CADisplayLink *)link {
+    if ([self pass] && CACurrentMediaTime() - self.lastMovement > LGWallpaperRestAfter) [self rest];
+}
+// One pass over the cards. NO once there is nothing left to follow (the passes are stopped).
+- (BOOL)pass {
     UIWindow *window = self.window;
     NSArray<UIView *> *cards = self.cards.allObjects;
     if (!window || cards.count == 0) {
-        [link invalidate];
-        self.displayLink = nil;
-        self.image = nil;
-        return;
+        [self stop];
+        return NO;
     }
 
-    if (window.hidden || window.alpha <= 0.01) return;
+    if (window.hidden || window.alpha <= 0.01) {
+        [self noteGeometry:-1.0];
+        return YES;
+    }
     CGRect bounds = window.bounds;
     if (!CGRectEqualToRect(self.capturedBounds, bounds)) {
         self.capturedBounds = bounds;
@@ -2698,6 +2757,7 @@ static char LGAppLibraryWallpaperSampleKey;
     if (shouldCapture) {
         self.attempts++;
         self.nextCapture = now + LGFolderWallpaperRetryDelay;
+        self.lastMovement = now;
         self.image = LGRenderWallpaper(window, @"App Library glass", LGHomeWallpaperScale(window),
             ^CGImageRef(CGImageRef source, CGRect crop, CGFloat cropScale) {
                 CIImage *wallpaper = [CIImage imageWithCGImage:source];
@@ -2708,16 +2768,26 @@ static char LGAppLibraryWallpaperSampleKey;
                 return [LGWallpaperImageContext() createCGImage:softened fromRect:ciCrop];
             }, YES);
     }
-    if (CGRectIsEmpty(bounds)) return;
+    if (CGRectIsEmpty(bounds)) return YES;
 
     UIApplication *application = UIApplication.sharedApplication;
     BOOL homeVisible = ![application respondsToSelector:@selector(isShowingHomescreen)] ||
         [application isShowingHomescreen];
+    // Where every card is on screen right now, animations in flight included, as one number:
+    // it stays the same from pass to pass exactly when nothing has moved.
+    double geometry = homeVisible ? 1.0 : 2.0;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     CALayer *windowLayer = window.layer.presentationLayer ?: window.layer;
     for (UIView *card in cards) {
         if (card.window != window || card.hidden) continue;
+        CALayer *presentation = card.layer.presentationLayer;
+        CGRect rect = presentation
+            ? [presentation convertRect:presentation.bounds toLayer:windowLayer]
+            : [card convertRect:card.bounds toView:window];
+        double place = 1.0 + 3.0 * CGRectGetMinX(rect) + 5.0 * CGRectGetMinY(rect) +
+            7.0 * CGRectGetWidth(rect) + 11.0 * CGRectGetHeight(rect);
+        if (__builtin_isfinite(place)) geometry += place;
         LGGlassView *material = objc_getAssociatedObject(card, &SharedFolderMaterialKey);
         BOOL siblingGlass = material.superview && material.superview == card.superview;
         if (material.superview != card && !siblingGlass) continue;
@@ -2746,10 +2816,6 @@ static char LGAppLibraryWallpaperSampleKey;
         }
         if (!self.image) continue;
 
-        CALayer *presentation = card.layer.presentationLayer;
-        CGRect rect = presentation
-            ? [presentation convertRect:presentation.bounds toLayer:windowLayer]
-            : [card convertRect:card.bounds toView:window];
         if (CGRectIsEmpty(rect) || !CGRectIntersectsRect(rect, bounds)) continue;
         CGRect sample = CGRectMake((CGRectGetMinX(rect) - CGRectGetMinX(bounds)) / CGRectGetWidth(bounds),
                                    (CGRectGetMinY(rect) - CGRectGetMinY(bounds)) / CGRectGetHeight(bounds),
@@ -2769,8 +2835,15 @@ static char LGAppLibraryWallpaperSampleKey;
         }
     }
     [CATransaction commit];
+    [self noteGeometry:geometry];
+    return YES;
 }
 @end
+
+static void LGWakeWallpaperTrackers(void) {
+    if (LGRestingWallpaperCount <= 0) return;
+    for (LGAppLibraryWallpaper *wallpaper in LGWallpaperTrackers.allObjects) [wallpaper wake];
+}
 
 static char LGAppLibraryWallpaperKey;
 static char LGAppLibraryWallpaperOwnerKey;
@@ -2792,6 +2865,8 @@ static void LGTrackAppLibraryWallpaper(UIView *card) {
         wallpaper.window = window;
         wallpaper.cards = [NSHashTable weakObjectsHashTable];
         objc_setAssociatedObject(window, &LGAppLibraryWallpaperKey, wallpaper, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!LGWallpaperTrackers) LGWallpaperTrackers = [NSHashTable weakObjectsHashTable];
+        [LGWallpaperTrackers addObject:wallpaper];
     }
     if (objc_getAssociatedObject(card, &LGAppLibraryWallpaperOwnerKey) != wallpaper) {
         LGStopAppLibraryWallpaper(card);
@@ -2809,7 +2884,22 @@ static void LGTrackAppLibraryWallpaper(UIView *card) {
         wallpaper.displayLink = [CADisplayLink displayLinkWithTarget:wallpaper selector:@selector(update:)];
         [wallpaper.displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     }
+    [wallpaper wake];
 }
+
+// A touch is how movement starts that no layout pass announces (scrolling the App Library,
+// dragging a page towards it), so it ends the rest of that window's cards before the touch is
+// handled. With nothing resting this is one comparison per event.
+%hook UIWindow
+
+- (void)sendEvent:(UIEvent *)event {
+    if (LGRestingWallpaperCount > 0) {
+        [(LGAppLibraryWallpaper *)objc_getAssociatedObject(self, &LGAppLibraryWallpaperKey) wake];
+    }
+    %orig;
+}
+
+%end
 
 static char LGAppLibrarySearchBackgroundKey;
 static char LGAppLibrarySearchWidthKey;
@@ -4687,6 +4777,7 @@ static BOOL LGInstallRequestedButtonHooks(void) {
 
 - (void)_updatePresentationForTransitionState:(id)transitionState withCompletionHander:(id)completion {
     %orig;
+    LGWakeWallpaperTrackers();
     LGUpdateControlCenterShade(self, transitionState);
     static char lastModuleAppearanceKey;
     UIView *view = [self viewIfLoaded];

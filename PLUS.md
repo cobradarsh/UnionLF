@@ -30,6 +30,12 @@ Settings shows as "Live Glass > Status".
 
 ## Less work at rest
 
+- Control Center tiles and App Library cards are kept in step with their animations by a pass
+  over all of them on every frame. That pass never stopped once a tile existed, so after the
+  first look at Control Center SpringBoard spent about a tenth of a core on it for as long as
+  the screen was on, in apps too. It now pauses half a second after the last tile stops moving
+  and starts again before the next frame on a touch, a layout change or a Control Center
+  transition; a look four times a second catches anything else.
 - The Dock's edge light followed the motion sensor twenty times a second and sent a change to
   the render server on every reading, sensor noise included, whenever the phone was not lying
   level. It is now redrawn only when it would visibly move, glides between readings at the
