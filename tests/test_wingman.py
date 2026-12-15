@@ -350,8 +350,18 @@ _home, _store = _read("stock/App/WAHomeVC.m"), _read("stock/Shared/WAStore.m")
 check("the app says so when a signing tool removed its keyboard",
       ("This copy of Wingman has no keyboard inside" in _home, "_missingNote.hidden = inside" in _home,
        "com.apple.keyboard-service" in _store), (True, True, True))
-check("the status text names the profile the app and the keyboard were signed with",
-      _home.count("signingNoteForBundle:"), 2)
+check("the status text names the profile the app, the keyboard and the screen capture were signed with",
+      _home.count("signingNoteForBundle:"), 3)
+# stock 1.0.7: the keyboard's camera button, fed by a screen broadcast the user starts
+_cap, _bc = _read("stock/Shared/WACapture.m"), _read("stock/Broadcast/WABroadcastHandler.m")
+check("the broadcast keeps one frame in memory and writes one only when the keyboard asks",
+      ("CFSTR(WA_CAPTURE_REQUEST)" in _bc, "CFSTR(WA_CAPTURE_REQUEST)" in _panel, _bc.count("writeToURL:"), 
+       "WACaptureBeat(NO);" in _bc, "com.apple.broadcast-services-upload" in _read("stock/project.yml")),
+      (True, True, 1, True, True))
+check("a captured screen has the keyboard cut off, is checked for blank, and is used by Get replies",
+      ("if (share > 0) img = [WAShots image:img withoutBottom:share];" in _panel,
+       "if (_captured) { [self _runWithFrames:@[ _captured ] draft:draft]; return; }" in _panel,
+       "removeItemAtURL:file" in _panel, "Back Tap" in _panel and "Back Tap" in _home), (True, True, True, True))
 check("the build looks for Wingman in Settings' own list of keyboards, then opens the keyboard",
       ("xcodebuild test -project Wingman.xcodeproj -scheme WingmanUITests" in _self,
        "Add New Keyboard" in _read("stock/UITests/WASettingsUITests.m"),
