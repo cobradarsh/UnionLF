@@ -22,10 +22,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define STATUS_NAME "io.github.ratnik00.auraglass.live.status"
-#define GUARD_NAME "io.github.ratnik00.auraglass.live.guard"
-#define ACCENT_NAME "io.github.ratnik00.auraglass.live.accent"
-#define GUARD_PATH "/var/mobile/Library/Accessibility/auraglass-renderer-guard.bin"
+#include "../LiveRenderer/LGRendererGuard.h"
+#include "../LiveRenderer/RendererStatus.h"
 
 // libproc: in libSystem on iOS, but its headers are not in the iOS SDK.
 int proc_listallpids(void *buffer, int buffersize);
@@ -161,36 +159,59 @@ static int write_state(const char *name, uint64_t value) {
     return ok && notify_post(name) == NOTIFY_STATUS_OK ? 0 : -1;
 }
 
+static const char *stage_name(uint64_t stage) {
+    switch (stage) {
+        case LGRendererStageNotLoaded: return "nothing has reported";
+        case LGRendererStageLoaded: return "library loaded, not registered";
+        case LGRendererStageRegistering: return "waiting for Core Animation's filter table";
+        case LGRendererStageRegistered: return "registered, nothing drawn yet";
+        case LGRendererStageDrawing: return "drawing";
+        case LGRendererStageUnsupportedSystem: return "this iOS version is not supported";
+        case LGRendererStagePaused: return "paused by the crash guard";
+        case LGRendererStageNoQuartzCore: return "QuartzCore not found";
+        case LGRendererStageSymbolsMissing: return "QuartzCore symbols not found";
+        case LGRendererStageLayoutUnknown: return "QuartzCore layout not recognised";
+        case LGRendererStageRegistrationFailed: return "registration failed";
+        case LGRendererStageShaderFailed: return "the Metal shader did not compile";
+        case LGRendererStageHooksFailed: return "the hooks could not be installed";
+        default: return "unknown";
+    }
+}
+
 static void print_guard(void) {
-    // Layout written by LiveRenderer/LGRendererGuard.h.
-    struct {
-        uint32_t magic, version, strikes, disabled, phase, phaseHost;
-        uint64_t strikeTimes[4];
-        uint64_t lastStart;
-    } g;
+    LGRendererGuardState g;
     memset(&g, 0, sizeof(g));
-    int fd = open(GUARD_PATH, O_RDONLY);
+    int fd = open(LG_RENDERER_GUARD_PATH, O_RDONLY);
     if (fd < 0) {
         printf("guard file: none yet\n");
         return;
     }
     ssize_t n = read(fd, &g, sizeof(g));
     close(fd);
-    if (n < (ssize_t)sizeof(g) || g.magic != 0x41474744u) {
+    if (n < (ssize_t)sizeof(g) || g.magic != LG_RENDERER_GUARD_MAGIC) {
         printf("guard file: not readable (%zd bytes, magic 0x%x)\n", n, g.magic);
         return;
     }
-    printf("guard file: version %u, strikes %u, renderer %s, phase %u (host %u), last start %" PRIu64 "\n",
-           g.version, g.strikes, g.disabled ? "PAUSED by the guard" : "allowed", g.phase, g.phaseHost, g.lastStart);
-    for (int i = 0; i < 4; i++) if (g.strikeTimes[i]) printf("  strike at %" PRIu64 "\n", g.strikeTimes[i]);
+    time_t now = time(NULL);
+    printf("guard file: layout %u, verdict %u (%s), stretches open now %u, last site %u atom 0x%x\n",
+           g.version, g.verdict,
+           g.verdict == LGRendererGuardRunning ? "running" : g.verdict == LGRendererGuardPausedCrashes
+               ? "PAUSED: crashes while drawing" : "PAUSED: restarting too fast",
+           g.active, g.lastSite, g.lastAtom);
+    for (int i = 0; i < LGRendererGuardHistory; i++)
+        if (g.strikes[i]) printf("  crash noted %lld s ago\n", (long long)now - (long long)g.strikes[i]);
+    for (int i = 0; i < LGRendererGuardHistory; i++)
+        if (g.starts[i]) printf("  start %lld s ago\n", (long long)now - (long long)g.starts[i]);
 }
 
 static int status(void) {
     uint64_t value = 0;
-    if (read_state(STATUS_NAME, &value) != 0) printf("renderer status: could not be read\n");
+    if (read_state(LGRendererStatusNotification, &value) != 0) printf("renderer status: could not be read\n");
     else printf("renderer status: %" PRIu64 "  (0 = live renderer not active; otherwise the protocol version it speaks)\n", value);
-    if (read_state(GUARD_NAME, &value) == 0) printf("guard state: %" PRIu64 "  (0 = fine or not reported, 1 = paused after repeated crashes)\n", value);
-    if (read_state(ACCENT_NAME, &value) == 0) printf("accent state: %" PRIu64 "\n", value);
+    if (read_state(LGRendererStageNotification, &value) == 0)
+        printf("renderer stage: %" PRIu64 "  (%s; only the Plus build reports this)\n", value, stage_name(value));
+    if (read_state(LGRendererGuardNotification, &value) == 0)
+        printf("guard verdict: %" PRIu64 "  (0 = running or not reported, 1 = paused for crashes, 2 = paused for restarts)\n", value);
     print_guard();
     time_t now = time(NULL);
     for (int i = 0; i < kProcessCount; i++) {

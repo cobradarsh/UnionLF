@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #import "LGJBRoot.h"
+#import "LGRendererGuard.h"
 
 // backboardd can write here outside its temporary path
 #define LG_LOG_PATH "/var/mobile/Library/Accessibility/auraglass-renderer.log"
@@ -65,6 +66,70 @@ static void *logResolveResult(const char *label, void *resolved) {
 // must match the springboard filter type
 static const char *kCustomFilterTypeName = "io.github.ratnik00.auraglass.live.refraction";
 static int g_rendererStatusToken;
+
+// Aura Glass Plus: the crash guard (LGRendererGuard.h) and the stage report (RendererStatus.h).
+static int g_rendererStageToken = -1;
+static int g_rendererGuardToken = -1;
+static LGRendererGuardState *g_guard = nullptr;
+
+// Publishes how far the renderer got. Stages only move forward, and a reason for stopping is
+// final, so the render thread reporting "drawing" cannot be overwritten by a slower "registered".
+static void lgStage(uint64_t stage) {
+    static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+    static uint64_t published = 0;
+    if (g_rendererStageToken < 0) return;
+    os_unfair_lock_lock(&lock);
+    if (published < LGRendererStageUnsupportedSystem && stage > published) {
+        published = stage;
+        if (notify_set_state(g_rendererStageToken, stage) == NOTIFY_STATUS_OK)
+            notify_post(LGRendererStageNotification);
+        lglog("stage: %llu", (unsigned long long)stage);
+    }
+    os_unfair_lock_unlock(&lock);
+}
+
+// Keeps the guard's counter raised for as long as a risky stretch runs.
+struct LGGuardScope {
+    bool armed;
+    LGGuardScope(uint32_t site, uint32_t atom, bool probation)
+        : armed(probation && g_guard != nullptr) {
+        if (armed) LGRendererGuardEnter(g_guard, site, atom);
+    }
+    ~LGGuardScope() { if (armed) LGRendererGuardLeave(g_guard); }
+    LGGuardScope(const LGGuardScope &) = delete;
+    LGGuardScope &operator=(const LGGuardScope &) = delete;
+};
+
+static uint64_t lgGuardBuild(void) {
+    return LGRendererGuardBuildStamp(__DATE__ " " __TIME__);
+}
+
+static void lgPublishGuardVerdict(uint32_t verdict) {
+    if (g_rendererGuardToken < 0 &&
+        notify_register_check(LGRendererGuardNotification, &g_rendererGuardToken) != NOTIFY_STATUS_OK) {
+        g_rendererGuardToken = -1;
+        return;
+    }
+    if (notify_set_state(g_rendererGuardToken, verdict) == NOTIFY_STATUS_OK)
+        notify_post(LGRendererGuardNotification);
+}
+
+// Reads the guard's file, counts this start, and says whether the renderer may run.
+static bool lgGuardAllowsStart(void) {
+    g_guard = LGRendererGuardMap(LG_RENDERER_GUARD_PATH);
+    uint32_t verdict = LGRendererGuardRecordStart(g_guard, (uint64_t)time(NULL), lgGuardBuild());
+    lgPublishGuardVerdict(verdict);
+    lglog("guard: %s, verdict %u", g_guard ? "state file mapped" : "no state file, running unguarded", verdict);
+    // Settings clears a pause with this notification; the restart it then asks for tries again.
+    static int retryToken;
+    notify_register_dispatch(LGRendererGuardRetryNotification, &retryToken,
+        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^(__unused int token) {
+            LGRendererGuardClear(g_guard, lgGuardBuild());
+            lgPublishGuardVerdict(LGRendererGuardRunning);
+            lglog("guard: cleared on request");
+        });
+    return verdict == LGRendererGuardRunning;
+}
 
 // resolved from quartzcore at startup
 static ptrdiff_t g_cmdBufOffset = -1;
@@ -1059,6 +1124,12 @@ static void ourCustomRender13(void *self, void *filter, void *layer, void *ctx,
 #else
 #define R13TRACE(...) do {} while (0)
 #endif
+    // The first draws of every kind of surface run under the crash guard.
+    static uint8_t drawProbation[256];
+    uint32_t guardAtom = filter
+        ? *(uint32_t *)((uint8_t *)filter + g_filterAtomOffset) : 0;
+    LGGuardScope guardScope(LGRendererGuardSiteDraw, guardAtom,
+        LGRendererGuardOnProbation(&drawProbation[guardAtom & 0xff], 12));
     R13TRACE("R13[%llu] ENTER ctx=%p surface=%p opacity=%.2f scale=%.2f flag=%d",
              callN, ctx, surface, opacity, scale, (int)flag);
 
@@ -1285,6 +1356,8 @@ static void ourCustomRender13(void *self, void *filter, void *layer, void *ctx,
     [enc setFragmentBytes:&lu length:sizeof(lu) atIndex:0];
     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [enc endEncoding];
+    static int reportedDrawing = 0;
+    if (__sync_bool_compare_and_swap(&reportedDrawing, 0, 1)) lgStage(LGRendererStageDrawing);
 
 #if AURAGLASS_RENDERER_DEBUG
     uint64_t t_afterOurs = mach_absolute_time();
@@ -1345,6 +1418,9 @@ static uint64_t ourCustomEdgeInfo(void *self, void *filter, void *layer,
 static uint64_t ourGaussianEdgeInfoHook(void *self, void *filter, void *layer,
                                         void *ctx, void *bounds,
                                         simd_float2 *edge, bool *flag) {
+    static uint8_t probation;
+    LGGuardScope guardScope(LGRendererGuardSiteEdgeInfo, 0,
+        LGRendererGuardOnProbation(&probation, 24));
     return g_origGaussEdgeInfo
         ? g_origGaussEdgeInfo(self, filter, layer, ctx, bounds, edge, flag)
         : 0;
@@ -1374,6 +1450,9 @@ static void ourGaussianRenderHook(void *self, void *filter, void *layer, void *c
               atom, self, filter);
     }
 #endif
+    static uint8_t probation;
+    LGGuardScope guardScope(LGRendererGuardSiteStockRender, atom,
+        LGRendererGuardOnProbation(&probation, 24));
     if (g_origGaussR13) {
         g_origGaussR13(self, filter, layer, ctx, opacity, surface,
                        scale, flag, cm, shape, out);
@@ -1401,6 +1480,9 @@ static void ourGaussianRender14Hook(void *self, void *filter, void *layer, void 
         g_inLegacyRender = false;
         return;
     }
+    static uint8_t probation;
+    LGGuardScope guardScope(LGRendererGuardSiteStockRender, atom,
+        LGRendererGuardOnProbation(&probation, 24));
     if (g_origGaussR14) {
         g_origGaussR14(self, filter, layer, ctx, opacity, surface,
                        scale, offset, cm, shape, out);
@@ -1410,6 +1492,9 @@ static void ourGaussianRender14Hook(void *self, void *filter, void *layer, void 
 static int ourGaussianIdentityHook(void *self, void *filter) {
     uint32_t atom = filter
         ? *(uint32_t *)((uint8_t *)filter + g_filterAtomOffset) : 0;
+    static uint8_t probation;
+    LGGuardScope guardScope(LGRendererGuardSiteIdentity, atom,
+        LGRendererGuardOnProbation(&probation, 24));
     if (lgIsCustomAtom(atom)) {
 #if AURAGLASS_RENDERER_DEBUG
         static int loggedCustomIdentity = 0;
@@ -1523,8 +1608,12 @@ static void lgRegisterCustomAtom(uint32_t atom, void *descriptor) {
     if (inserted) g_addFilter(atom, descriptor);
 }
 
+static bool registerCustomFilter(void);
+static uint64_t g_registrationFailure = LGRendererStageRegistrationFailed;
+static bool g_registrationWaiting = false;
+
 // registering before filter table exists breaks system blur
-static bool registerCustomFilter(void) {
+static bool lgRegisterCustomFilterAttempt(void) {
     void **filterTableSlot = (void **)LGResolve_FilterTableSlot();
     if (!filterTableSlot) {
         lglog("registerCustomFilter: could not resolve filter_table, aborting (no fallback)");
@@ -1535,6 +1624,7 @@ static bool registerCustomFilter(void) {
         const int delayMs = startupRetries < 5 ? 50 : 250;
         if (startupRetries < 5) ++startupRetries;
         lglog("registerCustomFilter: filter_table null, retrying in %dms", delayMs);
+        g_registrationWaiting = true;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delayMs * NSEC_PER_MSEC),
                        // This gates visible UI. Utility work can be deferred for
                        // tens of seconds while the system is launching.
@@ -1601,6 +1691,7 @@ static bool registerCustomFilter(void) {
     if (device) ensurePipeline(device);
     if (!g_shaderLibrary) {
         NSLog(@"[AuraGlass] Live renderer could not load its Metal shader");
+        g_registrationFailure = LGRendererStageShaderFailed;
         return false;
     }
     uint32_t atomId    = g_internAtom(kCustomFilterTypeName);
@@ -1616,6 +1707,7 @@ static bool registerCustomFilter(void) {
                                     gaussVtable[edgeInfoSlot],
                                     gaussVtable[renderSlot])) {
             lglog("registerCustomFilter: Gaussian hooks install failed");
+            g_registrationFailure = LGRendererStageHooksFailed;
             return false;
         }
         registrationDescriptor = gaussCtxSlot;
@@ -1744,6 +1836,16 @@ static bool registerCustomFilter(void) {
     return true;
 }
 
+static bool registerCustomFilter(void) {
+    LGGuardScope guardScope(LGRendererGuardSiteSetup, 0, true);
+    g_registrationFailure = LGRendererStageRegistrationFailed;
+    g_registrationWaiting = false;
+    bool registered = lgRegisterCustomFilterAttempt();
+    lgStage(registered ? (uint64_t)LGRendererStageRegistered
+        : g_registrationWaiting ? (uint64_t)LGRendererStageRegistering : g_registrationFailure);
+    return registered;
+}
+
 __attribute__((constructor))
 static void tweakInit(void) {
     @autoreleasepool {
@@ -1758,8 +1860,21 @@ static void tweakInit(void) {
     }
     notify_set_state(g_rendererStatusToken, 0);
     notify_post(LGRendererStatusNotification);
+    if (notify_register_check(LGRendererStageNotification, &g_rendererStageToken) != NOTIFY_STATUS_OK) {
+        g_rendererStageToken = -1;
+    } else {
+        // notifyd keeps the last run's value; start this run from "loaded"
+        notify_set_state(g_rendererStageToken, LGRendererStageNotLoaded);
+    }
+    lgStage(LGRendererStageLoaded);
     // Isolate the iOS 17 watchdog hang with the renderer unavailable.
-    if (osv.majorVersion == 17) return;
+    if (osv.majorVersion == 17) { lgStage(LGRendererStageUnsupportedSystem); return; }
+    if (!lgGuardAllowsStart()) {
+        NSLog(@"[AuraGlass] Live renderer is paused by its crash guard; Settings > Aura Glass can clear it");
+        lgStage(LGRendererStagePaused);
+        return;
+    }
+    LGGuardScope guardScope(LGRendererGuardSiteSetup, 0, true);
     g_legacyRenderABI = osv.majorVersion <= 14;
     lglog("===== AuraGlass (backboardd) on iOS %ld.%ld.%ld =====",
           (long)osv.majorVersion, (long)osv.minorVersion, (long)osv.patchVersion);
@@ -1788,6 +1903,7 @@ static void tweakInit(void) {
 
     if (!LGSymResolverInit()) {
         lglog("init: LGSymResolverInit failed, QuartzCore not loaded yet?");
+        lgStage(LGRendererStageNoQuartzCore);
         return;
     }
 
@@ -1804,12 +1920,14 @@ static void tweakInit(void) {
 
     if (!stopEnc || !internA || !addF) {
         lglog("init: required symbol(s) unresolved on this build, not activating (no fallback)");
+        lgStage(LGRendererStageSymbolsMissing);
         return;
     }
 
     g_cmdBufOffset = LGResolve_MetalCmdBufOffset();
     if (g_cmdBufOffset < 0) {
         NSLog(@"[AuraGlass] Live renderer unavailable on this QuartzCore build");
+        lgStage(LGRendererStageLayoutUnknown);
         return;
     }
 

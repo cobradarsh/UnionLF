@@ -72,7 +72,9 @@ jobs:
             done
           done
           echo "== diag/agdiag.c"
-          clang -fsyntax-only -x c -target arm64-apple-ios15.0 -isysroot "$SDK" -Wall -Werror diag/agdiag.c || fail=1
+          clang -fsyntax-only -x c -target arm64-apple-ios15.0 -isysroot "$SDK" -Wall -Werror -Wno-unused-const-variable diag/agdiag.c || fail=1
+          echo "== tests (the C ones, syntax only)"
+          for f in tests/*_test.c; do clang -fsyntax-only -x c -target arm64-apple-ios15.0 -isysroot "$SDK" -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-const-variable "$f" || fail=1; done
           echo "== scripts"
           python3 -m py_compile tools/*.py tests/*.py || fail=1
           sh -n layout/DEBIAN/preinst || fail=1
@@ -214,7 +216,7 @@ jobs:
         run: |
           export PATH="$HOME/bin:$PATH"
           mkdir -p diag-out
-          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -O2 -Wall -Werror \
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -O2 -Wall -Werror -Wno-unused-const-variable \
             -o diag-out/agdiag diag/agdiag.c
           ldid -Sdiag/entitlements.plist diag-out/agdiag
           file diag-out/agdiag
