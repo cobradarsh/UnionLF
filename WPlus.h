@@ -32,6 +32,7 @@
 // One UIImage of the current screen (the front app), or nil. `hide`/`show`
 // blocks let the caller drop its own overlay so the bubble isn't in the shot.
 + (UIImage *)captureScreenHiding:(void(^)(void))hide restore:(void(^)(void))show;
++ (CGFloat)keyboardTop;                          // the keyboard's top as SpringBoard knows it: 0-1, 1 = none, -1 = unknown
 + (UIImage *)captureNow;                         // capture without toggling any overlay (bubble already hidden)
 + (NSData *)probeSignature;                      // fingerprint of the screen right now, without keeping a frame
 + (NSData *)signatureOf:(UIImage *)img;          // tiny grayscale fingerprint for "did the screen change"

@@ -19,6 +19,7 @@
 
 #import "WPlus.h"
 #import <dlfcn.h>
+#import <objc/message.h>
 
 typedef void *(*WPScreenRotFn)(long);   // _UICreateScreenUIImageWithRotation, returns +1
 typedef void *(*WPScreenFn)(void);      // _UICreateScreenUIImage, returns +1
@@ -71,6 +72,33 @@ static const CGFloat kWPFrameMaxLongEdge = 1900;
     return (norm && norm.CGImage) ? norm : raw;
 }
 
+/*  Where the keyboard is right now, as SpringBoard knows it: the keyboard's top as a fraction of the screen's
+    height, 1 when no keyboard is up, -1 when SpringBoard cannot say.
+
+    A capture is the whole screen, so with the keyboard up it holds the keys, the suggested words and the box I
+    type in, and up to 1.0.65 the reader took those for chat ("return" as my latest message). UIKit tells every
+    process where the keyboard of the app in front is, SpringBoard included, so nothing has to be guessed from
+    the picture. Measured on the 14 Pro Max (16.5) with the keyboard up in Settings: {0, 586, 430, 346}, the
+    suggested words included; {0, 932, 430, 0} once it is down.                                              */
++ (CGFloat)keyboardTop {
+    if (![NSThread isMainThread]) return -1;
+    @try {
+        Class host = NSClassFromString(@"UIPeripheralHost");
+        SEL sel = NSSelectorFromString(@"visiblePeripheralFrame");
+        if (!host || ![(id)host respondsToSelector:sel]) return -1;
+        NSMethodSignature *sig = [(id)host methodSignatureForSelector:sel];
+        if (!sig || sig.numberOfArguments != 2 || strcmp(sig.methodReturnType, @encode(CGRect)) != 0) return -1;
+        CGRect r = ((CGRect (*)(id, SEL))objc_msgSend)((id)host, sel);
+        CGSize screen = [UIScreen mainScreen].bounds.size;
+        if (screen.height < 100 || screen.height < screen.width) return -1;          // upright phone screens only
+        if (isnan(r.origin.y) || isnan(r.size.height) || isinf(r.origin.y) || isinf(r.size.height)) return -1;
+        if (r.size.height < 1 || r.origin.y >= screen.height - 1) return 1;          // nothing showing
+        // a keyboard that floats, or is split: left to the picture
+        if (r.size.width < screen.width * 0.9 || CGRectGetMaxY(r) < screen.height - 2 || r.origin.y < 0) return -1;
+        return r.origin.y / screen.height;
+    } @catch (__unused id e) { return -1; }
+}
+
 + (UIImage *)captureScreenHiding:(void(^)(void))hide restore:(void(^)(void))show {
     if (hide) hide();
     // Let the hide land on screen before we snapshot, so the bubble isn't in it.
@@ -78,15 +106,19 @@ static const CGFloat kWPFrameMaxLongEdge = 1900;
     // async hop so the caller gets the image back synchronously.
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
     UIImage *shot = nil;
+    CGFloat keyboard = [self keyboardTop];
     @autoreleasepool { shot = [self _normalize:[self _rawScreen]]; }   // full-size original freed here
     if (show) show();
+    [WMOCR noteKeyboardTop:keyboard forFrame:shot];
     return shot;
 }
 
 // Capture without toggling any overlay.
 + (UIImage *)captureNow {
     UIImage *shot = nil;
+    CGFloat keyboard = [self keyboardTop];
     @autoreleasepool { shot = [self _normalize:[self _rawScreen]]; }
+    [WMOCR noteKeyboardTop:keyboard forFrame:shot];
     return shot;
 }
 

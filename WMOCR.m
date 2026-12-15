@@ -5,10 +5,13 @@
     RULESET (applied to every line, always):
       - right-side bubbles = ME, left-side bubbles = THEM
       - WhatsApp/Signal/Instagram encryption + system notices are dropped
-      - timestamps, ticks, date separators, header and input bar dropped */
+      - timestamps, ticks, date separators, header and input bar dropped
+      - the keyboard, the words suggested above it and the box I type in dropped (1.0.66)
+      - a bubble with no words (a photo, a sticker, emoji) still counts as a message (1.0.66) */
 
 #import "Wingman.h"
 #import <Vision/Vision.h>
+#import <objc/runtime.h>
 
 // QuoteName: the contact's name (or 'You') that WhatsApp-style apps print above a quoted message.
 typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNotice, WMSpeakerQuoteName };
@@ -117,6 +120,294 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
     [bubble removeAllObjects];
 }
 
+#pragma mark - the keyboard and the box I type in
+
+/*  A capture is the whole screen. With the keyboard up it also holds the keyboard, the row of suggested words above
+    it and the box I type in, and up to 1.0.65 all of that was read as chat: "return" came out as my latest message
+    and "123" as theirs, so the prompt was told that I had spoken last and her real last messages were passed over.
+    (Every one of 36 made-up test chats with the keyboard up was misread; the same chats with it down were not.)
+
+    The keyboard is found in the picture itself, not by its words: its long key says "space" up to iOS 18 and
+    nothing at all from iOS 26. What every iOS keyboard has is a top row of ten keys of equal width, with the
+    keyboard's backdrop between them and at both ends. The picture is brought to 430 pixels wide (about a pixel a
+    point) and searched for such a row: one row that shows ten equal runs, and under it at least twenty rows that
+    keep ten separate things in those places. (The second test is the looser one on purpose: a themed keyboard
+    draws its keys as outlines, and then only the top line of a key is a run.) From there the backdrop is
+    followed upwards, past the suggested words, to the edge where the keyboard begins. Everything from one text
+    box above that edge down is not chat. Checked on real keyboards of iOS 18.6, 26.5 and 27.2, light and dark,
+    with and without suggested words: the edge is found to within 3 points on all of them.
+
+    The tweak knows more than the picture: SpringBoard is told where every app's keyboard is, so each captured
+    frame carries the keyboard's top as SpringBoard gave it (+noteKeyboardTop:forFrame:), and that is used first.
+    An app may make the box I type in part of its keyboard, and then it is inside what SpringBoard reports; so
+    the box above the edge is only cut away when the keys sit right under the edge, where they are if it is not.
+
+    When in doubt it keeps too much, never too little: a word typed in the box may slip through as a message, but
+    a real message just above the box is never thrown away.                                                      */
+
+typedef struct {
+    BOOL found;
+    CGFloat top;          // where the keyboard begins, as a fraction of the picture's height
+    CGFloat unit;         // one row of the small picture (about a point), as a fraction of the height
+    int votes;            // how many columns saw the top edge (0: it was assumed, or SpringBoard gave it)
+    int box;              // rows above the top that are the box I type in (0: the box is inside the keyboard)
+    BOOL boxUnplaced;     // the box may sit above the top, but the keys were not seen: only its hint text goes
+    const char *how;      // "ten keys", "space and return", "emoji search", "SpringBoard"
+} WMKeyboard;
+
+enum { kWMSmallW = 430 };
+// The box I type in, measured up from the keyboard: a line of text whose middle is nearer than this is in the box.
+// The last line of the last bubble is at least 60 points up (the thinnest box is 44 high), so it is never caught.
+static const int kWMBoxRows = 46;
+
+static inline int WMLum(const uint8_t *p) { return (p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8; }
+static inline int WMDiff(const uint8_t *a, const uint8_t *b) {
+    int d0 = abs((int)a[0] - (int)b[0]), d1 = abs((int)a[1] - (int)b[1]), d2 = abs((int)a[2] - (int)b[2]);
+    return MAX(d0, MAX(d1, d2));
+}
+
+// The picture at 430 pixels wide, RGBA, top row first. The caller frees it. Upright phone screens only.
+static uint8_t *WMSmallBitmap(CGImageRef cg, int *outW, int *outH) {
+    size_t w0 = CGImageGetWidth(cg), h0 = CGImageGetHeight(cg);
+    if (w0 < 200 || h0 < w0 * 3 / 2) return NULL;
+    size_t w = kWMSmallW, h = (size_t)llround((double)h0 * (double)kWMSmallW / (double)w0);
+    uint8_t *buf = calloc(w * h, 4);
+    if (!buf) return NULL;
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(buf, w, h, 8, w * 4, rgb,
+                                             (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(rgb);
+    if (!ctx) { free(buf); return NULL; }
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, (CGFloat)w, (CGFloat)h), cg);
+    CGContextRelease(ctx);
+    *outW = (int)w; *outH = (int)h;
+    return buf;
+}
+
+// One row of the small picture as on and off: on is what differs from the backdrop, and the backdrop is what
+// the row shows at its two ends. NO when the two ends do not show one colour.
+static BOOL WMRowMask(const uint8_t *row, int w, uint8_t *mask) {
+    int l0 = WMLum(row), l1 = WMLum(row + 4), r0 = WMLum(row + 4 * (w - 1)), r1 = WMLum(row + 4 * (w - 2));
+    int lo = MIN(MIN(l0, l1), MIN(r0, r1)), hi = MAX(MAX(l0, l1), MAX(r0, r1));
+    if (hi - lo > 10) return NO;
+    int ref = (l0 + l1 + r0 + r1) / 4;
+    for (int x = 0; x < w; x++) mask[x] = abs(WMLum(row + 4 * x) - ref) > 12;
+    return YES;
+}
+
+// Ten keys: ten runs, each 6 to 11% of the width, starting a tenth of the width apart, from one end to the other.
+static BOOL WMTenRuns(const uint8_t *mask, int w, int *starts, int *ends) {
+    int n = 0, start = -1, gap = 0;
+    for (int x = 0; x < w; x++) {
+        if (mask[x]) {
+            if (start < 0) start = x;
+            gap = 0;
+        } else if (start >= 0 && ++gap > 2) {              // a letter's edge can leave a hole of a pixel or two
+            if (n >= 10) return NO;
+            starts[n] = start; ends[n] = x - gap + 1; n++;
+            start = -1; gap = 0;
+        }
+    }
+    if (start >= 0) {
+        if (n >= 10) return NO;
+        starts[n] = start; ends[n] = w - gap; n++;
+    }
+    if (n != 10) return NO;
+    if (starts[0] > 0.03 * w || ends[9] < 0.97 * w) return NO;
+    for (int i = 0; i < 10; i++) {
+        int width = ends[i] - starts[i];
+        if (width < 0.062 * w || width > 0.108 * w) return NO;
+        if (i > 0) {
+            int step = starts[i] - starts[i - 1];
+            if (step < 0.085 * w || step > 0.115 * w) return NO;
+        }
+    }
+    return YES;
+}
+
+// Ten separate things where the ten keys were: nothing in the nine gaps, something close by on both sides of
+// each, and something at both ends. True of a filled key on every one of its rows, and of an outlined key too.
+static BOOL WMTenThings(const uint8_t *mask, const int *gaps, int w) {
+    for (int i = 0; i < 9; i++) {
+        int g = gaps[i];
+        if (g < 13 || g + 13 > w) return NO;
+        if (mask[g - 1] || mask[g] || mask[g + 1]) return NO;
+        BOOL left = NO, right = NO;
+        for (int x = g - 12; x < g - 1 && !left; x++) left = mask[x];
+        for (int x = g + 2; x < g + 13 && !right; x++) right = mask[x];
+        if (!left || !right) return NO;
+    }
+    BOOL first = NO, last = NO;
+    for (int x = 0; x < 13 && !first; x++) first = mask[x];
+    for (int x = w - 13; x < w && !last; x++) last = mask[x];
+    return first && last;
+}
+
+// The first row of the keyboard's top row of keys, or -1. A key is some 42 rows high; 20 rows within 60 are
+// asked for, so a single odd row of the screen is never taken for a keyboard.
+static int WMTopKeyRow(const uint8_t *px, int w, int h) {
+    uint8_t mask[kWMSmallW];
+    int starts[10], ends[10], gaps[9];
+    if (w != kWMSmallW) return -1;
+    int y1 = (int)(h * 0.88);
+    for (int y = (int)(h * 0.45); y < y1; y++) {
+        if (!WMRowMask(px + (size_t)4 * w * y, w, mask) || !WMTenRuns(mask, w, starts, ends)) continue;
+        for (int i = 0; i < 9; i++) gaps[i] = (ends[i] + starts[i + 1]) / 2;
+        int count = 0;
+        for (int yy = y; yy < MIN(y + 60, h); yy++)
+            if (WMRowMask(px + (size_t)4 * w * yy, w, mask) && WMTenThings(mask, gaps, w)) count++;
+        if (count < 20) continue;
+        // The first rows of the keys can be missed: where the keyboard's top corners are round (iOS 26 on), the
+        // picture's two ends still show the page there. Go up while the keys stand out from the gaps.
+        int top = y;
+        while (top > 0) {
+            const uint8_t *row = px + (size_t)4 * w * (top - 1);
+            int n = 0;
+            for (int i = 0; i < 10; i++) {
+                int mid = (starts[i] + ends[i]) / 2, g = gaps[MIN(i, 8)];
+                if (abs(WMLum(row + 4 * mid) - WMLum(row + 4 * g)) > 12) n++;
+            }
+            if (n < 8) break;
+            top--;
+        }
+        return top;
+    }
+    return -1;
+}
+
+// Going up column x from row `from`: how many rows up the colour first jumps (against the pixel two rows below),
+// looking between minUp and maxUp rows. -1 when it never does.
+static int WMEdgeAbove(const uint8_t *px, int w, int h, int x, int from, int minUp, int maxUp) {
+    for (int d = minUp; d <= maxUp; d++) {
+        int y = from - d;
+        if (y < 0 || y + 2 >= h) break;
+        if (WMDiff(px + (size_t)4 * (w * y + x), px + (size_t)4 * (w * (y + 2) + x)) > 5) return d;
+    }
+    return -1;
+}
+
+// The edge most columns agree on, give or take two rows; between equals, the one nearer the keys (it keeps more).
+static int WMAgreedEdge(const int *found, int n, int *votes) {
+    int best = -1, most = 0;
+    for (int i = 0; i < n; i++) {
+        int v = 0;
+        for (int j = 0; j < n; j++) if (abs(found[j] - found[i]) <= 2) v++;
+        if (v > most || (v == most && found[i] < best)) { most = v; best = found[i]; }
+    }
+    *votes = most;
+    return best;
+}
+
+static char kWMKeyboardKey;
+
++ (void)noteKeyboardTop:(CGFloat)top forFrame:(UIImage *)frame {
+    if (frame && top >= 0) objc_setAssociatedObject(frame, &kWMKeyboardKey, @(top), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// `known`: the keyboard's top as SpringBoard gave it when the frame was captured (1: no keyboard), or nil.
++ (WMKeyboard)_keyboardIn:(CGImageRef)cg lines:(NSArray<NSDictionary *> *)read known:(NSNumber *)known {
+    WMKeyboard kb = { NO, 1.0, 1.0 / 932.0, 0, kWMBoxRows, NO, "" };
+    int w = 0, h = 0;
+    uint8_t *px = WMSmallBitmap(cg, &w, &h);
+    if (!px) return kb;
+    kb.unit = 1.0 / (CGFloat)h;
+    CGFloat said = known ? known.doubleValue : -1;
+
+    int r0 = WMTopKeyRow(px, w, h);
+    if (r0 >= 0) {
+        // Ten columns: the two margins, and eight that miss the suggested words (those sit in the middle of each
+        // third of the bar). A column that does run into a word sees an edge too early and is outvoted.
+        static const double kCols[8] = { 0.045, 0.06, 0.94, 0.955, 0.30, 0.36, 0.64, 0.70 };
+        int xs[10], found[10], n = 0;
+        xs[0] = 1; xs[1] = w - 2;
+        for (int i = 0; i < 8; i++) xs[2 + i] = (int)(kCols[i] * w);
+        for (int i = 0; i < 10; i++) {
+            int d = WMEdgeAbove(px, w, h, xs[i], r0, 4, 75);
+            if (d > 0) found[n++] = d;
+        }
+        int votes = 0, d = WMAgreedEdge(found, n, &votes);
+        kb.found = YES; kb.how = "ten keys";
+        if (votes >= 3) { kb.top = (CGFloat)(r0 - d + 1) / h; kb.votes = votes; }
+        else kb.top = (CGFloat)(r0 - 8) / h;        // no edge to be seen: taken to begin just above its keys
+    } else if (said < 0) {
+        // No ten-key row (the picture was scaled oddly, or it is another keyboard). Two things can still be read:
+        // the iOS 16 to 18 bottom row ("123" or "ABC", "space", "return" or its like), and the emoji keyboard's
+        // search box.
+        NSDictionary *space = nil, *emoji = nil;
+        for (NSDictionary *ln in read) {
+            NSString *t = [[ln[@"t"] lowercaseString] stringByTrimmingCharactersInSet:
+                           [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            CGFloat top = [ln[@"top"] doubleValue], c = ([ln[@"minX"] doubleValue] + [ln[@"maxX"] doubleValue]) / 2;
+            if (top > 0.55 && [t isEqualToString:@"space"] && fabs(c - 0.5) < 0.2) space = ln;
+            if (top > 0.5 && [t isEqualToString:@"search emoji"]) emoji = ln;
+        }
+        BOOL partner = NO;
+        if (space) {
+            NSArray<NSString *> *left = @[ @"123", @"abc" ];
+            NSArray<NSString *> *right = @[ @"return", @"send", @"go", @"search", @"done", @"next", @"join", @"enter" ];
+            for (NSDictionary *ln in read) {
+                if (fabs([ln[@"top"] doubleValue] - [space[@"top"] doubleValue]) > 0.02) continue;
+                NSString *t = [[ln[@"t"] lowercaseString] stringByTrimmingCharactersInSet:
+                               [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                if (([left containsObject:t] && [ln[@"maxX"] doubleValue] < 0.3)
+                    || ([right containsObject:t] && [ln[@"minX"] doubleValue] > 0.7)) partner = YES;
+            }
+        }
+        if (space && partner) {
+            // Up the two margins from the bottom row: on these keyboards the backdrop runs unbroken to the top.
+            int from = (int)((([space[@"top"] doubleValue] + [space[@"bottom"] doubleValue]) / 2) * h);
+            int a = WMEdgeAbove(px, w, h, 1, from, 150, 300), b = WMEdgeAbove(px, w, h, w - 2, from, 150, 300);
+            kb.found = YES; kb.how = "space and return";
+            if (a > 0 && b > 0 && abs(a - b) <= 2) { kb.top = (CGFloat)(from - MIN(a, b) + 1) / h; kb.votes = 2; }
+            else kb.top = (CGFloat)(from - 200) / h;                // three rows of keys above it, no more assumed
+        } else if (emoji) {
+            kb.found = YES; kb.how = "emoji search";
+            kb.top = [emoji[@"top"] doubleValue] - 17 * kb.unit;
+        }
+    }
+    free(px);
+
+    // SpringBoard's word comes first: it is exact, and it covers keyboards the picture gives no hold on (emoji,
+    // numbers, another maker's). Not when the picture shows keys above the place it names: then it is out of date.
+    if (said >= 0.35 && said < 0.97 && !(r0 >= 0 && r0 < said * h - 4)) {
+        kb.found = YES; kb.top = said; kb.votes = 0; kb.how = "SpringBoard";
+        // Keys right under the edge (8 rows, or 53 with suggested words): the box I type in is above the edge.
+        // Keys further down: the app made the box part of its keyboard, so it is inside what SpringBoard reported.
+        // No keys to be seen (emoji, numbers): it could be either, and only the box's own hint text is dropped.
+        kb.box = (r0 >= 0 && r0 - said * h < 60) ? kWMBoxRows : 0;
+        kb.boxUnplaced = r0 < 0;
+    }
+    return kb;
+}
+
+// What an empty box to type in says. Only ever tested on a line just above a keyboard (a message can say
+// "Say something" too).
++ (BOOL)_isTypingHint:(NSString *)s {
+    static NSSet<NSString *> *hints;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        hints = [NSSet setWithArray:@[
+            @"message", @"imessage", @"text message", @"rcs message", @"text message sms", @"text message rcs",
+            @"send a message", @"send message", @"type a message", @"write a message", @"write a reply",
+            @"start a message", @"start a new message", @"new message", @"signal message", @"add a comment",
+            @"aa", @"start typing", @"say something", @"send a chat", @"type something", @"your message",
+            @"enter message", @"type here", @"message yourself" ]];
+    });
+    NSMutableString *t = [NSMutableString string];              // letters and single spaces only, lower case
+    NSString *l = s.lowercaseString;
+    for (NSUInteger i = 0; i < l.length; i++) {
+        unichar ch = [l characterAtIndex:i];
+        if ([[NSCharacterSet letterCharacterSet] characterIsMember:ch]) [t appendFormat:@"%C", ch];
+        else if (t.length && ![t hasSuffix:@" "]) [t appendString:@" "];
+    }
+    NSString *clean = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    return clean.length > 0 && [hints containsObject:clean];
+}
+
+// Stands in for a bubble my phone can see but not read (see pass 2b).
+static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo, a sticker, a voice note or emoji]";
+
 + (NSArray<NSDictionary *> *)_messagesInImage:(UIImage *)img fast:(BOOL)fast {
     CGImageRef cg = img.CGImage;
     if (!cg) return @[];
@@ -132,14 +423,53 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
     if (!fast && (!ok || req.results.count == 0)) return [self _messagesInImage:img fast:YES];
     if (!ok) return @[];
 
-    // collect lines (Vision boxes are normalized, origin bottom-left)
-    NSMutableArray *lines = [NSMutableArray array];
-    NSMutableSet<NSString *> *titles = [NSMutableSet setWithObject:@"you"];   // what a quote is headed with
+    // every line Vision read (its boxes are normalized, origin bottom-left: turned top-down here)
+    NSMutableArray<NSDictionary *> *read = [NSMutableArray array];
     for (VNRecognizedTextObservation *o in req.results) {
         NSString *txt = [o topCandidates:1].firstObject.string;
         if (txt.length == 0) continue;
         CGRect b = o.boundingBox;
-        CGFloat top = 1.0 - CGRectGetMaxY(b), bottom = 1.0 - CGRectGetMinY(b);
+        [read addObject:@{ @"t": txt, @"minX": @(CGRectGetMinX(b)), @"maxX": @(CGRectGetMaxX(b)),
+                           @"top": @(1.0 - CGRectGetMaxY(b)), @"bottom": @(1.0 - CGRectGetMinY(b)) }];
+    }
+    [read sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [a[@"top"] compare:b[@"top"]];
+    }];
+
+    // The keyboard, when one is up, and with it the box I type in: none of that is chat.
+    WMKeyboard kb = [self _keyboardIn:cg lines:read known:objc_getAssociatedObject(img, &kWMKeyboardKey)];
+    NSMutableIndexSet *typing = [NSMutableIndexSet indexSet];
+    if (kb.found) {
+        CGFloat boxTop = kb.top - kb.box * kb.unit;
+        for (NSUInteger i = 0; i < read.count; i++)
+            if (([read[i][@"top"] doubleValue] + [read[i][@"bottom"] doubleValue]) / 2 > boxTop) [typing addIndex:i];
+        // Something typed that runs over several lines: the lines stacked on the box's lowest one, a line step
+        // apart and starting at the same x. (The last bubble's lines are at least two steps further up.)
+        for (BOOL grew = YES; grew; ) {
+            grew = NO;
+            for (NSUInteger i = 0; i < read.count; i++) {
+                if ([typing containsIndex:i]) continue;
+                CGFloat top = [read[i][@"top"] doubleValue], x = [read[i][@"minX"] doubleValue];
+                for (NSUInteger j = 0; j < read.count; j++) {
+                    if (![typing containsIndex:j]) continue;
+                    CGFloat below = [read[j][@"top"] doubleValue];
+                    if (below >= kb.top) continue;                               // a key or a suggestion
+                    if (below - top > 0 && below - top < 30 * kb.unit
+                        && fabs([read[j][@"minX"] doubleValue] - x) < 0.03) { [typing addIndex:i]; grew = YES; break; }
+                }
+            }
+        }
+        if (gWMDebug) [gWMDebug appendFormat:@"  keyboard (%s): begins at y%.3f, %d columns saw that edge, the box I type "
+                       "in is %s; nothing from y%.3f down is chat\n", kb.how, (double)kb.top, kb.votes,
+                       kb.box ? "above it" : (kb.boxUnplaced ? "not placed" : "inside it"), (double)boxTop];
+    }
+
+    NSMutableArray *lines = [NSMutableArray array];
+    NSMutableSet<NSString *> *titles = [NSMutableSet setWithObject:@"you"];   // what a quote is headed with
+    for (NSUInteger i = 0; i < read.count; i++) {
+        NSDictionary *ln = read[i];
+        NSString *txt = ln[@"t"];
+        CGFloat top = [ln[@"top"] doubleValue], bottom = [ln[@"bottom"] doubleValue];
         if (top >= 0.05 && top < 0.115 && txt.length <= 40) {    // the app bar: the contact's name lives here
             [titles addObject:[txt.lowercaseString stringByTrimmingCharactersInSet:
                                [NSCharacterSet whitespaceAndNewlineCharacterSet]]];
@@ -148,14 +478,26 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
                                     [[NSCharacterSet letterCharacterSet] invertedSet]])
                 if (part.length >= 3) [titles addObject:part];
         }
-        if (top < 0.115 || bottom > 0.915) {           // header / pinned bar / input bar
-            if (gWMDebug) [gWMDebug appendFormat:@"  y%.3f-%.3f x%.3f-%.3f EDGE   | %@\n", top, bottom,
-                           CGRectGetMinX(b), CGRectGetMaxX(b), txt];
+        BOOL typed = [typing containsIndex:i];
+        if (typed || top < 0.115 || bottom > 0.915) {            // keyboard and box / header, pinned bar, input bar
+            if (gWMDebug) [gWMDebug appendFormat:@"  y%.3f-%.3f x%.3f-%.3f %-6s | %@\n", top, bottom,
+                           [ln[@"minX"] doubleValue], [ln[@"maxX"] doubleValue], typed ? "TYPING" : "EDGE", txt];
             continue;
         }
-        [lines addObject:@{ @"t": txt,
-                            @"minX": @(CGRectGetMinX(b)), @"maxX": @(CGRectGetMaxX(b)),
-                            @"top": @(top), @"bottom": @(bottom) }];
+        [lines addObject:ln];
+    }
+    // A keyboard whose keys could not be seen (emoji, numbers): the box may be right above it. What an empty box
+    // says ("Message", "Send a message") is dropped there; anything else stays, it may be the last message.
+    if (kb.found && kb.boxUnplaced) {
+        for (NSInteger i = (NSInteger)lines.count - 1; i >= 0; i--) {
+            NSDictionary *ln = lines[(NSUInteger)i];
+            CGFloat mid = ([ln[@"top"] doubleValue] + [ln[@"bottom"] doubleValue]) / 2;
+            if (mid <= kb.top - kWMBoxRows * kb.unit) break;
+            if (![self _isTypingHint:ln[@"t"]]) continue;
+            if (gWMDebug) [gWMDebug appendFormat:@"  y%.3f-%.3f x%.3f-%.3f TYPING | %@\n", [ln[@"top"] doubleValue],
+                           [ln[@"bottom"] doubleValue], [ln[@"minX"] doubleValue], [ln[@"maxX"] doubleValue], ln[@"t"]];
+            [lines removeObjectAtIndex:(NSUInteger)i];
+        }
     }
     [lines sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         return [a[@"top"] compare:b[@"top"]];
@@ -292,12 +634,36 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
         }
     }
 
+    // ── pass 2b: a bubble with no words ───────────────────
+    // WhatsApp prints a time in every bubble. A time with no words beside it or just above it is a bubble my
+    // phone cannot read: a photo, a sticker, a voice note (its length reads as a time as well) or a message that
+    // is only emoji. Up to 1.0.65 such a bubble did not exist for the prompt, so when it was her newest message
+    // the prompt was told I had spoken last. It becomes a message of its own, on the side its time sits on.
+    NSMutableDictionary<NSNumber *, NSNumber *> *noWords = [NSMutableDictionary dictionary];     // line -> whose
+    for (NSInteger i = 0; i < n; i++) {
+        NSDictionary *ln = lines[i];
+        if (![self _isTimeOnly:ln[@"t"]]) continue;
+        CGFloat top = [ln[@"top"] doubleValue], x0 = [ln[@"minX"] doubleValue], x1 = [ln[@"maxX"] doubleValue];
+        if (fabs((x0 + x1) / 2 - 0.5) < 0.06) continue;                 // a time at dead centre is a separator row
+        BOOL owned = NO;                                                // words on its row, or in the lines above it
+        for (NSInteger j = 0; j < n && !owned; j++) {
+            WMSpeaker w = (WMSpeaker)[who[j] integerValue];
+            if (j == i || (w != WMSpeakerMe && w != WMSpeakerThem)) continue;
+            CGFloat dy = top - [lines[j][@"top"] doubleValue];
+            owned = dy > -0.015 && dy < 2.4 * lineH;
+        }
+        if (!owned) noWords[@(i)] = @(x1 > 0.86 ? WMSpeakerMe : WMSpeakerThem);
+    }
+
     if (gWMDebug) {
         NSArray *names = @[@"THEM", @"ME", @"NOTICE", @"QNAME"];
-        for (NSInteger i = 0; i < n; i++)
+        for (NSInteger i = 0; i < n; i++) {
+            NSNumber *blank = noWords[@(i)];
             [gWMDebug appendFormat:@"  y%.3f-%.3f x%.3f-%.3f %-6s | %@\n", [lines[i][@"top"] doubleValue],
              [lines[i][@"bottom"] doubleValue], [lines[i][@"minX"] doubleValue], [lines[i][@"maxX"] doubleValue],
-             [names[MIN((NSUInteger)[who[i] integerValue], (NSUInteger)3)] UTF8String], lines[i][@"t"]];
+             blank ? (blank.integerValue == WMSpeakerMe ? "ME*" : "THEM*")
+                   : [names[MIN((NSUInteger)[who[i] integerValue], (NSUInteger)3)] UTF8String], lines[i][@"t"]];
+        }
     }
 
     // ── pass 3: merge wrapped lines into bubbles ──────────
@@ -307,6 +673,16 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
     NSMutableDictionary *cur = nil;
     for (NSInteger i = 0; i < n; i++) {
         WMSpeaker w = (WMSpeaker)[who[i] integerValue];
+        NSNumber *blank = noWords[@(i)];
+        if (blank) {                                       // a bubble with no words: a message of its own
+            NSDictionary *prev = msgs.lastObject;          // ...once: a voice note shows two times
+            CGFloat at = [lines[i][@"top"] doubleValue];
+            if (!([prev[@"blank"] boolValue] && [prev[@"who"] isEqual:blank] && at - [prev[@"top"] doubleValue] < 4 * lineH))
+                [msgs addObject:[@{ @"who": blank, @"t": kWMNoWords, @"blank": @YES, @"top": lines[i][@"top"],
+                                    @"bottom": lines[i][@"bottom"] } mutableCopy]];
+            cur = nil;
+            continue;
+        }
         if (w != WMSpeakerMe && w != WMSpeakerThem) { cur = nil; continue; }
         NSDictionary *ln = lines[i];
         CGFloat top = [ln[@"top"] doubleValue];
@@ -378,7 +754,8 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
         NSDictionary *quoted = nil;
         NSString *reply = nil;
         BOOL whole = NO;
-        for (NSUInteger drop = 0; drop <= 2 && !quoted; drop++) {
+        BOOL blank = [m[@"blank"] boolValue];               // a bubble with no words quotes nothing
+        for (NSUInteger drop = 0; drop <= 2 && !quoted && !blank; drop++) {
             NSString *v = drop ? WMDropWords(t, drop) : t;
             if (!v) break;
             NSString *vn = [self _norm:v];
@@ -427,7 +804,7 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
         } else {
             [out addObject:[NSString stringWithFormat:@"%@: %@", name, t]];
         }
-        [kept addObject:@{ @"who": who, @"t": t, @"n": [self _norm:t] }];
+        [kept addObject:@{ @"who": who, @"t": t, @"n": blank ? @"" : [self _norm:t] }];
     }
     return out;
 }
@@ -475,8 +852,15 @@ static NSInteger gWMOCRPasses = 2;
             for (NSDictionary *m in msgs) {
                 // frames overlap a little when scrolling: skip recent duplicates
                 BOOL dup = NO;
-                for (NSUInteger k = all.count > 8 ? all.count - 8 : 0; k < all.count && !dup; k++)
-                    dup = [all[k][@"who"] isEqual:m[@"who"]] && [all[k][@"t"] isEqualToString:m[@"t"]];
+                if (m[@"blank"]) {
+                    // A bubble with no words has no text to compare: it repeats only the same thing right before it
+                    // (the overlap of two frames), never one further back, which is another photo.
+                    NSDictionary *last = all.lastObject;
+                    dup = [last[@"blank"] boolValue] && [last[@"who"] isEqual:m[@"who"]];
+                } else {
+                    for (NSUInteger k = all.count > 8 ? all.count - 8 : 0; k < all.count && !dup; k++)
+                        dup = !all[k][@"blank"] && [all[k][@"who"] isEqual:m[@"who"]] && [all[k][@"t"] isEqualToString:m[@"t"]];
+                }
                 if (!dup) [all addObject:m];
             }
         }

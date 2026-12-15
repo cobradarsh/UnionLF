@@ -561,6 +561,86 @@ check("Undead and Reviver use the quiet wording, not 'that is what my reply answ
 check("Phone Convo and Hilarify are told whose words are whose, without being given a message to answer",
       (len(re.findall(r'case WMReplyModePhoneConvo: case WMReplyModeHilarify:\s*(?://[^\n]*\n\s*)*return @"WHO SAID WHAT', _target)),
        "case WMReplyModePhoneConvo: case WMReplyModeHilarify:\n            return NO;" in _prompts), (1, True))
+
+# 1.0.66: the keyboard, the words suggested above it and the box I type in are never chat (WMOCR.m)
+# Mirrors of WMTenRuns / WMTenThings / the three cases of the box, on rows as the 430 pixel wide picture has them.
+def _ten_runs(mask):
+    w, runs, start, gap = len(mask), [], -1, 0
+    for x in range(w):
+        if mask[x]:
+            if start < 0: start = x
+            gap = 0
+        elif start >= 0:
+            gap += 1
+            if gap > 2:
+                runs.append((start, x - gap + 1)); start, gap = -1, 0
+    if start >= 0: runs.append((start, w - gap))
+    if len(runs) != 10 or runs[0][0] > 0.03 * w or runs[-1][1] < 0.97 * w: return None
+    for i, (a, b) in enumerate(runs):
+        if not (0.062 * w <= b - a <= 0.108 * w): return None
+        if i and not (0.085 * w <= a - runs[i - 1][0] <= 0.115 * w): return None
+    return runs
+
+def _ten_things(mask, gaps):
+    w = len(mask)
+    for g in gaps:
+        if g < 13 or g + 13 > w: return False
+        if mask[g - 1] or mask[g] or mask[g + 1]: return False
+        if not any(mask[g - 12:g - 1]) or not any(mask[g + 2:g + 13]): return False
+    return any(mask[0:13]) and any(mask[w - 13:w])
+
+def _row(cells, fill, w=430):
+    """A row of keys: cells are (start, end); fill 'solid' draws the key, 'outline' only its two edges."""
+    m = [False] * w
+    for a, b in cells:
+        for x in range(a, b):
+            if fill == "solid" or x in (a, a + 1, b - 2, b - 1): m[x] = True
+    return m
+
+_keys10 = [(3 + i * 43, 3 + i * 43 + 37) for i in range(10)]          # the top row: ten keys, 37 wide, 6 apart
+_keys9 = [(24 + i * 43, 24 + i * 43 + 37) for i in range(9)]          # the second row has nine
+_runs = _ten_runs(_row(_keys10, "solid"))
+_gaps = [(_runs[i][1] + _runs[i + 1][0]) // 2 for i in range(9)] if _runs else []
+_text = [(x * 7) % 11 < 6 for x in range(430)]                        # a line of writing: on and off all the way
+check("ten equal keys are a keyboard's top row; nine keys, a line of writing and an empty row are not",
+      (_runs is not None, _ten_runs(_row(_keys9, "solid")), _ten_runs(_text), _ten_runs([False] * 430)),
+      (True, None, None, None))
+check("the rows under it count for filled keys and for outlined keys (a themed keyboard), not for writing or nothing",
+      (_ten_things(_row(_keys10, "solid"), _gaps), _ten_things(_row(_keys10, "outline"), _gaps),
+       _ten_things(_text, _gaps), _ten_things([False] * 430, _gaps), _ten_things(_row(_keys9, "solid"), _gaps)),
+      (True, True, False, False, False))
+check("an outlined key is only a run on its top line, so the looser test is what carries a themed keyboard",
+      _ten_runs(_row(_keys10, "outline")), None)
+
+def _box(said, key_row, h=932):
+    """What WMOCR does with SpringBoard's word: (rows above the edge taken as the box, only hint text dropped)."""
+    if not (0.35 <= said < 0.97) or (key_row >= 0 and key_row < said * h - 4): return None      # not used
+    return (46 if (key_row >= 0 and key_row - said * h < 60) else 0, key_row < 0)
+check("keys right under the edge SpringBoard names: the box I type in is above it (with and without suggested words)",
+      (_box(586 / 932, 639), _box(631 / 932, 639)), ((46, False), (46, False)))
+check("keys far under the edge: the app made the box part of its keyboard, nothing above the edge is cut",
+      _box(530 / 932, 639), (0, False))
+check("no keys to be seen (emoji keyboard): only the box's own hint text is dropped above the edge",
+      _box(586 / 932, -1), (0, True))
+check("SpringBoard's word is not used when the picture shows keys above the place it names, or no keyboard",
+      (_box(700 / 932, 639), _box(1.0, -1)), (None, None))
+_ocr = _read("WMOCR.m")
+_cap = _read("WPCapture.m")
+check("the reader mirrors above are the code's numbers",
+      ("if (width < 0.062 * w || width > 0.108 * w) return NO;" in _ocr, "if (step < 0.085 * w || step > 0.115 * w) return NO;" in _ocr,
+       "if (count < 20) continue;" in _ocr, "static const int kWMBoxRows = 46;" in _ocr,
+       "kb.box = (r0 >= 0 && r0 - said * h < 60) ? kWMBoxRows : 0;" in _ocr, "kb.boxUnplaced = r0 < 0;" in _ocr,
+       "if (said >= 0.35 && said < 0.97 && !(r0 >= 0 && r0 < said * h - 4)) {" in _ocr),
+      (True,) * 7)
+check("every capture carries where SpringBoard says the keyboard is, and the reader asks the frame for it",
+      (_cap.count("[WMOCR noteKeyboardTop:keyboard forFrame:shot];"), "visiblePeripheralFrame" in _cap,
+       "known:objc_getAssociatedObject(img, &kWMKeyboardKey)]" in _ocr), (2, True, True))
+check("what the box says when empty is only dropped just above a keyboard, never anywhere else",
+      (_ocr.count("_isTypingHint:"), "if (kb.found && kb.boxUnplaced) {" in _ocr), (2, True))
+check("a bubble without words becomes a message of its own and is kept out of the repeat check",
+      ("noWords[@(i)] = @(x1 > 0.86 ? WMSpeakerMe : WMSpeakerThem);" in _ocr,
+       '@"[a bubble my phone could not read: a photo, a sticker, a voice note or emoji]"' in _ocr,
+       "dup = [last[@\"blank\"] boolValue] && [last[@\"who\"] isEqual:m[@\"who\"]];" in _ocr), (True, True, True))
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 

@@ -229,9 +229,11 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
 
 + (NSString *)_stateLine {
     UIWindow *bubble = [WPBubble shared].window;
-    return [NSString stringWithFormat:@"front=%@ cover=%@ bubble=%@ sheet=%@ | %@",
+    CGFloat kb = [WPCapture keyboardTop];
+    NSString *keyboard = kb < 0 ? @"unknown" : (kb >= 1 ? @"none" : [NSString stringWithFormat:@"from %.4f", (double)kb]);
+    return [NSString stringWithFormat:@"front=%@ cover=%@ bubble=%@ sheet=%@ keyboard=%@ | %@",
             [WPHost frontmostBundleID] ?: @"(none)", [WPHost coverOverApp] ?: @"none",
-            bubble ? (bubble.hidden ? @"hidden" : @"shown") : @"not built", [WPSheet windowState],
+            bubble ? (bubble.hidden ? @"hidden" : @"shown") : @"not built", [WPSheet windowState], keyboard,
             [WPHost coverDiagnostics]];
 }
 
@@ -599,6 +601,17 @@ static id WPCallObject(id target, NSString *selName) {
         [self _log:[NSString stringWithFormat:@"kb: %@ <%@>: %@", label, NSStringFromClass([target class]),
                     got.count ? [got componentsJoinedByString:@", "] : @"answers none of the questions"]];
     }
+    @try {      // what the keyboard's owner last told every process: the keyboard alone, and with the bar an app adds
+        id client = WPCallObject((id)NSClassFromString(@"_UIKeyboardArbiterClient"), @"automaticSharedArbiterClient");
+        id info = WPCallObject(client, @"currentClientState");
+        NSString *d = [[[info description] componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]
+                       componentsJoinedByString:@" "] ?: @"nil";
+        if (d.length > 1500) d = [d substringToIndex:1500];
+        [self _log:[NSString stringWithFormat:@"kb: client state: keyboardPosition=%@ keyboardPositionWithIAV=%@ "
+                    "keyboardOnScreen=%@ | %@", WPCallText(info, @"keyboardPosition"),
+                    WPCallText(info, @"keyboardPositionWithIAV"), WPCallText(info, @"keyboardOnScreen"), d]];
+    } @catch (__unused id e) {}
+    [self _log:[NSString stringWithFormat:@"kb: the capture would be told: keyboard top %.4f", (double)[WPCapture keyboardTop]]];
     // windows that have to do with the keyboard, with their frames
     NSMutableArray<NSString *> *wins = [NSMutableArray array];
     @try {
@@ -622,13 +635,24 @@ static id WPCallObject(id target, NSString *selName) {
     NSArray<NSString *> *names = [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil]
                                   sortedArrayUsingSelector:@selector(compare:)];
     NSString *outPath = [kWPTestDir stringByAppendingPathComponent:@"log/ocrfile.txt"];
+    // test/keyboard.txt, when there: "picture name, space, the keyboard's top (0-1, 1 = none)" a line. It stands in
+    // for what SpringBoard tells a real capture. Pictures it does not list are read with the picture alone.
+    NSMutableDictionary<NSString *, NSNumber *> *tops = [NSMutableDictionary dictionary];
+    NSString *list = [NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:@"keyboard.txt"]
+                                               encoding:NSUTF8StringEncoding error:nil];
+    for (NSString *row in [list componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        NSArray<NSString *> *two = [[row stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]
+                                    componentsSeparatedByString:@" "];
+        if (two.count == 2 && two[0].length) tops[two[0]] = @(two[1].doubleValue);
+    }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableString *report = [NSMutableString string];
-        NSUInteger read = 0;
+        NSUInteger read = 0, told = 0;
         for (NSString *name in names) {
             UIImage *img = [UIImage imageWithContentsOfFile:[dir stringByAppendingPathComponent:name]];
             if (!img.CGImage) continue;
             read++;
+            if (tops[name]) { [WMOCR noteKeyboardTop:tops[name].doubleValue forFrame:img]; told++; }
             dispatch_semaphore_t done = dispatch_semaphore_create(0);
             NSMutableString *raw = [NSMutableString string];
             [WMOCR setDebugSink:raw];
@@ -643,7 +667,8 @@ static id WPCallObject(id target, NSString *selName) {
             dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
         }
         [report writeToFile:outPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
-        [self _log:[NSString stringWithFormat:@"ocrfile: %lu images read, transcripts written", (unsigned long)read]];
+        [self _log:[NSString stringWithFormat:@"ocrfile: %lu images read (%lu with the keyboard's place given), "
+                    "transcripts written", (unsigned long)read, (unsigned long)told]];
     });
 }
 

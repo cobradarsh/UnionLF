@@ -202,6 +202,9 @@ static NSInteger const kWMQuickReplyCount = 5;
 + (void)setMaxParallelPasses:(NSInteger)n;   // frames read at once: 2 by default, 1 where memory is tight
 // Self-test only: while set, every line Vision reads is appended with its box and what it was taken for.
 + (void)setDebugSink:(NSMutableString *)sink;
+// Where the keyboard began on the screen when `frame` was captured, as a fraction of the screen's height (1: no
+// keyboard was up). The tweak gets this from SpringBoard; without it the keyboard is looked for in the picture.
++ (void)noteKeyboardTop:(CGFloat)top forFrame:(UIImage *)frame;
 // the ignore ruleset (also used by the prompt)
 + (BOOL)isSystemNotice:(NSString *)line;
 @end
