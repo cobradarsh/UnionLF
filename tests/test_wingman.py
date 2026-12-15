@@ -461,7 +461,7 @@ check("every vibe has an emoji", _missing(_ea, _eb), [])
 _ua = _prompts.index("+ (NSString *)userPromptForMode")
 _user = _prompts[_ua:_la]
 check("the prompt says what the reply answers after the style and its craft, before the length",
-      _user.index("STYLE: %@") < _user.index("_craftForMode:mode]") < _user.index("_targetForMode:mode transcript:transcript]")
+      _user.index("STYLE: %@") < _user.index("_craftForMode:mode]") < _user.index("_targetForMode:mode transcript:transcript hasImages:hasImages]")
       < _user.index("LENGTH: SHORT"), True)
 _first_dating = _all.index(re.search(r"WMReplyModeFirstDating = (WMReplyMode[A-Za-z]+);", _header).group(1))
 check("the new dating vibes sit in the dating block and the general ones before it",
@@ -472,7 +472,7 @@ check("the new dating vibes sit in the dating block and the general ones before 
 _new_dating = ("WMReplyModeJustMe", "WMReplyModeAfterTheDate", "WMReplyModeRealTalk", "WMReplyModeThinkingOfYou",
                "WMReplyModeGameOn", "WMReplyModeRainCheck", "WMReplyModeStoryReply")
 _new_general = ("WMReplyModeGotYou", "WMReplyModeMyBad", "WMReplyModeKindNo", "WMReplyModeNudge")
-check("there are 58 vibes", len(_all), 58)
+check("there are 59 vibes", len(_all), 59)
 check("seven of the eleven new vibes sit in the dating block, four general ones before it",
       ([_all.index(m) >= _first_dating for m in _new_dating], [_all.index(m) < _first_dating for m in _new_general]),
       ([True] * 7, [True] * 4))
@@ -497,7 +497,7 @@ check("After The Date and Thinking Of You start fresh, Nudge chases, Story Reply
       (len(re.findall(r"mode == WMReplyMode(?:AfterTheDate|ThinkingOfYou)\) \{\s*(?://[^\n]*\n\s*)*use = WMStandingUseFresh;", _target)),
        "if (mode == WMReplyModeNudge) use = WMStandingUseChase;" in _target,
        _target.index("mode == WMReplyModeStoryReply") < _target.index("return t;       // no standing")
-       < _target.index("_standingForTranscript:transcript use:use plain:plain]")),
+       < _target.index("_standingForTranscript:transcript use:use plain:plain\n")),
       (2, True, True))
 check("only the usual standing says 'never ask it again'; a chase comes back to my own message",
       (_prompts.count("if (WMAsksSomething(mine)) [s appendString:kWMMyQuestionOpen];"),
@@ -535,6 +535,32 @@ check("no new vibe is allowed to leave the emoji out",
       [m for m, b in _briefs.items() if any(x in b for x in _may_skip)], [])
 check("a heavy moment gets one gentle emoji, not none", ("or a heart, or none" in _prompts, "use only one, a gentle one" in _prompts),
       (False, True))
+# 1.0.66: ATS (ask the same), the user's own vibe: her question handed back with a hint of charm
+_ats = _brief("WMReplyModeAskTheSame")
+check("ATS is a dating vibe with a full brief: emoji rule, three takes, no dash, never an invented answer",
+      (_all.index("WMReplyModeAskTheSame") >= _first_dating, len(_ats) >= 900, "Emoji:" in _ats, "Make the three" in _ats,
+       bool(re.search(r"[-–—]", _ats)), bool(re.search(r"never make one up", _ats)), any(x in _ats for x in _may_skip)),
+      (True, True, True, True, False, True, False))
+check("ATS has its own short and long length", (_short("WMReplyModeAskTheSame"), _long("WMReplyModeAskTheSame")), (1, 1))
+check("ATS hands the question back: its own question line, and the 'real answer' line is swapped for it",
+      ("handBack ? kWMQuestionHandedBack" in _prompts,
+       len(re.findall(r'mode == WMReplyModeAskTheSame\s*\? @"A question they asked me is the very thing this style hands back', _target)),
+       "handBack:(mode == WMReplyModeAskTheSame) seen:hasImages]" in _target), (True, 1, True))
+_craft = _prompts[_ib:_prompts.index("#pragma mark - which message the reply answers")]
+check("ATS gets no craft block (its one move is fixed)",
+      _craft.index("case WMReplyModeAskTheSame:") < _craft.index("return nil;"), True)
+check("ATS is named ATS, sits beside Banter and Eloquence, and its context box asks for my own answer",
+      ('case WMReplyModeAskTheSame:    return @"ATS";' in _prompts,
+       "WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeAskTheSame," in _sheet,
+       'case WMReplyModeAskTheSame:    return @"My own answer (optional)…";' in _hint), (True, True, True))
+# 1.0.66: what every vibe is told about the end of the chat
+check("a model that gets the screenshots is told to check the last bubble there; a text-only one is not",
+      ("find the lowest bubble" in _prompts, _prompts.count("if (seen)\n            [s appendString:@\"- Look under those lines of mine in the screenshot")), (True, 1))
+check("Undead and Reviver use the quiet wording, not 'that is what my reply answers'",
+      len(re.findall(r"mode == WMReplyModeUndead \|\| mode == WMReplyModeReviver\) \{\s*use = WMStandingUseQuiet;", _target)), 1)
+check("Phone Convo and Hilarify are told whose words are whose, without being given a message to answer",
+      (len(re.findall(r'case WMReplyModePhoneConvo: case WMReplyModeHilarify:\s*(?://[^\n]*\n\s*)*return @"WHO SAID WHAT', _target)),
+       "case WMReplyModePhoneConvo: case WMReplyModeHilarify:\n            return NO;" in _prompts), (1, True))
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 

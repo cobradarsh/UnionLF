@@ -26,7 +26,13 @@
       gen <vibe name>   a REAL generation, with the provider, key and model set in Wingman, for each image in
                .../WingmanPlus/test/ (made-up chats put there for the check). It spends API credit, so it is
                only run when the owner has said so. The replies go to log/gen.txt, never into the log:
-               delete that file and the images after checking.                                             */
+               delete that file and the images after checking.
+      tap <x> <y>   one synthetic tap, the point given as fractions of the screen (tap 0.5 0.18); Settings only
+      shot <name> [from]   saves the lower part of the Settings screen (from half way down, or from the given
+               fraction, never higher than 0.4) as log/<name>.png: the real keyboard, for the reader's checks.
+               Settings only, so the picture can never hold a chat. Delete it after checking.
+      kb       what SpringBoard itself knows about the keyboard an app has up (the keyboard notifications that
+               reached it, UIKit's own keyboard bookkeeping): numbers and class names only; Settings only   */
 
 #import "WPlus.h"
 #import <Vision/Vision.h>
@@ -39,6 +45,7 @@ extern NSString *const kWPVersion;      // WPSheet.m
 static NSString *const kWPTestDir = @"/var/mobile/Library/WingmanPlus";
 static dispatch_source_t gWatch;
 static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in memory only (main thread)
+static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifications SpringBoard got (main thread)
 
 @interface WPSelfTest ()
 + (void)_check;
@@ -52,6 +59,11 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
 + (void)_look;
 + (void)_vibes;
 + (void)_gen:(NSString *)vibe;
++ (BOOL)_settingsInFront:(NSString *)what;
++ (void)_tap:(NSString *)args;
++ (void)_shot:(NSString *)args;
++ (void)_kb;
++ (void)_keyboardNote:(NSNotification *)n;
 + (void)_coverStep:(int)step;
 + (NSString *)_stateLine;
 + (NSString *)_windows;
@@ -99,6 +111,11 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
         dispatch_source_set_event_handler(gWatch, ^{ [WPSelfTest _check]; });
         dispatch_source_set_cancel_handler(gWatch, ^{ close(fd); });
         dispatch_resume(gWatch);
+        for (NSNotificationName name in @[ UIKeyboardWillShowNotification, UIKeyboardDidShowNotification,
+                                           UIKeyboardWillHideNotification, UIKeyboardDidHideNotification,
+                                           UIKeyboardDidChangeFrameNotification ])
+            [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_keyboardNote:) name:name
+                                                       object:nil];
         [WPSelfTest _log:[NSString stringWithFormat:@"self-test ready (Wingman Plus %@)", kWPVersion]];
         [WPSelfTest _check];                                    // a command written before the respring
     });
@@ -131,7 +148,11 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
         else if ([cmd isEqualToString:@"look"]) [self _look];
         else if ([cmd isEqualToString:@"vibes"]) [self _vibes];
         else if ([cmd hasPrefix:@"gen "]) [self _gen:[cmd substringFromIndex:4]];
-        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble, look, vibes or gen <vibe name>)"];
+        else if ([cmd hasPrefix:@"tap "]) [self _tap:[cmd substringFromIndex:4]];
+        else if ([cmd hasPrefix:@"shot "]) [self _shot:[cmd substringFromIndex:5]];
+        else if ([cmd isEqualToString:@"kb"]) [self _kb];
+        else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble, look, vibes, "
+                         "gen <vibe name>, tap <x> <y>, shot <name> or kb)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -424,6 +445,176 @@ static NSMutableArray<NSString *> *gRemembered;    // the last cover changes, in
         [self _log:[NSString stringWithFormat:@"gen: %@, %lu made-up chats asked, %lu answered (replies in log/gen.txt)",
                     label, (unsigned long)asked, (unsigned long)answered]];
     });
+}
+
+#pragma mark - the real keyboard (Settings only)
+
+// Only while Settings is in front with nothing over it: a test touch or a test picture never meets a chat.
++ (BOOL)_settingsInFront:(NSString *)what {
+    NSString *front = [WPHost frontmostBundleID] ?: @"(none)";
+    NSString *cover = [WPHost coverOverApp];
+    if ([front isEqualToString:@"com.apple.Preferences"] && !cover) return YES;
+    [self _log:[NSString stringWithFormat:@"%@: skipped, %@ is in front%@ (open Settings first)", what, front,
+                cover ? [@", under " stringByAppendingString:cover] : @""]];
+    return NO;
+}
+
++ (void)_tap:(NSString *)args {
+    if (![self _settingsInFront:@"tap"]) return;
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (NSString *a in [args componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]])
+        if (a.length) [parts addObject:a];
+    CGFloat x = parts.count == 2 ? parts[0].doubleValue : 0, y = parts.count == 2 ? parts[1].doubleValue : 0;
+    if (x <= 0 || x >= 1 || y <= 0 || y >= 1) { [self _log:@"tap: needs two numbers between 0 and 1"]; return; }
+    CGPoint p = CGPointMake(x, y);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        BOOL sent = [WPScroll swipeFrom:p to:p duration:0.05 hold:0.0];     // down and up on the spot
+        [self _log:[NSString stringWithFormat:@"tap: at %.3f %.3f, sent=%d", (double)x, (double)y, (int)sent]];
+    });
+}
+
++ (void)_shot:(NSString *)args {
+    if (![self _settingsInFront:@"shot"]) return;
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (NSString *a in [args componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]])
+        if (a.length) [parts addObject:a];
+    NSMutableString *name = [NSMutableString string];
+    NSCharacterSet *okay = [NSCharacterSet characterSetWithCharactersInString:
+                            @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"];
+    NSString *raw = parts.count ? parts[0] : @"";
+    for (NSUInteger i = 0; i < raw.length && name.length < 24; i++)
+        if ([okay characterIsMember:[raw characterAtIndex:i]]) [name appendFormat:@"%C", [raw characterAtIndex:i]];
+    if (name.length == 0) { [self _log:@"shot: needs a name (letters, digits, _)"]; return; }
+    CGFloat from = parts.count > 1 ? parts[1].doubleValue : 0.5;
+    from = MIN(0.9, MAX(0.4, from));           // never the top of the screen: Settings shows the owner's name there
+    UIImage *img = [WPCapture captureNow];
+    CGImageRef cg = img.CGImage;
+    if (!cg) { [self _log:@"shot: no screen image"]; return; }
+    size_t w = CGImageGetWidth(cg), h = CGImageGetHeight(cg);
+    size_t y0 = (size_t)floor((double)h * from);
+    CGImageRef part = CGImageCreateWithImageInRect(cg, CGRectMake(0, (CGFloat)y0, (CGFloat)w, (CGFloat)(h - y0)));
+    NSData *png = part ? UIImagePNGRepresentation([UIImage imageWithCGImage:part]) : nil;
+    if (part) CGImageRelease(part);
+    NSString *path = [[kWPTestDir stringByAppendingPathComponent:@"log"]
+                      stringByAppendingPathComponent:[name stringByAppendingString:@".png"]];
+    BOOL ok = png && [png writeToFile:path atomically:YES];
+    [self _log:[NSString stringWithFormat:@"shot: %@ log/%@.png, rows %zu to %zu of a %zu x %zu screen",
+                ok ? @"wrote" : @"could NOT write", name, y0, h, w, h]];
+}
+
++ (void)_keyboardNote:(NSNotification *)n {
+    static NSDateFormatter *f;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ f = [NSDateFormatter new]; f.dateFormat = @"HH:mm:ss"; gKBNotes = [NSMutableArray array]; });
+    NSValue *end = n.userInfo[UIKeyboardFrameEndUserInfoKey];
+    id local = n.userInfo[@"UIKeyboardIsLocalUserInfoKey"];
+    NSString *what = [[n.name stringByReplacingOccurrencesOfString:@"UIKeyboard" withString:@""]
+                      stringByReplacingOccurrencesOfString:@"Notification" withString:@""];
+    [gKBNotes addObject:[NSString stringWithFormat:@"%@ %@ end=%@ local=%@", [f stringFromDate:[NSDate date]], what,
+                         end ? NSStringFromCGRect(end.CGRectValue) : @"-", local ?: @"-"]];
+    while (gKBNotes.count > 8) [gKBNotes removeObjectAtIndex:0];
+}
+
+// What a method without arguments returns, as text: a BOOL, a number, a CGRect, a CGSize, or an object's class
+// and the start of its description.
+static NSString *WPCallText(id target, NSString *selName) {
+    SEL sel = NSSelectorFromString(selName);
+    if (!target) return @"(no object)";
+    if (![target respondsToSelector:sel]) return @"n/a";
+    NSMethodSignature *sig = [target methodSignatureForSelector:sel];
+    if (!sig || sig.numberOfArguments != 2) return @"(takes arguments)";
+    const char *rt = sig.methodReturnType;
+    @try {
+        if (!strcmp(rt, "B") || !strcmp(rt, "c"))
+            return ((BOOL (*)(id, SEL))objc_msgSend)(target, sel) ? @"YES" : @"NO";
+        if (!strcmp(rt, @encode(CGRect)))
+            return NSStringFromCGRect(((CGRect (*)(id, SEL))objc_msgSend)(target, sel));
+        if (!strcmp(rt, @encode(CGSize)))
+            return NSStringFromCGSize(((CGSize (*)(id, SEL))objc_msgSend)(target, sel));
+        if (!strcmp(rt, "d"))
+            return [NSString stringWithFormat:@"%g", ((double (*)(id, SEL))objc_msgSend)(target, sel)];
+        if (!strcmp(rt, "q") || !strcmp(rt, "Q"))
+            return [NSString stringWithFormat:@"%lld", ((long long (*)(id, SEL))objc_msgSend)(target, sel)];
+        if (!strcmp(rt, "i") || !strcmp(rt, "I"))
+            return [NSString stringWithFormat:@"%d", ((int (*)(id, SEL))objc_msgSend)(target, sel)];
+        if (rt[0] == '@') {
+            id v = ((id (*)(id, SEL))objc_msgSend)(target, sel);
+            if (!v) return @"nil";
+            NSString *d = [v description] ?: @"";
+            d = [[d componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] componentsJoinedByString:@" "];
+            if (d.length > 260) d = [[d substringToIndex:260] stringByAppendingString:@"..."];
+            return [NSString stringWithFormat:@"<%@> %@", NSStringFromClass([v class]), d];
+        }
+    } @catch (__unused id e) { return @"(threw)"; }
+    return [NSString stringWithFormat:@"(type %s)", rt];
+}
+
+static id WPCallObject(id target, NSString *selName) {
+    SEL sel = NSSelectorFromString(selName);
+    if (!target || ![target respondsToSelector:sel]) return nil;
+    NSMethodSignature *sig = [target methodSignatureForSelector:sel];
+    if (!sig || sig.numberOfArguments != 2 || sig.methodReturnType[0] != '@') return nil;
+    @try { return ((id (*)(id, SEL))objc_msgSend)(target, sel); } @catch (__unused id e) { return nil; }
+}
+
++ (void)_kb {
+    if (![self _settingsInFront:@"kb"]) return;
+    [self _log:[NSString stringWithFormat:@"kb: screen %@; notifications that reached SpringBoard: %@",
+                NSStringFromCGSize([UIScreen mainScreen].bounds.size),
+                gKBNotes.count ? [gKBNotes componentsJoinedByString:@"; "] : @"(none since the respring)"]];
+    NSArray<NSString *> *asks = @[ @"isOnScreen", @"keyboardVisible", @"keyboardActive", @"keyboardOnScreen",
+        @"isKeyboardOnScreen", @"visiblePeripheralFrame", @"_inputViewRectToAvoid", @"keyboardFrameIncludingRemoteIAV",
+        @"lastKnownKeyboardFrame", @"currentUIState", @"currentClientState", @"frame" ];
+    NSArray<NSArray<NSString *> *> *objects = @[
+        @[ @"UIKeyboard", @"" ], @[ @"UIKeyboard", @"activeKeyboard" ],
+        @[ @"UIPeripheralHost", @"" ], @[ @"UIPeripheralHost", @"sharedInstance" ],
+        @[ @"_UIRemoteKeyboards", @"sharedRemoteKeyboards" ],
+        @[ @"_UIKeyboardArbiterClient", @"automaticSharedArbiterClient" ],
+        @[ @"_UIKeyboardArbiterClient", @"automaticKeyboardArbiterClient" ],
+        @[ @"UIKeyboardSceneDelegate", @"activeKeyboardSceneDelegate" ],
+    ];
+    for (NSArray<NSString *> *o in objects) {
+        Class cls = NSClassFromString(o[0]);
+        id target = o[1].length ? WPCallObject((id)cls, o[1]) : (id)cls;
+        NSString *label = o[1].length ? [NSString stringWithFormat:@"[%@ %@]", o[0], o[1]] : o[0];
+        if (!cls) { [self _log:[NSString stringWithFormat:@"kb: %@: no such class", label]]; continue; }
+        if (!target) { [self _log:[NSString stringWithFormat:@"kb: %@: nil", label]]; continue; }
+        NSMutableArray<NSString *> *got = [NSMutableArray array];
+        for (NSString *ask in asks) {
+            if ([ask isEqualToString:@"frame"] && target == (id)cls) continue;
+            NSString *t = WPCallText(target, ask);
+            if (![t isEqualToString:@"n/a"]) [got addObject:[NSString stringWithFormat:@"%@=%@", ask, t]];
+        }
+        @try {      // the two that take an argument
+            SEL inter = NSSelectorFromString(@"intersectionHeightForWindowScene:");
+            UIWindowScene *scene = [WPBubble shared].window.windowScene;
+            if (scene && [target respondsToSelector:inter])
+                [got addObject:[NSString stringWithFormat:@"intersectionHeightForWindowScene:=%g",
+                                (double)((CGFloat (*)(id, SEL, id))objc_msgSend)(target, inter, scene)]];
+            SEL vis = NSSelectorFromString(@"visibleFrameInView:");
+            if ([target respondsToSelector:vis])
+                [got addObject:[NSString stringWithFormat:@"visibleFrameInView:nil=%@",
+                                NSStringFromCGRect(((CGRect (*)(id, SEL, id))objc_msgSend)(target, vis, nil))]];
+        } @catch (__unused id e) { [got addObject:@"(an argument call threw)"]; }
+        [self _log:[NSString stringWithFormat:@"kb: %@ <%@>: %@", label, NSStringFromClass([target class]),
+                    got.count ? [got componentsJoinedByString:@", "] : @"answers none of the questions"]];
+    }
+    // windows that have to do with the keyboard, with their frames
+    NSMutableArray<NSString *> *wins = [NSMutableArray array];
+    @try {
+        SEL s = NSSelectorFromString(@"allWindowsIncludingInternalWindows:onlyVisibleWindows:");
+        NSArray<UIWindow *> *all = nil;
+        if ([UIWindow respondsToSelector:s])
+            all = ((id (*)(id, SEL, BOOL, BOOL))objc_msgSend)((id)[UIWindow class], s, YES, NO);
+        for (UIWindow *w in all) {
+            NSString *c = NSStringFromClass([w class]);
+            if ([c containsString:@"Keyboard"] || [c containsString:@"TextEffects"] || [c containsString:@"InputWindow"])
+                [wins addObject:[NSString stringWithFormat:@"%@ %@%@ level %g", c, NSStringFromCGRect(w.frame),
+                                 w.hidden ? @" hidden" : @"", (double)w.windowLevel]];
+        }
+    } @catch (__unused id e) {}
+    [self _log:[@"kb: keyboard windows in SpringBoard: " stringByAppendingString:
+                wins.count ? [wins componentsJoinedByString:@"; "] : @"(none)"]];
 }
 
 + (void)_ocrFiles {

@@ -76,6 +76,7 @@ typedef NS_ENUM(NSInteger, WMReplyMode) {
     WMReplyModeGameOn,       // GameOn: a small texting game with a playful stake
     WMReplyModeRainCheck,    // RainCheck: a plan is moved or called off, by her or by me, and the date survives
     WMReplyModeStoryReply,   // StoryReply: my reaction to her story, her status or a picture she sent
+    WMReplyModeAskTheSame,   // ATS: her own question handed back to her with a hint of charm
     WMReplyModeCount
 };
 

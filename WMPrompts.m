@@ -1025,6 +1025,35 @@
                     "flames or hearts. Make the three different: one playful tease or accusation, one curious "
                     "question that only this post could raise, and one specific, light compliment that still gives "
                     "her something to answer.";
+        case WMReplyModeAskTheSame:
+            // 1.0.66, the user's own idea: "it asks the same question to her but with a hint of charm". Their
+            // choice: the question is handed back and no answer of mine is given, unless I typed mine.
+            return @"ATS, ASK THE SAME. She asked me something, and this reply hands her own question back to her "
+                    "with a hint of charm, so that she is the one answering it. Find the question to me in the "
+                    "message I am answering (the latest one of hers that is still open) and ask her that same "
+                    "question: the same subject and the same sense, turned round so that it is about HER, in my own "
+                    "words and not hers copied out ('what do you do on a slow sunday?' comes back as what her own "
+                    "slow sunday looks like). The charm is in the way it is handed back, one touch of it per reply: "
+                    "a light tease, a playful condition (her answer first, then mine), mock suspicion about why she "
+                    "wants to know, a small bet on what she will say, or plain warm curiosity about her. Give NO "
+                    "answer of my own and never make one up: I have not told you mine, and a made up one is a lie "
+                    "she catches later. Only if MY CONTEXT holds my answer do I say it first, in a few words and as "
+                    "I typed it, and then ask her the same. It must never read as dodging: I am not refusing to "
+                    "answer, her answer simply interests me more, and a reply may promise mine once she has gone "
+                    "first. If she asked two things, hand back the main one, the last one if they weigh the same. "
+                    "If her question only makes sense about me (how MY interview went, whether I got home), a mirror "
+                    "of it would be nonsense: answer it in a few words as far as the chat or MY CONTEXT lets me, "
+                    "inventing nothing, and then ask the matching thing about her (her day, her week). If her "
+                    "message holds no question, ask the natural question it raises about HER. If I spoke last and a "
+                    "question of mine is still waiting, never ask it again: follow on lightly. On her profile (no "
+                    "message bubbles) it is my first message: take a question she puts in one of her prompts, or the "
+                    "one her answer begs, and put it to her. Charming, never cheesy: no pickup lines, no 'I asked "
+                    "first', no interview tone, one question per reply, nothing sexual unless the chat already is, "
+                    "and never mention the app itself. Emoji: one or two that carry the smile (a smirk, a wink, a "
+                    "pair of eyes, an easy grin), never the same in all three. Make the three different: one that "
+                    "makes her go first as a playful condition, one that is openly curious and says why her answer "
+                    "interests me more than mine, and one that guesses or bets on her answer and asks her to "
+                    "confirm it.";
         default:
             return @"";
     }
@@ -1040,6 +1069,7 @@
         case WMReplyModeJustMe:          // the plain, natural reply
         case WMReplyModeAfterTheDate:    // its detail comes from the date, not from the last message on screen
         case WMReplyModeThinkingOfYou:   // a good night text must not have to earn an answer
+        case WMReplyModeAskTheSame:      // its one move is fixed: her question, handed back. No 'detail most men miss'
             return nil;
         case WMReplyModeFormal: case WMReplyModeFacts: case WMReplyModeFactsOnly: case WMReplyModeFactCheck:
         case WMReplyModeInMyFavor: case WMReplyModeDefendMe: case WMReplyModeDefuse: case WMReplyModeExcuse:
@@ -1124,6 +1154,11 @@ static NSString *const kWMQuestionToMe =
      "about me, since they are the one asking; never a guess about them in its place), and the style's own move "
      "comes with or after that answer. If a true answer needs a fact about me that neither the chat nor MY "
      "CONTEXT gives, invent nothing: ";
+// ATS is the one vibe that does not answer her question: it hands it back to her (1.0.66).
+static NSString *const kWMQuestionHandedBack =
+    @"- There is a question to ME in there. That is the question this style hands back: each of the three asks "
+     "THEM that same question, about them, with charm. My own answer is given only if MY CONTEXT holds it (then "
+     "first, in a few words); otherwise none is given and none is made up.\n";
 static NSString *const kWMUnknownPlayful = @"answer playfully or leave it open, but answer.\n";
 static NSString *const kWMUnknownPlain =
     @"follow the style above where it says what to do about an answer I have not given. Where it says nothing: "
@@ -1150,7 +1185,15 @@ typedef NS_ENUM(NSInteger, WMStandingUse) {
     WMStandingUseAnswer = 0,   // the usual: their open messages are what the reply answers
     WMStandingUseFresh,        // After The Date, Thinking Of You: a new touch, older messages may be overtaken
     WMStandingUseChase,        // Nudge: my own unanswered message is the very thing I come back to
+    WMStandingUseQuiet,        // Undead, Reviver: the chat died, so nothing on screen is answered as if it were new
 };
+
+// The same for a chat that has gone quiet (Undead, Reviver). Up to 1.0.65 these two were told "that is what my
+// reply answers" right under "never answer an old message of theirs as if they had just sent it".
+static NSString *const kWMStandingQuiet =
+    @"- They are old by now: none of them is answered as if it had just arrived. What is said above under WHAT THE "
+     "REPLY ANSWERS decides. One of them may be the thread I bring back (a question I never answered, picked up "
+     "late and lightly); the rest is background.\n";
 
 // Said when my own last message was a question they have not answered: the same model answered it for them.
 static NSString *const kWMMyQuestionOpen =
@@ -1230,35 +1273,53 @@ static NSString *const kWMMyQuestionOpen =
 }
 
 // `plain`: the vibe is a serious one, so a question to me is never met with a playful way out.
-+ (NSString *)_standingForTranscript:(NSString *)transcript use:(WMStandingUse)use plain:(BOOL)plain {
+// `handBack`: ATS, which hands a question to me back to them instead of answering it.
+// `seen`: the model gets the screenshots as well. The list below is made from the words my phone could read, so a
+//         bubble with no words in it (a photo, a sticker, emoji) is missing from it; a model that can see the
+//         screen is told to check the end of the chat there before it relies on the list (1.0.66).
++ (NSString *)_standingForTranscript:(NSString *)transcript use:(WMStandingUse)use plain:(BOOL)plain
+                            handBack:(BOOL)handBack seen:(BOOL)seen {
     NSDictionary *st = transcript.length ? [self _standingOf:transcript] : nil;
     if (!st) return nil;
     NSArray<NSString *> *open = st[@"open"], *mine = st[@"mine"], *skipped = st[@"skipped"];
-    BOOL fresh = (use == WMStandingUseFresh);
+    BOOL fresh = (use == WMStandingUseFresh), quiet = (use == WMStandingUseQuiet);
     NSString *question = fresh ? kWMQuestionMaybeStale
+        : quiet ? @""
+        : handBack ? kWMQuestionHandedBack
         : [kWMQuestionToMe stringByAppendingString:plain ? kWMUnknownPlain : kWMUnknownPlayful];
     NSMutableString *s = [NSMutableString stringWithString:
         @"WHERE THE CHAT STANDS, AS MY PHONE READ IT (this counts only if the screen is a chat. If it is her "
-         "profile, ignore all of it: the labels mean nothing there and I have sent her nothing yet. Where a "
-         "screenshot plainly shows otherwise, the screenshot wins):\n"];
+         "profile, ignore all of it: the labels mean nothing there and I have sent her nothing yet. "];
+    [s appendString:seen
+        ? @"My phone reads only the WORDS inside the bubbles and goes by where they sit: a photo, a sticker, a "
+           "voice note or a message that is only emoji is missing from this list, and now and then a bubble lands "
+           "on the wrong side. So check it against the screenshot before you rely on it: find the lowest bubble "
+           "above the box I type in and see which side it is on. On the right, I spoke last. On the left, they "
+           "did, and every bubble of theirs below my last one is still unanswered. Where the screenshot shows "
+           "otherwise, the screenshot wins. The box I type in, anything typed in it and the keyboard are never "
+           "messages):\n"
+        : @"My phone reads only the words inside the bubbles: a photo, a sticker, a voice note or a message that "
+           "is only emoji is missing from this list. Where a screenshot plainly shows otherwise, the screenshot "
+           "wins):\n"];
     if (open.count > 0 && [st[@"anyMine"] boolValue]) {
         [s appendFormat:@"- They spoke last. After my last message they sent %lu message%@ that I have not "
                          "answered yet:\n%@", (unsigned long)open.count, open.count == 1 ? @"" : @"s",
                          WMQuoteLines(open, 4)];
-        [s appendString:fresh ? kWMStandingFresh
+        [s appendString:fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
                        : @"- That is what my reply answers (when there are several, everything still open in one "
                           "natural reply, the latest above all). Whatever came before my last message is "
                           "background, already dealt with.\n"];
         if (WMAsksSomething(open)) [s appendString:question];
     } else if (open.count > 0) {
         [s appendFormat:@"- No message of mine is on the screen. Their latest:\n%@", WMQuoteLines(open, 3)];
-        [s appendString:fresh ? kWMStandingFresh
+        [s appendString:fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
                        : @"- If this is a chat, my reply answers these, the last one above all.\n"];
+        if (handBack && WMAsksSomething(open)) [s appendString:question];      // her first message asks me something
     } else if (skipped.count > 0) {
         [s appendFormat:@"- I spoke last, with quoted replies. A quoted reply answers only the message it quotes, "
                          "and I did not quote these of theirs, so they may still be open:\n%@",
                          WMQuoteLines(skipped, 3)];
-        [s appendString:fresh ? kWMStandingFresh
+        [s appendString:fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
                        : @"- If they are still unanswered, my reply answers them, not the message I already "
                           "replied to. If my replies did cover them, write my natural next message instead.\n"];
         if (WMAsksSomething(skipped)) [s appendString:question];
@@ -1272,32 +1333,49 @@ static NSString *const kWMMyQuestionOpen =
         } else if (fresh) {
             [s appendString:@"- Nothing of theirs comes after it, so nothing is waiting for an answer. Do not "
                              "repeat or continue those lines of mine: this text starts fresh, as said above.\n"];
+        } else if (quiet) {
+            [s appendString:@"- Nothing of theirs comes after it: they went quiet on those lines of mine. Never "
+                             "repeat them and never chase them. Come back with something new, as said above.\n"];
         } else {
             [s appendString:@"- Nothing of theirs comes after it. Unless I plainly skipped a question of theirs, none "
                              "of their messages is waiting for an answer: do not reply to them again and do not "
                              "repeat mine. Write my natural next message, one that follows on from my own.\n"];
             if (WMAsksSomething(mine)) [s appendString:kWMMyQuestionOpen];
         }
+        if (seen)
+            [s appendString:@"- Look under those lines of mine in the screenshot all the same. A bubble of theirs "
+                             "there (a photo, a sticker, a voice note, emoji, or words my phone missed) means THEY "
+                             "spoke last: then it is theirs that my reply answers, and what is said here about "
+                             "having spoken last no longer holds.\n"];
     }
     return [s copy];
 }
 
 + (NSString *)standingForTranscript:(NSString *)transcript {
-    return [self _standingForTranscript:transcript use:WMStandingUseAnswer plain:NO];
+    return [self _standingForTranscript:transcript use:WMStandingUseAnswer plain:NO handBack:NO seen:NO];
 }
 
 // Added after the style and its craft, so it is the last thing read before the length: the style decides how a
 // reply sounds, this decides what it answers. Newer vibes with long briefs were drifting to an older detail.
-+ (NSString *)_targetForMode:(WMReplyMode)mode transcript:(NSString *)transcript {
++ (NSString *)_targetForMode:(WMReplyMode)mode transcript:(NSString *)transcript hasImages:(BOOL)hasImages {
     switch (mode) {
         case WMReplyModeIcebreaker: case WMReplyModePhotoOpener:     // framed as her profile further up
-        case WMReplyModePhoneConvo: case WMReplyModeHilarify:        // call notes and stand-up bits answer nothing
             return nil;
+        case WMReplyModePhoneConvo: case WMReplyModeHilarify:
+            // Call notes and stand-up bits answer no message, but they do draw on the chat: what she told me
+            // must come from HER bubbles. Up to 1.0.65 these two were told nothing about whose words are whose.
+            return @"WHO SAID WHAT (this counts only if the screen is a chat): the bubbles on the right, the ME: "
+                    "lines, are my own words; the ones on the left, THEM:, are theirs. What they told me, what they "
+                    "like and what they have planned comes from THEIR messages only: never credit them with "
+                    "something I said, and never treat a message of mine as theirs. The box I type in, anything "
+                    "typed in it and the keyboard are not messages. This style answers no message; it only draws "
+                    "on the chat.\n";
         default: break;
     }
     NSMutableString *t = [NSMutableString string];
     WMStandingUse use = WMStandingUseAnswer;
     if (mode == WMReplyModeUndead || mode == WMReplyModeReviver) {
+        use = WMStandingUseQuiet;
         [t appendString:
          @"WHAT THE REPLY ANSWERS: this chat has gone quiet, so nothing in it is fresh. Never answer an old "
           "message of theirs as if they had just sent it, and never repeat or chase my own last message. Use who "
@@ -1335,21 +1413,25 @@ static NSString *const kWMMyQuestionOpen =
         return t;       // no standing: on a story screen, who 'spoke last' is noise read off the app's own labels
     } else {
         if (mode == WMReplyModeNudge) use = WMStandingUseChase;
-        [t appendString:
+        [t appendFormat:
          @"WHAT THE REPLY ANSWERS (settle this before the style; the style and the craft decide HOW it is said, "
           "never WHICH message it answers):\n"
           "- In a chat where they have messages I have not answered, each of the three replies answers THOSE "
           "messages, the latest above all, and the style is applied to that. The detail the style or the craft "
           "asks for comes from the message being answered or the thread it belongs to. Something older that I "
           "already answered may come back as a callback inside the reply, but it is never the thing I reply to. "
-          "A question they asked me gets a real answer in this style, not a dodge.\n"
+          "%@\n"
           "- In a chat where I spoke last and nothing of theirs is open, none of the three answers an old "
           "message of theirs. Each is my natural next message, following on from my own last one, in this "
           "style.\n"
           "- On a profile (no message bubbles) there is nothing to answer: each of the three is my first message "
           "to her, in this style.\n"
           "- If MY CONTEXT says what I want to say, that sets the subject; these rules still decide who and what "
-          "I am answering.\n"];
+          "I am answering.\n",
+         mode == WMReplyModeAskTheSame
+            ? @"A question they asked me is the very thing this style hands back to them: it is not answered for "
+               "me unless MY CONTEXT gives my answer."
+            : @"A question they asked me gets a real answer in this style, not a dodge."];
     }
     BOOL plain = NO;        // serious vibes: a question to me is never met with a playful way out
     switch (mode) {
@@ -1358,7 +1440,8 @@ static NSString *const kWMMyQuestionOpen =
             plain = YES; break;
         default: break;
     }
-    NSString *standing = [self _standingForTranscript:transcript use:use plain:plain];
+    NSString *standing = [self _standingForTranscript:transcript use:use plain:plain
+                                             handBack:(mode == WMReplyModeAskTheSame) seen:hasImages];
     if (standing.length) [t appendFormat:@"\n%@", standing];
     return t;
 }
@@ -1369,6 +1452,7 @@ static NSString *const kWMMyQuestionOpen =
     switch (mode) {
         case WMReplyModeUndead: case WMReplyModeReviver: case WMReplyModeAfterTheDate:
         case WMReplyModeThinkingOfYou: case WMReplyModeStoryReply:
+        case WMReplyModePhoneConvo: case WMReplyModeHilarify:
             return NO;
         default:
             return YES;
@@ -1412,7 +1496,9 @@ static NSString *const kWMMyQuestionOpen =
                          "messages from me, and no left/right bubbles. Ignore the chat-layout "
                          "rules. Read everything she actually shared, then write my opening "
                          "message to her. If the screenshots turn out to show a chat instead (message bubbles "
-                         "and a box to type in), we have already matched: follow the chat rules "
+                         "and a box to type in), we have already matched: follow the chat rules (bubbles on "
+                         "the right are mine, on the left hers; my message answers what she sent after my last "
+                         "one, or follows on from my own if I spoke last) "
                          "and write my next message in this style.\n\n"];
         if (mode == WMReplyModePhotoOpener)
             [p appendString:@"For THIS opener, work from her PHOTOS: how she looks first (her smile, eyes, hair, outfit "
@@ -1483,7 +1569,7 @@ static NSString *const kWMMyQuestionOpen =
     [p appendFormat:@"STYLE: %@\n\n", [self _instructionForMode:mode canSearch:canSearch]];
     NSString *craft = [self _craftForMode:mode];
     if (craft.length) [p appendFormat:@"%@\n\n", craft];
-    NSString *target = [self _targetForMode:mode transcript:transcript];
+    NSString *target = [self _targetForMode:mode transcript:transcript hasImages:hasImages];
     if (target.length) [p appendFormat:@"%@\n", target];
 
     if (notes) {
@@ -1548,6 +1634,8 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: SHORT. One or two lines, about 10 to 24 words: no fuss about the change, then the new time or her turn to pick.\n\n"
             : mode == WMReplyModeStoryReply
             ? @"LENGTH: SHORT. One line, about 5 to 16 words: one sharp reaction to the one thing I picked.\n\n"
+            : mode == WMReplyModeAskTheSame
+            ? @"LENGTH: SHORT. One or two lines, about 8 to 22 words: the charm in a few words, then her question back to her.\n\n"
             : @"LENGTH: SHORT. One quick text, about 3 to 15 words.\n\n"];
     } else {
         [p appendString:mode == WMReplyModePhotoOpener
@@ -1598,6 +1686,8 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: LONG. Two or three short sentences, about 22 to 42 words: warmth about the reason, no fuss, and one clear new suggestion.\n\n"
             : mode == WMReplyModeStoryReply
             ? @"LENGTH: LONG. Two short sentences, about 16 to 32 words: the reaction, then the question or the tease that keeps it going.\n\n"
+            : mode == WMReplyModeAskTheSame
+            ? @"LENGTH: LONG. Two or three short sentences, about 20 to 38 words: a playful beat, then her question back to her, with one line that makes her want to answer.\n\n"
             : @"LENGTH: LONG. A fuller text of 2 to 4 sentences, about 25 to 60 "
                "words. Still reads like a chat message, not an email (unless the "
                "style is Formal).\n\n"];
@@ -1683,6 +1773,7 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeGameOn:        return @"GameOn";
         case WMReplyModeRainCheck:     return @"RainCheck";
         case WMReplyModeStoryReply:    return @"StoryReply";
+        case WMReplyModeAskTheSame:    return @"ATS";
         default:                       return @"";
     }
 }
@@ -1747,6 +1838,7 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeGameOn:        return @"\U0001F3AE"; // game controller
         case WMReplyModeRainCheck:     return @"☔";     // umbrella with rain drops
         case WMReplyModeStoryReply:    return @"\U0001F440"; // eyes
+        case WMReplyModeAskTheSame:    return @"\U0001FA9E"; // mirror
         default:                       return @"";
     }
 }
@@ -1939,6 +2031,57 @@ static NSString *const kWMMyQuestionOpen =
         if (![b containsString:@"one in every reply"] || [b containsString:@"none is fine"]) always = NO;
     }
     check(@"the serious vibes always carry one emoji", always);
+
+    // 1.0.66: ATS (ask the same), and what every vibe is told about the end of the chat
+    NSString *asked = @"ME: hi\nTHEM: all good. what are you up to this weekend?";
+    NSString *ats = [self userPromptForMode:WMReplyModeAskTheSame length:WMReplyLengthShort context:@""
+                                 transcript:asked hasImages:YES canSearch:NO];
+    NSString *atsLong = [self userPromptForMode:WMReplyModeAskTheSame length:WMReplyLengthLong context:@"a trek on saturday"
+                                     transcript:asked hasImages:YES canSearch:NO];
+    check(@"ATS is named, is a dating vibe and has a full brief",
+          [[self labelForMode:WMReplyModeAskTheSame] isEqualToString:@"ATS"] && [self isDatingMode:WMReplyModeAskTheSame]
+          && [self _instructionForMode:WMReplyModeAskTheSame canSearch:NO].length >= 900);
+    check(@"ATS hands her question back and is never told to answer it for me",
+          [ats containsString:@"That is the question this style hands back"]
+          && [ats containsString:@"is the very thing this style hands back to them"]
+          && ![ats containsString:@"gives MY answer to it first"] && ![ats containsString:@"gets a real answer in this style"]
+          && ![ats containsString:@"answer playfully"]);
+    check(@"ATS has its own short and long length, no craft block, and my typed answer reaches it",
+          [ats containsString:@"then her question back to her"] && [atsLong containsString:@"LENGTH: LONG. Two or three short sentences, about 20 to 38"]
+          && ![ats containsString:@"CRAFT (on top of the style above"] && [atsLong containsString:@"MY CONTEXT: \"a trek on saturday\""]);
+    NSString *other = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asked
+                                    hasImages:YES canSearch:NO];
+    check(@"every other vibe still answers a question to me",
+          [other containsString:@"gives MY answer to it first"] && ![other containsString:@"hands back"]);
+    NSString *mineLast = @"THEM: reached home\nME: good, sleep well";
+    NSString *withShot = [self userPromptForMode:WMReplyModeFunny length:WMReplyLengthShort context:@"" transcript:mineLast
+                                       hasImages:YES canSearch:NO];
+    NSString *textOnly = [self userPromptForMode:WMReplyModeFunny length:WMReplyLengthShort context:@"" transcript:mineLast
+                                       hasImages:NO canSearch:NO];
+    check(@"a model that sees the screen is told to check the last bubble there before trusting the list",
+          [withShot containsString:@"find the lowest bubble above the box I type in"]
+          && [withShot containsString:@"Look under those lines of mine in the screenshot"]
+          && ![textOnly containsString:@"find the lowest bubble"] && ![textOnly containsString:@"Look under those lines of mine"]
+          && [textOnly containsString:@"is missing from this list"]);
+    NSString *dead = [self userPromptForMode:WMReplyModeUndead length:WMReplyLengthShort context:@"" transcript:asked
+                                   hasImages:NO canSearch:NO];
+    NSString *deadMine = [self userPromptForMode:WMReplyModeReviver length:WMReplyLengthShort context:@"" transcript:mineLast
+                                       hasImages:NO canSearch:NO];
+    check(@"Undead and Reviver are no longer told to answer an old message as if it were new",
+          [dead containsString:@"They are old by now"] && ![dead containsString:@"That is what my reply answers"]
+          && ![dead containsString:@"gives MY answer to it first"] && [deadMine containsString:@"they went quiet on those lines of mine"]
+          && ![deadMine containsString:@"Write my natural next message, one that follows on"]);
+    NSString *call = [self userPromptForMode:WMReplyModePhoneConvo length:WMReplyLengthShort context:@"" transcript:chat
+                                   hasImages:NO canSearch:NO];
+    NSString *bit = [self userPromptForMode:WMReplyModeHilarify length:WMReplyLengthShort context:@"" transcript:chat
+                                  hasImages:NO canSearch:NO];
+    check(@"Phone Convo and Hilarify are told whose words are whose, and still answer no message",
+          [call containsString:@"WHO SAID WHAT"] && [bit containsString:@"WHO SAID WHAT"]
+          && ![call containsString:@"WHAT THE REPLY ANSWERS"] && ![bit containsString:@"all three answer the same message"]);
+    NSString *ice = [self userPromptForMode:WMReplyModeIcebreaker length:WMReplyLengthShort context:@"" transcript:chat
+                                  hasImages:NO canSearch:NO];
+    check(@"the profile vibes say whose bubbles are whose if the screen is a chat after all",
+          [ice containsString:@"bubbles on the right are mine, on the left hers"] && [opener containsString:@"bubbles on the right are mine"]);
 
     [o insertString:[NSString stringWithFormat:@"vibes: %ld in all, %ld named, %ld with a brief, %ld told what to "
                      "answer, %ld checks failed\n", (long)WMReplyModeCount, (long)named, (long)briefed,
