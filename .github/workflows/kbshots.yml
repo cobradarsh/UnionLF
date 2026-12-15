@@ -1,13 +1,15 @@
 # Pictures of the REAL iOS keyboard, taken on the Simulator. The chat reader (WMOCR.m) has to leave the keyboard and
 # the box you type in out of a capture, and a keyboard drawn by tools/make_test_chats.py proves nothing about the real
-# one. tools/make_test_chats.py pastes these into its made-up chats (--keyboards <folder>).
-# Runs only when this file changes, or by hand. No app of ours is built here.
+# one. tools/kbshots is a one-screen app that brings the keyboard up and writes down where iOS says it is;
+# tools/make_test_chats.py pastes these keyboards into its made-up chats (--keyboards <folder>).
+# Runs only when this file or the app changes, or by hand. Nothing of Wingman is built here.
 name: Keyboard pictures (Simulator)
 on:
   push:
     branches: [wingman-plus]
     paths:
       - '.github/workflows/kbshots.yml'
+      - 'tools/kbshots/**'
   workflow_dispatch:
 
 jobs:
@@ -16,21 +18,36 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # the keyboard iOS 16, 17 and 18 share, on a screen the size of an iPhone 14 Pro Max
           - runner: macos-15
+            ios: '18.'
             devices: 'iPhone 14 Pro Max|iPhone 15 Pro Max|iPhone 16 Pro Max'
+          # the keyboard iOS 26 brought
           - runner: macos-latest
+            ios: '26.'
             devices: 'iPhone 17 Pro Max|iPhone 16 Pro Max'
           - runner: xcode-27
+            ios: '27.'
             devices: 'iPhone 18 Pro Max|iPhone 17 Pro Max'
     runs-on: ${{ matrix.runner }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Boot a Pro Max simulator
         run: |
           xcodebuild -version || true
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
           xcrun simctl list runtimes
-          RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x.get('isAvailable') and x.get('platform','iOS')=='iOS' and 'iOS' in x.get('name','')]; r.sort(key=lambda x:[int(p) for p in x['version'].split('.')]); print(r[-1]['identifier'])")
+          RT=$(xcrun simctl list runtimes -j | python3 -c "
+          import json, re, sys
+          want = '${{ matrix.ios }}'
+          r = [x for x in json.load(sys.stdin)['runtimes']
+               if x.get('isAvailable') and 'iOS' in x.get('name', '') and x['version'].startswith(want)
+               and not re.search(r'-iPhone\d', x['identifier'])]
+          r.sort(key=lambda x: [int(p) for p in re.findall(r'\d+', x['version'])])
+          print(r[-1]['identifier'] if r else '')")
           echo "runtime: $RT"
+          test -n "$RT"
           ID=""
           IFS='|' read -ra NAMES <<< "${{ matrix.devices }}"
           for name in "${NAMES[@]}"; do
@@ -46,21 +63,42 @@ jobs:
             xcrun simctl spawn "$ID" defaults write $dom DidShowGestureKeyboardIntroduction -bool true || true
           done
 
-      - name: Photograph Messages with the keyboard up
+      - name: Build the one-screen app
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          mkdir -p build/KBShots.app
+          xcrun --sdk iphonesimulator swiftc -parse-as-library -module-name KBShots \
+            -target "$(uname -m)-apple-ios16.0-simulator" -sdk "$SDK" -O \
+            tools/kbshots/main.swift -o build/KBShots.app/KBShots
+          cp tools/kbshots/Info.plist build/KBShots.app/Info.plist
+          codesign -s - --force build/KBShots.app || true
+          xcrun simctl install "$SIM" build/KBShots.app
+
+      - name: Photograph the keyboard
         run: |
           mkdir -p shots
           TAG="${{ matrix.runner }}"
+          APP=com.wingman.kbshots
+          shoot() {
+            name=$1; shift
+            xcrun simctl terminate "$SIM" $APP 2>/dev/null || true
+            DATA=$(xcrun simctl get_app_container "$SIM" $APP data 2>/dev/null || true)
+            [ -n "$DATA" ] && rm -f "$DATA/Documents/kb.json"
+            xcrun simctl launch "$SIM" $APP "$@" || true
+            sleep 7
+            xcrun simctl io "$SIM" screenshot "shots/${TAG}_${look}_${name}.png" || true
+            DATA=$(xcrun simctl get_app_container "$SIM" $APP data 2>/dev/null || true)
+            [ -n "$DATA" ] && cp "$DATA/Documents/kb.json" "shots/${TAG}_${look}_${name}.json" 2>/dev/null || true
+            cat "shots/${TAG}_${look}_${name}.json" 2>/dev/null || echo "(no keyboard reported for $name)"
+            echo
+          }
           for look in light dark; do
             xcrun simctl ui "$SIM" appearance $look
-            n=0
-            for url in "sms:+15555550123" "sms:+15555550123&body=Honestly%20the%20tonkotsu" "sms:"; do
-              n=$((n+1))
-              xcrun simctl terminate "$SIM" com.apple.MobileSMS || true
-              sleep 2
-              xcrun simctl openurl "$SIM" "$url" || true
-              sleep 12
-              xcrun simctl io "$SIM" screenshot "shots/${TAG}_${look}_${n}.png" || true
-            done
+            sleep 2
+            shoot empty
+            shoot draft -text "Honestly the tonkotsu"
+            shoot nobar -bar 0
+            shoot send -ret send
           done
           ls -la shots
 
