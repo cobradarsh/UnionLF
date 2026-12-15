@@ -200,6 +200,11 @@ static NSInteger const kWMQuickReplyCount = 5;
 + (void)transcriptFromFrames:(NSArray<UIImage *> *)frames
                   completion:(void(^)(NSString *transcript, NSInteger messageCount))done;
 + (void)setMaxParallelPasses:(NSInteger)n;   // frames read at once: 2 by default, 1 where memory is tight
+// The same, and the frames in chat order as well: screens are kept in the order they were taken, and in a chat
+// that is often newest first (going back for more means scrolling up). Give `ordered` to the model, not `frames`.
++ (void)readFrames:(NSArray<UIImage *> *)frames
+              fast:(BOOL)fast
+        completion:(void(^)(NSString *transcript, NSInteger count, NSArray<UIImage *> *ordered))done;
 // Self-test only: while set, every line Vision reads is appended with its box and what it was taken for.
 + (void)setDebugSink:(NSMutableString *)sink;
 // Where the keyboard began on the screen when `frame` was captured, as a fraction of the screen's height (1: no

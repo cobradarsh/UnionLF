@@ -43,7 +43,9 @@
       "- You write what I send next, TO them. Never speak as the other person, never "
          "reply to my own messages as if someone else wrote them, and never treat a quote "
          "as something they just said.\n"
-      "- If several screenshots are given they are in order, oldest first.\n"
+      "- If several screenshots are given they are in order, oldest first. Should they plainly run the other "
+         "way (the first one carries on where the last one ends), go by what they show: the newest messages are "
+         "the ones nothing follows.\n"
       "- If a transcript is given, lines starting ME: are mine and THEM: are theirs. It "
          "is read off the screen by position, so use it together with the screenshots: "
          "where the two disagree, go by the bubble sides in the screenshot. '(replying to "
@@ -61,7 +63,8 @@
       "- If I spoke last and everything of theirs is answered, do NOT answer their old "
          "messages again and do not repeat mine. Write the natural next message from me: "
          "one that follows on from my own last messages or moves this conversation "
-         "forward.\n"
+         "forward. A question I asked that they have not answered yet is still theirs to answer: never "
+         "answer it myself, as if they had asked me.\n"
       "- The STYLE I pick changes how a reply sounds. It never changes which message is "
          "being answered: settle that first, then write it in the style.\n"
       "- Keep the flow natural: stay consistent with everything I already said, use "
@@ -1196,9 +1199,16 @@ static NSString *const kWMStandingQuiet =
      "late and lightly); the rest is background.\n";
 
 // Said when my own last message was a question they have not answered: the same model answered it for them.
+// 1.0.66: "never answer it myself" was not enough. Run on a made-up chat that ends on my "Ever done a sunrise
+// trek?", Formal wrote "Not yet. Would you recommend a trail?" three times out of three, and Lyrical, Defuse,
+// Remix and Hook'n'Sinker once each ("Not yet, but...", "Only if you..."). So the wrong reply is now shown.
 static NSString *const kWMMyQuestionOpen =
-    @"- My last message asked THEM something and they have not answered it yet. It is my question: never answer "
-     "it myself and never ask it again. Follow on lightly, or give them an easy way back in.\n";
+    @"- My last message asked THEM something and they have not answered it yet. The question is mine and the "
+     "answer is theirs to give: nobody has asked ME anything. So none of the three answers it, and none talks as "
+     "if they had asked or invited me. A reply that opens like an answer ('Not yet', 'Yes', 'No', 'I have', "
+     "'Never', 'Only if you...') is me answering my own question, and is wrong. None of the three asks it again "
+     "either. Each is what I would add while I wait for their answer: a guess at what THEY will say, the reason "
+     "I ask, a tease or an offer that goes with it, or an easy way back in.\n";
 
 // Reads the transcript the way WMOCR writes it: one message per line, "ME: ", "THEM: " or
 // "ME (replying to THEM's "..."): ". nil when no line carries a speaker.
@@ -1498,7 +1508,8 @@ static NSString *const kWMMyQuestionOpen =
                          "message to her. If the screenshots turn out to show a chat instead (message bubbles "
                          "and a box to type in), we have already matched: follow the chat rules (bubbles on "
                          "the right are mine, on the left hers; my message answers what she sent after my last "
-                         "one, or follows on from my own if I spoke last) "
+                         "one, or follows on from my own if I spoke last, and a question I asked her is hers to "
+                         "answer, never mine) "
                          "and write my next message in this style.\n\n"];
         if (mode == WMReplyModePhotoOpener)
             [p appendString:@"For THIS opener, work from her PHOTOS: how she looks first (her smile, eyes, hair, outfit "

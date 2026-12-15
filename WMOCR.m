@@ -816,17 +816,78 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
 static NSInteger gWMOCRPasses = 2;
 + (void)setMaxParallelPasses:(NSInteger)n { gWMOCRPasses = n < 1 ? 1 : (n > 4 ? 4 : n); }
 
+// Two readings of one bubble: the same letters and digits, give or take a letter the fast reader got wrong.
+static BOOL WMSameText(NSString *a, NSString *b) {
+    if ([a isEqualToString:b]) return a.length > 0;
+    NSUInteger la = a.length, lb = b.length, lo = MIN(la, lb), hi = MAX(la, lb);
+    if (lo < 8 || hi - lo > 3) return NO;
+    NSUInteger p = WMCommonPrefix(a, b), q = 0;
+    while (q < lo - p && [a characterAtIndex:la - 1 - q] == [b characterAtIndex:lb - 1 - q]) q++;
+    return (p + q) * 100 >= hi * 88;
+}
+
+// What each message of a screen says, boiled down to its letters and digits ("" for a bubble without words).
+static NSMutableArray<NSString *> *WMBoiled(NSArray<NSDictionary *> *msgs) {
+    NSMutableArray<NSString *> *out = [NSMutableArray arrayWithCapacity:msgs.count];
+    for (NSDictionary *m in msgs) [out addObject:[m[@"blank"] boolValue] ? @"" : [WMOCR _norm:m[@"t"]]];
+    return out;
+}
+
+// How many messages at the START of the screen `below` are the ones at the END of `above`: the bubbles both show
+// when one was taken a little further down the chat than the other. 0 when they share nothing. Bubbles are
+// compared place by place: the same side, and the same words. A screen's edge often cuts into a bubble, so the
+// first one of `below` may be just the last lines of its twin, and the last one of `above` just the first lines.
+// From four shared bubbles on, one of them may read differently (from eight on, two) if the rest say enough.
+// `letters` gets how much the shared bubbles have in common: a shared "Ok" proves little, a sentence a lot.
+static NSUInteger WMOverlap(NSArray<NSDictionary *> *above, NSArray<NSString *> *aboveN,
+                            NSArray<NSDictionary *> *below, NSArray<NSString *> *belowN, NSUInteger *letters) {
+    NSUInteger best = 0, bestLetters = 0, na = above.count;
+    NSUInteger most = MIN(na, below.count);
+    if (most > 16) most = 16;
+    for (NSUInteger k = 1; k <= most; k++) {
+        NSUInteger same = 0, chars = 0;
+        BOOL sides = YES;
+        for (NSUInteger j = 0; j < k && sides; j++) {
+            NSDictionary *x = above[na - k + j], *y = below[j];
+            if (![x[@"who"] isEqual:y[@"who"]]) { sides = NO; break; }        // a bubble never changes sides
+            BOOL xb = [x[@"blank"] boolValue], yb = [y[@"blank"] boolValue];
+            if (xb || yb) { if (xb && yb) same++; continue; }
+            NSString *xn = aboveN[na - k + j], *yn = belowN[j];
+            if (WMSameText(xn, yn)
+                || (j == 0 && yn.length >= 4 && xn.length > yn.length && [xn hasSuffix:yn])          // cut by the top
+                || (j == k - 1 && xn.length >= 4 && yn.length > xn.length && [yn hasPrefix:xn])) {   // cut by the bottom
+                same++;
+                chars += MIN(xn.length, yn.length);
+            }
+        }
+        if (!sides || same == 0) continue;
+        NSUInteger off = k - same;
+        if (off > (NSUInteger)(k >= 8 ? 2 : k >= 4 ? 1 : 0) || (off > 0 && chars < 12)) continue;
+        if (best == 0 || chars >= bestLetters) { best = k; bestLetters = chars; }
+    }
+    if (letters) *letters = bestLetters;
+    return best;
+}
+
 + (void)transcriptFromFrames:(NSArray<UIImage *> *)frames
                   completion:(void(^)(NSString *, NSInteger))done {
     [self transcriptFromFrames:frames fast:NO completion:done];
 }
 
-// fast = the model will SEE these frames itself (Claude / Kimi vision), so the OCR text is only a
-// ME/THEM hint and Vision's fast recognizer is plenty; accurate stays for text-only models.
-// Frames are recognised in parallel and merged back in their original order.
 + (void)transcriptFromFrames:(NSArray<UIImage *> *)frames
                         fast:(BOOL)fast
                   completion:(void(^)(NSString *, NSInteger))done {
+    [self readFrames:frames fast:fast completion:^(NSString *t, NSInteger count, __unused NSArray<UIImage *> *ordered) {
+        done(t, count);
+    }];
+}
+
+// fast = the model will SEE these frames itself (Claude / Kimi vision), so the OCR text is only a
+// ME/THEM hint and Vision's fast recognizer is plenty; accurate stays for text-only models.
+// Frames are recognised in parallel and merged back in chat order; `ordered` is the frames in that order.
++ (void)readFrames:(NSArray<UIImage *> *)frames
+              fast:(BOOL)fast
+        completion:(void(^)(NSString *, NSInteger, NSArray<UIImage *> *))done {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSUInteger n = frames.count;
         NSMutableArray<NSArray *> *perFrame = [NSMutableArray arrayWithCapacity:n];
@@ -847,28 +908,58 @@ static NSInteger gWMOCRPasses = 2;
             });
         }
         dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
-        NSMutableArray<NSDictionary *> *all = [NSMutableArray array];
-        for (NSArray *msgs in perFrame) {                   // oldest first
-            for (NSDictionary *m in msgs) {
-                // frames overlap a little when scrolling: skip recent duplicates
-                BOOL dup = NO;
-                if (m[@"blank"]) {
-                    // A bubble with no words has no text to compare: it repeats only the same thing right before it
-                    // (the overlap of two frames), never one further back, which is another photo.
-                    NSDictionary *last = all.lastObject;
-                    dup = [last[@"blank"] boolValue] && [last[@"who"] isEqual:m[@"who"]];
-                } else {
-                    for (NSUInteger k = all.count > 8 ? all.count - 8 : 0; k < all.count && !dup; k++)
-                        dup = !all[k][@"blank"] && [all[k][@"who"] isEqual:m[@"who"]] && [all[k][@"t"] isEqualToString:m[@"t"]];
-                }
-                if (!dup) [all addObject:m];
+        NSMutableArray<NSArray<NSString *> *> *boiled = [NSMutableArray arrayWithCapacity:n];
+        for (NSArray *msgs in perFrame) [boiled addObject:WMBoiled(msgs)];
+
+        // Which screen is the older one. Screens were always read in the order they were taken, as if that were
+        // oldest first. But a chat opens at its newest message, so going back for more of it means scrolling UP:
+        // the second screen is then the OLDER one, the transcript ended on old messages, and who spoke last came
+        // out wrong. Where two screens show some of the same bubbles the direction is plain: if the end of the
+        // later one is the start of the earlier one, it was taken above it. When every such pair says so, the
+        // screens are turned round. Screens that share nothing stay as they were taken.
+        NSArray<UIImage *> *ordered = frames;
+        if (n >= 2) {
+            NSUInteger down = 0, up = 0;
+            for (NSUInteger i = 0; i + 1 < n; i++) {
+                NSUInteger fl = 0, bl = 0;
+                BOOL f = WMOverlap(perFrame[i], boiled[i], perFrame[i + 1], boiled[i + 1], &fl) > 0 && fl >= 12;
+                BOOL b = WMOverlap(perFrame[i + 1], boiled[i + 1], perFrame[i], boiled[i], &bl) > 0 && bl >= 12;
+                if (f && !b) down++;
+                else if (b && !f) up++;
             }
+            if (up > 0 && down == 0) {
+                perFrame = [[[perFrame reverseObjectEnumerator] allObjects] mutableCopy];
+                boiled = [[[boiled reverseObjectEnumerator] allObjects] mutableCopy];
+                ordered = [[frames reverseObjectEnumerator] allObjects];
+            }
+            if (gWMDebug) [gWMDebug appendFormat:@"  screens: %lu pairs carry on downwards, %lu upwards: %s\n",
+                           (unsigned long)down, (unsigned long)up, ordered == frames ? "read as taken"
+                           : "taken newest first, read the other way round"];
+        }
+
+        // Oldest first. Screens overlap when scrolling, so a screen can START with the bubbles the one before it
+        // ENDED on: those are left out, and nothing else is. (Every message used to be dropped if any of the eight
+        // before it, its own screen's included, said the same: a second "Haha" or "Hello?" was lost as a repeat,
+        // even on a single screen, even when it was the newest message of all.)
+        NSMutableArray<NSDictionary *> *all = [NSMutableArray array];
+        NSMutableArray<NSString *> *allN = [NSMutableArray array];
+        for (NSUInteger i = 0; i < n; i++) {
+            NSArray<NSDictionary *> *msgs = perFrame[i];
+            NSArray<NSString *> *msgsN = boiled[i];
+            NSUInteger shared = all.count ? WMOverlap(all, allN, msgs, msgsN, NULL) : 0;
+            if (shared > 0 && ![msgs[shared - 1][@"blank"] boolValue] && ![all.lastObject[@"blank"] boolValue]
+                && msgsN[shared - 1].length > allN.lastObject.length) {
+                // the bubble the earlier screen's bottom edge cut into: here it is whole
+                all[all.count - 1] = msgs[shared - 1];
+                allN[allN.count - 1] = msgsN[shared - 1];
+            }
+            for (NSUInteger j = shared; j < msgs.count; j++) { [all addObject:msgs[j]]; [allN addObject:msgsN[j]]; }
         }
         NSArray<NSString *> *out = [self _linesFoldingQuotes:all];
         // keep the latest 40 messages to bound cost
         NSArray *tail = out.count > 40 ? [out subarrayWithRange:NSMakeRange(out.count - 40, 40)] : out;
         NSString *t = tail.count ? [tail componentsJoinedByString:@"\n"] : nil;
-        dispatch_async(dispatch_get_main_queue(), ^{ done(t, tail.count); });
+        dispatch_async(dispatch_get_main_queue(), ^{ done(t, tail.count, ordered); });
     });
 }
 

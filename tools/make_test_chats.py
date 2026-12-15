@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Made-up chats drawn as phone screenshots, for the on-phone checks (`ocrfile` and `gen` in WPSelfTest.m).
 
-    python tools/make_test_chats.py <out dir> [--set reader|vibes] [--keyboards <dir>]
+    python tools/make_test_chats.py <out dir> [--set reader|vibes|frames] [--keyboards <dir>]
 
 Every picture is 1290 x 2796 (an iPhone Pro Max screen) in the look of WhatsApp, Hinge, Instagram or iMessage,
 with or without the keyboard up. Beside the pictures go
@@ -10,6 +10,8 @@ with or without the keyboard up. Beside the pictures go
                     the tweak about a real capture. The phone's `ocrfile` uses it when it is in the folder;
                     without it the reader has the picture alone, as the stock app does.
 tools/check_test_chats.py compares what the phone's reader made of the pictures with expected.json.
+--set frames draws ONE long chat on several screens (and frames.json: which screens are read together, in which
+order they were "taken", and what the transcript of each such capture must be), for the phone's `ocrset`.
 
 --keyboards: a folder of REAL keyboards, pasted under the drawn chats in place of the drawn keyboard. Each is a
 whole-screen picture <tag>.png with <tag>.json beside it: {"screen": [w, h], "keyboard": [x, y, w, h]} in points
@@ -159,11 +161,14 @@ def emoji_keyboard(d, top, dark):
     d.text((16 * S, (top + 272) * S), "ABC", font=font(16), fill=fg)
 
 
-def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", "I'm")):
+def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", "I'm"), cut_top=False, cut_bottom=0):
     """msgs: (who, text) with who 'me' / 'them' / 'date'. Drawn bottom up, the last message just above the box
     to type in, as a chat scrolled to its end looks. kb: None (keyboard down), "drawn", "emoji", or the tag of a
     real keyboard. draft: what is typed in the box and not sent, "\n" between its lines.
-    Returns the picture, the messages that are on it, and where the keyboard and the box begin (0-1)."""
+    cut_top: the bubble that no longer fits is drawn too, with the bar over its first lines, as a chat scrolled
+    anywhere looks. cut_bottom: that many lines of the last bubble are under the box to type in.
+    Returns the picture, the messages that are on it, and where the keyboard and the box begin (0-1). A message
+    has "i", its place in msgs; one that is cut has only the lines that show as "text", and "cut"."""
     st = STYLES[style]
     img = Image.new("RGB", (W, H), st["bg"])
     d = ImageDraw.Draw(img)
@@ -191,7 +196,8 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
             y -= 12
             continue
         mine = who == "me"
-        if mine and i == last_me and st["label"] and label and i == len(msgs) - 1:
+        under = cut_bottom if i == len(msgs) - 1 else 0
+        if mine and i == last_me and st["label"] and label and i == len(msgs) - 1 and not under:
             y -= 18
             d.text(((430 - st["me_right"] - 2) * S - text_w(st["label"], 12), y * S), st["label"], font=font(12), fill="#8A8A8E")
             y -= 3
@@ -204,16 +210,38 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
         body_w = max(widths + ([widths[-1] + stamp_w] if inline else [stamp_w]))
         bw = body_w + 2 * st["pad_x"]
         bh = len(lines) * lh + 2 * st["pad_y"] + (0 if (inline or not stamp) else 15)
+        if under and len(lines) > under:           # its last lines are under the box to type in
+            y = box_top + under * lh + st["pad_y"] + (0 if (inline or not stamp) else 15) - 2
+        else:
+            under = 0
         top = y - bh
-        if top < st["header"] + 6:
+        # A line shows if it is clear of the bar (and of the strip under it that the reader takes for the bar)
+        # and of the box. One that is not is left out of the picture: half a line of letters reads as anything.
+        first_y = max(st["header"], 0.115 * 932) + 6 if top < st["header"] + 6 else top
+        if top < st["header"] + 6 and not (cut_top and not under):
             break
         x0 = (430 - st["me_right"] - bw) if mine else st["them_x"]
         d.rounded_rectangle([x0 * S, top * S, (x0 + bw) * S, y * S], radius=st["radius"] * S,
                             fill=st["me_bg"] if mine else st["them_bg"])
         ty = top + st["pad_y"]
+        seen = []
         for l in lines:
-            draw_text(d, (x0 + st["pad_x"]) * S, ty * S, l, pt, st["me_fg"] if mine else st["them_fg"])
+            if ty >= first_y and (not under or ty + lh <= box_top - 2):
+                draw_text(d, (x0 + st["pad_x"]) * S, ty * S, l, pt, st["me_fg"] if mine else st["them_fg"])
+                seen.append(l)
             ty += lh
+        if top < st["header"] + 6 or under:        # a cut bubble: what shows of it, and no more bubbles above it
+            if seen:
+                shown.append({"who": "ME" if mine else "THEM", "text": " ".join(seen), "i": i,
+                              "cut": "bottom" if under else "top"})
+            if stamp and not under:
+                sx = (x0 + bw - st["pad_x"]) * S - text_w(stamp, 11) - (14 * S if mine else 0)
+                d.text((sx, (y - st["pad_y"] - 13) * S), stamp, font=font(11), fill="#9FB3B0" if mine else "#8696A0")
+            if not under:
+                break
+            nxt = msgs[i - 1][0] if i > 0 else None
+            y = top - (st["gap_same"] if nxt == who else st["gap_other"])
+            continue
         if stamp:
             sx = (x0 + bw - st["pad_x"]) * S - text_w(stamp, 11) - (14 * S if mine else 0)
             sy = (y - st["pad_y"] - 13) * S
@@ -223,7 +251,7 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
         if st["avatar"] and not mine and (i == len(msgs) - 1 or msgs[i + 1][0] != "them"):
             a = st["avatar"]
             d.ellipse([14 * S, (y - a) * S, (14 + a) * S, y * S], fill="#C9A27E")
-        shown.append({"who": "ME" if mine else "THEM", "text": text})
+        shown.append({"who": "ME" if mine else "THEM", "text": text, "i": i})
         nxt = msgs[i - 1][0] if i > 0 else None
         y = top - (st["gap_same"] if nxt == who else st["gap_other"])
     shown.reverse()
@@ -374,9 +402,102 @@ def reader_set():
 
 
 def vibe_set():
-    """The two chats every vibe is run on: she spoke last (three in a row, a question to me), and I spoke last."""
-    return [("a_she_spoke_last", "hinge", FILLER + TAILS["three_in_a_row"], None, "", False),
+    """The two chats every vibe is run on: she spoke last (three in a row, the newest a question to me), with the
+    keyboard up when a real one was given; and I spoke last, keyboard down."""
+    return [("a_she_spoke_last", "hinge", FILLER + TAILS["three_in_a_row"], real("themed", "hinge"), "", False),
             ("b_i_spoke_last", "whatsapp", FILLER + TAILS["mine_last"], None, "", False)]
+
+
+# One long chat, for captures of more than one screen. Most of its bubbles run over two or three lines, so that
+# the top of a screen usually cuts into one.
+LONG = [
+    ("them", "So how did the big presentation go? I have been wondering about it all afternoon, you were so nervous"),
+    ("me", "Better than expected, nobody fell asleep and my manager even nodded twice, which from him is a standing ovation"),
+    ("them", "High praise"),
+    ("me", "I even got a question that was not about the wifi password, so I am counting the whole thing as a win"),
+    ("them", "Look at you, a professional. Next they will ask you to do it again every single month, you know that"),
+    ("me", "Celebrating with biryani tonight, the proper kind, with far too much raita and absolutely no regrets"),
+    ("them", "From where? This matters more than you think, I judge people on their biryani place"),
+    ("me", "Meghana, obviously. I am not an animal, and the boneless one before you ask the next question"),
+    ("them", "Okay you have taste, I will give you that. I was ready to end this conversation right here otherwise"),
+    ("me", "So I have been told"),
+    ("them", "By who, your mother? Because mothers say that about everything their sons order, it does not count"),
+    ("me", "She is a very fair judge, she once sent back my own cooking and I have never fully recovered"),
+    ("them", "Random thought, do you cook at all? Or is it biryani deliveries all the way down for you"),
+    ("me", "I make a decent pasta, not to brag. It has survived two dinner parties and one very honest flatmate"),
+    ("them", "Decent is a low bar for a first impression, you are supposed to be selling yourself here"),
+    ("me", "Fine, an excellent pasta. People have wept. One of them was me, but that was mostly the onions"),
+    ("them", "Now we are talking"),
+    ("them", "What goes in this excellent pasta then? Be specific, I am taking notes for when I hold you to it"),
+]
+# She asks again because I did not answer: the same words twice on one screen, the second her newest message.
+REPEAT = FILLER + [("them", "Are you coming tonight?"), ("me", "Still stuck at work, will know by seven"),
+                   ("them", "Are you coming tonight?")]
+
+
+def make_frames(out):
+    """The end of LONG ("s0"), the same chat scrolled up by three and by six messages ("s3", "s6"; "s3b" is s3 with
+    its last bubble half under the box), and a screen so far up that it shares nothing with the end ("far").
+    Going back for more of a chat means scrolling UP, so a capture usually has the newest screen first: the
+    reader has to turn such a capture round, and to list the bubbles two screens share only once."""
+    sets, tops = [], []
+    for style in ("whatsapp", "hinge"):
+        info = {}
+
+        def screen(tag, cut, kb=None, cut_bottom=0):
+            msgs = LONG[:len(LONG) - cut]
+            img, shown, kb_top, _ = render(style, "Maya", msgs, kb=kb, label=False, cut_top=True, cut_bottom=cut_bottom)
+            name = "%s_%s.png" % (style, tag)
+            img.save(os.path.join(out, name))
+            info[name] = shown
+            tops.append("%s %.4f" % (name, kb_top))
+            return name
+
+        s0, s3, s6, s3b = screen("s0", 0), screen("s3", 3), screen("s6", 6), screen("s3b", 3, cut_bottom=1)
+        cut = 7
+        while cut < len(LONG) - 3 and len(LONG) - cut > info[s0][0]["i"]:      # until nothing of s0 is left on it
+            cut += 1
+        far = screen("far", cut)
+        s0kb = screen("s0kb", 0, real("themed", style)) if real("themed", style) else None
+
+        def together(taken, order=None):
+            """order: the screens oldest first, when each shares bubbles with the next. None: read as taken."""
+            if order:
+                best = {}
+                for n in order:
+                    for m in info[n]:
+                        if m["i"] not in best or (best[m["i"]].get("cut") and not m.get("cut")):
+                            best[m["i"]] = m                       # the whole bubble, where one of the screens has it
+                msgs = [best[i] for i in sorted(best)]
+            else:
+                msgs = [m for n in taken for m in info[n]]
+            sets.append(dict(taken=taken, order=order or taken,
+                             expect=[{"who": m["who"], "text": m["text"]} for m in msgs]))
+
+        together([s0, s3], [s3, s0])                 # newest first, as a chat is usually captured
+        together([s3, s0], [s3, s0])                 # oldest first
+        together([s0, s3, s6], [s6, s3, s0])
+        together([s6, s3, s0], [s6, s3, s0])
+        together([s0, s3b], [s3b, s0])               # the older screen's last bubble is half under the box
+        together([s3b, s0], [s3b, s0])
+        together([s0, far])                          # nothing shared: nothing to go by, stays as taken
+        if s0kb:
+            together([s0kb, s3], [s3, s0kb])         # the newest screen with the keyboard up
+        for n in (s0, s3, s6, s3b, far):
+            print("  ", n, "".join(("%s%s" % (m["who"][0], {"top": "^", "bottom": "_"}.get(m.get("cut"), ""))) for m in info[n]),
+                  "from message", info[n][0]["i"])
+    img, shown, kb_top, _ = render("whatsapp", "Maya", REPEAT)
+    img.save(os.path.join(out, "whatsapp_repeat.png"))
+    tops.append("whatsapp_repeat.png %.4f" % kb_top)
+    sets.append(dict(taken=["whatsapp_repeat.png"], order=["whatsapp_repeat.png"],
+                     expect=[{"who": m["who"], "text": m["text"]} for m in shown]))
+    with io.open(os.path.join(out, "frames.json"), "w", encoding="utf-8") as f:
+        json.dump(sets, f, ensure_ascii=False, indent=1)
+    with io.open(os.path.join(out, "keyboard.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(tops) + "\n")
+    print(len(tops), "pictures,", len(sets), "captures in", out)
+    for one in sets:
+        print("   ocrset", " ".join(one["taken"]))
 
 
 def main():
@@ -385,6 +506,9 @@ def main():
     if "--keyboards" in sys.argv:
         load_keyboards(sys.argv[sys.argv.index("--keyboards") + 1])
     os.makedirs(out, exist_ok=True)
+    if which == "frames":
+        make_frames(out)
+        return
     expected, tops = {}, []
     for name, style, msgs, kb, draft, box_inside in (vibe_set() if which == "vibes" else reader_set()):
         img, shown, kb_top, box_top = render(style, "Maya", msgs, kb=kb, draft=draft,

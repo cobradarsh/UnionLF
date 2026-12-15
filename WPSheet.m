@@ -1042,7 +1042,7 @@ static void WPShowAfterCover(void) {
     // Claude / Kimi see the frames themselves, so the OCR text is only a ME/THEM hint there: use Vision's
     // fast recognizer (several times quicker on a multi-screen capture). DeepSeek is text-only: accurate.
     BOOL fastOCR = (s.provider != WMAPIProviderDeepSeek) && frames.count > 0;
-    [WMOCR transcriptFromFrames:frames fast:fastOCR completion:^(NSString *transcript, NSInteger count) {
+    [WMOCR readFrames:frames fast:fastOCR completion:^(NSString *transcript, NSInteger count, NSArray<UIImage *> *ordered) {
         NSString *busy = @"Writing replies…";
         if (s.provider == WMAPIProviderClaude && notes) busy = @"Checking what's on near you…";
         else if (s.provider == WMAPIProviderClaude && mode == WMReplyModeHilarify) busy = @"Finding fresh local material…";
@@ -1076,7 +1076,7 @@ static void WPShowAfterCover(void) {
         self->_status.text = busy;
         @try {
             [[WMAPIClient shared] generateRepliesWithProvider:s.provider
-                                                       frames:frames
+                                                       frames:ordered ?: frames     // oldest screen first
                                                    transcript:transcript ?: @""
                                                       context:(self->_contextText ?: @"")
                                                          mode:mode

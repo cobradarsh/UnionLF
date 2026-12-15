@@ -23,7 +23,10 @@
       hid      list the touch digitizers and the sender ID auto-scroll will use
       vibes    every vibe has a name, an emoji and a brief, and the code that works out which message a reply
                answers reads made-up chats correctly; one line per check
-      gen <vibe name>   a REAL generation, with the provider, key and model set in Wingman, for each image in
+      ocrset <names>    the named pictures of test/ read as ONE capture, in that order (the order "taken"):
+               which way round the screens were read, the transcript, what the prompt is told, to log/ocrset.txt
+      gen <vibe name>[ | <typed in the context box>[ | <part of one picture's name>]]
+               a REAL generation, with the provider, key and model set in Wingman, for each image in
                .../WingmanPlus/test/ (made-up chats put there for the check). It spends API credit, so it is
                only run when the owner has said so. The replies go to log/gen.txt, never into the log:
                delete that file and the images after checking.
@@ -58,7 +61,8 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
 + (void)_bubble;
 + (void)_look;
 + (void)_vibes;
-+ (void)_gen:(NSString *)vibe;
++ (void)_gen:(NSString *)request;
++ (void)_ocrSet:(NSString *)names;
 + (BOOL)_settingsInFront:(NSString *)what;
 + (void)_tap:(NSString *)args;
 + (void)_shot:(NSString *)args;
@@ -141,6 +145,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
         else if ([cmd isEqualToString:@"scroll"]) [self _scroll];
         else if ([cmd isEqualToString:@"autocapture"]) [self _autocapture];
         else if ([cmd isEqualToString:@"ocrfile"]) [self _ocrFiles];
+        else if ([cmd hasPrefix:@"ocrset "]) [self _ocrSet:[cmd substringFromIndex:7]];
         else if ([cmd isEqualToString:@"hid"]) [self _log:[@"hid: " stringByAppendingString:[WPScroll diagnostics]]];
         else if ([cmd isEqualToString:@"state"]) [self _state];
         else if ([cmd isEqualToString:@"cover"]) [self _cover];
@@ -152,7 +157,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
         else if ([cmd hasPrefix:@"shot "]) [self _shot:[cmd substringFromIndex:5]];
         else if ([cmd isEqualToString:@"kb"]) [self _kb];
         else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble, look, vibes, "
-                         "gen <vibe name>, tap <x> <y>, shot <name> or kb)"];
+                         "ocrset <names>, gen <vibe name>, tap <x> <y>, shot <name> or kb)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -180,10 +185,31 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
         for (int fast = 1; fast >= 0; fast--) {
             dispatch_semaphore_t done = dispatch_semaphore_create(0);
             CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+            NSMutableString *raw = fast ? [NSMutableString string] : nil;
+            if (raw) [WMOCR setDebugSink:raw];
             [WMOCR transcriptFromFrames:@[img] fast:(BOOL)fast completion:^(NSString *t, NSInteger n) {
                 [self _log:[NSString stringWithFormat:@"pipeline %@: %ld messages, %lu characters in %.0f ms",
                             fast ? @"fast" : @"accurate", (long)n, (unsigned long)t.length,
                             (CFAbsoluteTimeGetCurrent() - t0) * 1000]];
+                if (raw) {      // what the reader took each line for, counted: never a word of the screen
+                    [WMOCR setDebugSink:nil];
+                    NSString *keyboard = @"no keyboard";
+                    NSCountedSet<NSString *> *kinds = [NSCountedSet set];
+                    for (NSString *row in [raw componentsSeparatedByString:@"\n"]) {
+                        NSString *line = [row stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+                        if ([line hasPrefix:@"keyboard ("]) { keyboard = line; continue; }
+                        NSRange bar = [line rangeOfString:@" | "];
+                        if (bar.location == NSNotFound) continue;
+                        NSString *head = [[line substringToIndex:bar.location]
+                                          stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+                        [kinds addObject:[head componentsSeparatedByString:@" "].lastObject ?: @"?"];
+                    }
+                    NSMutableArray<NSString *> *counts = [NSMutableArray array];
+                    for (NSString *kind in [kinds.allObjects sortedArrayUsingSelector:@selector(compare:)])
+                        [counts addObject:[NSString stringWithFormat:@"%@ %lu", kind, (unsigned long)[kinds countForObject:kind]]];
+                    [self _log:[NSString stringWithFormat:@"reader: %@ | lines taken for: %@", keyboard,
+                                counts.count ? [counts componentsJoinedByString:@", "] : @"(none)"]];
+                }
                 dispatch_semaphore_signal(done);
             }];
             dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
@@ -399,7 +425,14 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
 // A real generation for each made-up chat in test/, with the provider, key and model set in Wingman: the whole
 // path a tap on a chip takes (reader, prompt, the model, the reply cleaner). It spends API credit, so it is only
 // run when the owner has said so. The replies go to log/gen.txt; the log itself gets counts only.
-+ (void)_gen:(NSString *)vibe {
++ (void)_gen:(NSString *)request {
+    // "gen <vibe>", "gen <vibe> | <what I would type in the context box>", or with a third part,
+    // "gen <vibe> | <typed, may be empty> | <part of a picture's name>", for one of the pictures only
+    NSArray<NSString *> *parts = [request componentsSeparatedByString:@"|"];
+    NSCharacterSet *spaces = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSString *vibe = [parts[0] stringByTrimmingCharactersInSet:spaces];
+    NSString *typed = parts.count > 1 ? [parts[1] stringByTrimmingCharactersInSet:spaces] : @"";
+    NSString *only = parts.count > 2 ? [parts[2] stringByTrimmingCharactersInSet:spaces] : @"";
     NSString *(^plain)(NSString *) = ^NSString *(NSString *t) {
         return [[t lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@""];
     };
@@ -420,6 +453,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
         if (before.length) [report appendString:before];
         NSUInteger asked = 0, answered = 0;
         for (NSString *name in names) {
+            if (only.length && [name rangeOfString:only].location == NSNotFound) continue;
             UIImage *img = [UIImage imageWithContentsOfFile:[dir stringByAppendingPathComponent:name]];
             if (!img.CGImage) continue;
             asked++;
@@ -430,7 +464,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
             [WMOCR transcriptFromFrames:@[img] fast:(provider != WMAPIProviderDeepSeek)
                              completion:^(NSString *t, NSInteger count) {
                 [[WMAPIClient shared] generateRepliesWithProvider:provider frames:@[img] transcript:t ?: @""
-                                                          context:@"" mode:mode length:WMReplyLengthShort
+                                                          context:typed mode:mode length:WMReplyLengthShort
                                                        completion:^(NSArray<NSString *> *replies, NSError *err) {
                     got = replies;
                     why = err.localizedDescription;
@@ -439,7 +473,8 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
             }];
             dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(150 * NSEC_PER_SEC)));
             if (got.count) answered++;
-            [report appendFormat:@"=== %@ | %@ | %.0f s\n%@\n\n", label, name, CFAbsoluteTimeGetCurrent() - t0,
+            [report appendFormat:@"=== %@ | %@ | %.0f s%@\n%@\n\n", label, name, CFAbsoluteTimeGetCurrent() - t0,
+             typed.length ? [@" | typed: " stringByAppendingString:typed] : @"",
              got.count ? [got componentsJoinedByString:@"\n"]
                        : [@"(no replies) " stringByAppendingString:why ?: @"timed out"]];
         }
@@ -628,6 +663,47 @@ static id WPCallObject(id target, NSString *selName) {
     } @catch (__unused id e) {}
     [self _log:[@"kb: keyboard windows in SpringBoard: " stringByAppendingString:
                 wins.count ? [wins componentsJoinedByString:@"; "] : @"(none)"]];
+}
+
+// Several pictures from test/ read as ONE capture, in the order they are named (the order "taken"). Appends what
+// came of it to log/ocrset.txt: which way round the screens were read, the transcript, what the prompt is told.
++ (void)_ocrSet:(NSString *)list {
+    NSString *dir = [kWPTestDir stringByAppendingPathComponent:@"test"];
+    NSMutableArray<UIImage *> *frames = [NSMutableArray array];
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (NSString *name in [list componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]) {
+        if (name.length == 0 || [name containsString:@"/"] || [name containsString:@".."]) continue;
+        UIImage *img = [UIImage imageWithContentsOfFile:[dir stringByAppendingPathComponent:name]];
+        if (!img.CGImage) { [self _log:[NSString stringWithFormat:@"ocrset: no picture named %@", name]]; return; }
+        [frames addObject:img];
+        [names addObject:name];
+    }
+    if (frames.count < 1) { [self _log:@"ocrset: needs picture names from test/"]; return; }
+    NSString *outPath = [kWPTestDir stringByAppendingPathComponent:@"log/ocrset.txt"];
+    NSMutableString *raw = [NSMutableString string];
+    [WMOCR setMaxParallelPasses:1];                 // the sink is one string: one frame at a time writes to it
+    [WMOCR setDebugSink:raw];
+    [WMOCR readFrames:frames fast:YES completion:^(NSString *t, NSInteger count, NSArray<UIImage *> *ordered) {
+        [WMOCR setDebugSink:nil];
+        [WMOCR setMaxParallelPasses:2];
+        NSMutableArray<NSString *> *order = [NSMutableArray array];
+        for (UIImage *img in ordered) {
+            NSUInteger at = [frames indexOfObjectIdenticalTo:img];
+            [order addObject:at == NSNotFound ? @"?" : names[at]];
+        }
+        NSString *screens = @"";
+        for (NSString *row in [raw componentsSeparatedByString:@"\n"])
+            if ([row containsString:@"screens:"])
+                screens = [row stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        NSString *before = [NSString stringWithContentsOfFile:outPath encoding:NSUTF8StringEncoding error:nil] ?: @"";
+        NSString *entry = [NSString stringWithFormat:@"=== %@ (%ld messages)\ngiven to the model as: %@\n%@\n%@\n"
+                           "--- what the prompt is told\n%@\n\n", [names componentsJoinedByString:@" "], (long)count,
+                           [order componentsJoinedByString:@" "], screens, t ?: @"(nothing read)",
+                           [WMPrompts standingForTranscript:t] ?: @"(no chat lines)"];
+        [[before stringByAppendingString:entry] writeToFile:outPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        [self _log:[NSString stringWithFormat:@"ocrset: %lu pictures read as one capture, %ld messages (log/ocrset.txt)",
+                    (unsigned long)frames.count, (long)count]];
+    }];
 }
 
 + (void)_ocrFiles {

@@ -2,6 +2,7 @@
 """Compare what the phone's reader made of the made-up chats with what was drawn.
 
     python tools/check_test_chats.py <dir with expected.json> <ocrfile.txt from the phone> [-v]
+    python tools/check_test_chats.py --sets <dir with frames.json> <ocrset.txt from the phone>
 
 For each picture: the speakers in order, the words (loosely: the fast reader gets a letter wrong now and then),
 and above all the END of the chat, since that decides what a reply answers: who spoke last and how many
@@ -61,7 +62,50 @@ def is_mark(m):
     return m["text"].startswith(MARK)
 
 
+def check_sets(folder, path):
+    """Captures of several screens: were they read in chat order, and is the transcript the chat?"""
+    text = io.open(path, encoding="utf-8", errors="replace").read()
+    got = {}
+    for block in text.split("=== ")[1:]:
+        head, _, rest = block.partition("\n")
+        names = re.sub(r" \(\d+ messages\)$", "", head.strip())
+        order = re.search(r"given to the model as: (.*)", rest).group(1).split()
+        body = rest.split("--- what the prompt is told")[0]
+        lines = []
+        for raw in body.split("\n"):
+            m = re.match(r"(ME|THEM)(?: \(replying to [^)]*\))?: (.*)", raw)
+            if m:
+                lines.append({"who": m.group(1), "text": m.group(2)})
+        got[names] = (order, lines)                 # a capture read twice: the later reading counts
+    bad = 0
+    for one in json.load(io.open(folder + "/frames.json", encoding="utf-8")):
+        names = " ".join(one["taken"])
+        if names not in got:
+            print("MISSING ", names)
+            bad += 1
+            continue
+        order, lines = got[names]
+        problems = []
+        if order != one["order"]:
+            problems.append("order: should be %s, was %s" % (" ".join(one["order"]), " ".join(order)))
+        want = [(m["who"], norm(m["text"])) for m in one["expect"]]
+        read = [(m["who"], norm(m["text"])) for m in lines]
+        if len(want) != len(read) or any(w[0] != r[0] or difflib.SequenceMatcher(None, w[1], r[1]).ratio() < 0.8
+                                         for w, r in zip(want, read)):
+            problems.append("transcript: %d messages drawn (%s), %d read (%s)" % (
+                len(want), "".join(w[0][0] for w in want), len(read), "".join(r[0][0] for r in read)))
+            problems.append("   drawn ends: %s | read ends: %s" % (one["expect"][-1]["text"][:40], lines[-1]["text"][:40] if lines else "-"))
+        print("%s %s" % ("WRONG  " if problems else "ok     ", names))
+        for p in problems:
+            print("          " + p)
+        bad += bool(problems)
+    print("\n%d captures read wrongly" % bad)
+    return 1 if bad else 0
+
+
 def main():
+    if sys.argv[1] == "--sets":
+        return check_sets(sys.argv[2], sys.argv[3])
     want_all = json.load(io.open(sys.argv[1] + "/expected.json", encoding="utf-8"))
     got_all = parse(sys.argv[2])
     verbose = "-v" in sys.argv

@@ -94,11 +94,12 @@ static NSString *const kWACapVersionKey = @"wa.ocrCapVersion";
     NSString *what = [NSString stringWithFormat:@"%@ %@", [WMPrompts labelForMode:mode],
                       length == WMReplyLengthShort ? @"short" : @"long"];
 
+    __block NSArray<UIImage *> *inOrder = frames;          // the screens oldest first, once the reader has seen them
     void (^ask)(NSString *) = ^(NSString *transcript) {
         if (progress) progress(@"Writing replies…");
         @try {
             [[WMAPIClient shared] generateRepliesWithProvider:provider
-                                                       frames:frames ?: @[]
+                                                       frames:inOrder ?: @[]
                                                    transcript:transcript ?: @""
                                                       context:context ?: @""
                                                          mode:mode
@@ -136,8 +137,9 @@ static NSString *const kWACapVersionKey = @"wa.ocrCapVersion";
     [[NSString stringWithFormat:@"%ld", (long)level] writeToFile:[self _flagPath] atomically:YES
                                                         encoding:NSUTF8StringEncoding error:NULL];
     [WMOCR setMaxParallelPasses:([WAStore isExtension] ? 1 : 2)];
-    [WMOCR transcriptFromFrames:frames fast:(level == 1) completion:^(NSString *transcript, NSInteger count) {
+    [WMOCR readFrames:frames fast:(level == 1) completion:^(NSString *transcript, NSInteger count, NSArray<UIImage *> *ordered) {
         [[NSFileManager defaultManager] removeItemAtPath:[self _flagPath] error:NULL];
+        if (ordered.count == frames.count) inOrder = ordered;
         ask(transcript);
     }];
 }

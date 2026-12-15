@@ -640,7 +640,118 @@ check("what the box says when empty is only dropped just above a keyboard, never
 check("a bubble without words becomes a message of its own and is kept out of the repeat check",
       ("noWords[@(i)] = @(x1 > 0.86 ? WMSpeakerMe : WMSpeakerThem);" in _ocr,
        '@"[a bubble my phone could not read: a photo, a sticker, a voice note or emoji]"' in _ocr,
-       "dup = [last[@\"blank\"] boolValue] && [last[@\"who\"] isEqual:m[@\"who\"]];" in _ocr), (True, True, True))
+       "if (xb || yb) { if (xb && yb) same++; continue; }" in _ocr), (True, True, True))
+
+# 1.0.66: a capture of several screens is read in chat order, whichever way it was taken (WMOCR readFrames)
+def _n(m): return "" if m[1] is None else re.sub(r"[^a-z0-9]", "", m[1].lower())      # WMBoiled; text None = no words
+def _same_text(a, b):                                   # WMSameText
+    if a == b: return len(a) > 0
+    la, lb = len(a), len(b); lo, hi = min(la, lb), max(la, lb)
+    if lo < 8 or hi - lo > 3: return False
+    p = 0
+    while p < lo and a[p] == b[p]: p += 1
+    q = 0
+    while q < lo - p and a[la - 1 - q] == b[lb - 1 - q]: q += 1
+    return (p + q) * 100 >= hi * 88
+def _overlap(above, below):                             # WMOverlap: messages are (who, text); gives (count, letters)
+    best = best_letters = 0
+    for k in range(1, min(len(above), len(below), 16) + 1):
+        same = chars = 0
+        sides = True
+        for j in range(k):
+            x, y = above[len(above) - k + j], below[j]
+            if x[0] != y[0]: sides = False; break
+            if x[1] is None or y[1] is None:
+                same += x[1] is None and y[1] is None
+                continue
+            xn, yn = _n(x), _n(y)
+            if (_same_text(xn, yn) or (j == 0 and len(yn) >= 4 and len(xn) > len(yn) and xn.endswith(yn))
+                    or (j == k - 1 and len(xn) >= 4 and len(yn) > len(xn) and yn.startswith(xn))):
+                same += 1
+                chars += min(len(xn), len(yn))
+        if not sides or same == 0: continue
+        off = k - same
+        if off > (2 if k >= 8 else 1 if k >= 4 else 0) or (off > 0 and chars < 12): continue
+        if best == 0 or chars >= best_letters: best, best_letters = k, chars
+    return best, best_letters
+def _read_frames(frames):                               # the order, then the merge, as readFrames does them
+    down = up = 0
+    for a, b in zip(frames, frames[1:]):
+        f, fl = _overlap(a, b); back, bl = _overlap(b, a)
+        f, back = f > 0 and fl >= 12, back > 0 and bl >= 12
+        if f and not back: down += 1
+        elif back and not f: up += 1
+    turned = up > 0 and down == 0
+    if turned: frames = frames[::-1]
+    out = []
+    for msgs in frames:
+        shared = _overlap(out, msgs)[0] if out else 0
+        if shared and msgs[shared - 1][1] is not None and out[-1][1] is not None and len(_n(msgs[shared - 1])) > len(_n(out[-1])):
+            out[-1] = msgs[shared - 1]
+        out += msgs[shared:]
+    return turned, out
+_chat = [("T", "So how did the big presentation go?"), ("M", "Better than expected, nobody fell asleep"), ("T", "High praise"),
+         ("M", "I even got a question that was not about the wifi"), ("T", "Look at you, a professional"),
+         ("M", "Celebrating with biryani tonight"), ("T", "From where? This matters"), ("M", "Meghana, obviously"),
+         ("T", "Now we are talking"), ("T", "What goes in this excellent pasta then?")]
+_new, _old, _top = _chat[4:], _chat[1:7], _chat[:3]
+check("screens taken newest first (going up a chat) are turned round; the transcript ends on the newest message",
+      _read_frames([_new, _old]), (True, _chat[1:]))
+check("screens taken oldest first stay as they are, and give the same transcript",
+      _read_frames([_old, _new]), (False, _chat[1:]))
+check("three screens taken going up are turned round as one", _read_frames([_new, _old, _top]), (True, _chat))
+check("screens that share nothing stay in the order they were taken (nothing to go by), and lose nothing",
+      _read_frames([_new, _top]), (False, _new + _top))
+_again = [("T", "Are you coming tonight?"), ("M", "Still stuck at work, will know by seven"), ("T", "Are you coming tonight?")]
+check("the same words sent twice on one screen are two messages (the second used to be dropped as a repeat)",
+      _read_frames([_again]), (False, _again))
+check("...and still two when the screen follows another one that it shares a bubble with",
+      _read_frames([[("M", "Long day"), ("T", "Are you coming tonight?")], _again[:]])[1],
+      [("M", "Long day")] + _again)
+_haha = [("T", "Haha"), ("M", "What"), ("T", "Haha")]
+check("a second 'Haha' is kept as well, short as it is", _read_frames([_haha])[1], _haha)
+check("a repeated sentence does not make two screens that share nothing look like they overlap",
+      _read_frames([[("M", "Hey"), ("T", "Are you coming tonight?"), ("M", "Maybe")],
+                    [("T", "Are you coming tonight?"), ("M", "Yes!"), ("T", "Finally")]])[1][-3:],
+      [("T", "Are you coming tonight?"), ("M", "Yes!"), ("T", "Finally")])
+_cut_top = [("M", "fell asleep")] + _chat[2:6]                               # the lower screen's first bubble, cut by the bar
+check("a bubble the top of the lower screen cuts into is not a second message",
+      _read_frames([_chat[:4], _cut_top]), (False, _chat[:6]))
+_cut_bottom = _chat[:3] + [("M", "I even got a question")]                   # the upper screen's last bubble, cut short
+check("a bubble the bottom of the upper screen cuts into is replaced by the whole one from the next screen",
+      _read_frames([_cut_bottom, _chat[3:6]]), (False, _chat[:6]))
+check("...and both cuts are told apart from the other direction: taken going up, the screens are turned round",
+      (_read_frames([_cut_top, _chat[:4]]), _read_frames([_chat[3:6], _cut_bottom])), ((True, _chat[:6]), (True, _chat[:6])))
+_photo = [("T", "Look at this view"), ("T", None), ("M", "Where is that? It looks unreal")]
+check("a bubble without words is matched by its place: shared by two screens it is listed once, a new one is kept",
+      (_read_frames([_chat[:2] + _photo, _photo + [("T", None), ("T", "Coorg, last weekend")]])[1],
+       _read_frames([_chat[:2] + [("T", None)], [("T", None), ("M", "Nice")]])[1]),
+      (_chat[:2] + _photo + [("T", None), ("T", "Coorg, last weekend")], _chat[:2] + [("T", None), ("M", "Nice")]))
+_noisy = [("T", "Look at you, a professional"), ("M", "Celebratinq with biryani tonight"), ("T", "From where? Thls matters"),
+          ("M", "Meghana obviously")]
+check("a letter the fast reader gets wrong in one of two readings does not make two messages",
+      (_same_text("levengotaquestionthatwasnotaboutthewifi", "ievengotaquestionthatwasnotaboutthewifi"),
+       _same_text("meghanaobviously", "meghnaobviouslynot"), _same_text("ok", "ok"), _same_text("okay", "okey"),
+       _read_frames([_chat[:8], _noisy + _chat[8:]])[1]), (True, False, True, False, _chat))
+check("from four shared bubbles on, one that reads quite differently is still the same bubble; with fewer it is not",
+      (_overlap(_chat[:8], [_chat[4], ("M", "biryani"), _chat[6], _chat[7], _chat[8]])[0],
+       _overlap(_chat[:8], [("M", "biryani"), _chat[6], _chat[7], _chat[8]])[0]), (4, 0))
+_eng = _read("stock/Shared/WAEngine.m")
+check("the screen-order mirrors above are the code's numbers, and the model gets the screens in that order too",
+      ("if (lo < 8 || hi - lo > 3) return NO;" in _ocr, "return (p + q) * 100 >= hi * 88;" in _ocr,
+       "if (off > (NSUInteger)(k >= 8 ? 2 : k >= 4 ? 1 : 0) || (off > 0 && chars < 12)) continue;" in _ocr,
+       "|| (j == 0 && yn.length >= 4 && xn.length > yn.length && [xn hasSuffix:yn])" in _ocr,
+       "|| (j == k - 1 && xn.length >= 4 && yn.length > xn.length && [yn hasPrefix:xn])) {" in _ocr,
+       "> 0 && fl >= 12;" in _ocr and "> 0 && bl >= 12;" in _ocr, "if (up > 0 && down == 0) {" in _ocr,
+       "NSUInteger shared = all.count ? WMOverlap(all, allN, msgs, msgsN, NULL) : 0;" in _ocr,
+       "frames:ordered ?: frames" in _sheet, "frames:inOrder ?: @[]" in _eng and "inOrder = ordered;" in _eng),
+      (True,) * 10)
+check("a question I asked and they have not answered: the wrong reply is shown, in the standing, the system prompt and the profile vibes",
+      ("nobody has asked ME anything" in _prompts and "A reply that opens like an answer ('Not yet', 'Yes', 'No', 'I have', \"" in _prompts,
+       "A question I asked that they have not answered yet is still theirs to answer" in _prompts,
+       "and a question I asked her is hers to \"" in _prompts), (True, True, True))
+check("the prompt no longer takes the order of several screenshots on trust",
+      "Should they plainly run the other \"\n         \"way" in _prompts, True)
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 
