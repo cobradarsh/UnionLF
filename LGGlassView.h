@@ -1,8 +1,28 @@
 #pragma once
 
 #import <UIKit/UIKit.h>
+#import "GlassPreferences.h"
 
 static const CGFloat LGDarkGlassShadeOpacity = 0.24;
+
+// Aura Glass Plus: the edge colour. One value per process, read from the preferences the first
+// time it is asked for. Every LGGlassView follows a change by itself; other layers ask
+// LGCurrentEdgeAccent() when they are laid out.
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern NSNotificationName _Nonnull const LGEdgeAccentDidChangeNotification;
+LGEdgeAccent LGCurrentEdgeAccent(void);
+// Main thread. Posts LGEdgeAccentDidChangeNotification when the value changes.
+void LGSetEdgeAccent(LGEdgeAccent accent);
+// A colour of the edge light: step 0 is the brightest glint, 3 the deepest tone.
+// With the White accent every step is white.
+UIColor * _Nonnull LGEdgeColor(NSUInteger step, CGFloat alpha);
+// The dark veil Noir Gold lays over the glass.
+UIColor * _Nonnull LGNoirVeilColor(CGFloat alpha);
+#ifdef __cplusplus
+}
+#endif
 
 @interface LGGlassView : UIView
 @property (nonatomic) BOOL suppressWallpaperRevealAnimation;
@@ -23,5 +43,7 @@ static const CGFloat LGDarkGlassShadeOpacity = 0.24;
 - (void)movePressToPoint:(CGPoint)point;
 - (void)endPress;
 - (void)updateRimLightingOffset:(CGPoint)offset;
+// The same, gliding there over `duration` seconds from wherever the light is now.
+- (void)updateRimLightingOffset:(CGPoint)offset duration:(NSTimeInterval)duration;
 - (void)updateBackdropLuma:(CGFloat)luma tintStrength:(CGFloat)strength;
 @end

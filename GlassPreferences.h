@@ -121,3 +121,41 @@ static inline LGSectionMaterialSettings LGReadSectionMaterial(LGMaterialSection 
     LGSectionMaterialSettings settings = {custom, LGReadSectionSlider(source, CFSTR("GlassLevel")), LGReadSectionSlider(source, CFSTR("GlassTint")), darken};
     return settings;
 }
+
+// ---- Aura Glass Plus ----------------------------------------------------------------------
+
+// The colour of the light that runs along the glass edges.
+typedef enum {
+    LGEdgeAccentWhite = 0,      // the original look
+    LGEdgeAccentGold = 1,       // warm gold highlights, glass unchanged
+    LGEdgeAccentNoirGold = 2,   // gold highlights on dark glass (in Dark Mode)
+    LGEdgeAccentCount
+} LGEdgeAccent;
+static const LGEdgeAccent LGDefaultEdgeAccent = LGEdgeAccentGold;
+
+static inline CFStringRef LGEdgeAccentKey(void) {
+    return CFSTR("EdgeAccent");
+}
+
+// The Dock's edge highlight following the tilt of the phone.
+static inline CFStringRef LGDockMotionKey(void) {
+    return CFSTR("DockMotionLighting");
+}
+
+static inline LGEdgeAccent LGNormalizeEdgeAccent(double value) {
+    if (!isfinite(value)) return LGDefaultEdgeAccent;
+    double rounded = floor(value + 0.5);
+    return rounded >= 0.0 && rounded < (double)LGEdgeAccentCount ? (LGEdgeAccent)(int)rounded : LGDefaultEdgeAccent;
+}
+
+static inline LGEdgeAccent LGReadEdgeAccent(void) {
+    double value = (double)LGDefaultEdgeAccent;
+    CFPropertyListRef preference = CFPreferencesCopyAppValue(LGEdgeAccentKey(), LGGlassPreferencesDomain());
+    if (preference) {
+        // only a number counts; anything else stored under the key means the default
+        if (CFGetTypeID(preference) != CFNumberGetTypeID() ||
+            !CFNumberGetValue((CFNumberRef)preference, kCFNumberDoubleType, &value)) value = (double)LGDefaultEdgeAccent;
+        CFRelease(preference);
+    }
+    return LGNormalizeEdgeAccent(value);
+}

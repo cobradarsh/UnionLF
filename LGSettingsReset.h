@@ -5,7 +5,8 @@
 static inline NSArray<NSString *> *LGResettableGlassKeys(void) {
     NSMutableArray *keys = [@[@"GlassLevel", @"GlassTint", @"DarkenGlass", @"ClockGlassEnabled",
         @"LibraryCategoriesGlassEnabled", @"LibrarySearchGlassEnabled",
-        @"QuickActionsGlassEnabled", @"AlertsGlassEnabled"] mutableCopy];
+        @"QuickActionsGlassEnabled", @"AlertsGlassEnabled",
+        @"EdgeAccent", @"DockMotionLighting"] mutableCopy];
     for (LGMaterialSection section = LGMaterialSectionDock; section < LGMaterialSectionCount; ++section) {
         for (NSString *name in @[@"UseCustom", @"GlassLevel", @"GlassTint", @"DarkenGlass"])
             [keys addObject:(__bridge NSString *)LGSectionPreferenceKey(section, (__bridge CFStringRef)name)];

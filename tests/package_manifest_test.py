@@ -46,6 +46,11 @@ assert "rootless-compat" not in control
 if args.release:
     version = next(line for line in control.splitlines() if line.startswith("Version:"))
     assert "+debug" not in version, "debug version in release package"
+    # the About page shows LG_PLUS_VERSION; it has to be the version of the package it is in
+    import re
+    shown = re.search(r'#define LG_PLUS_VERSION "([^"]+)"', Path("LGVersion.h").read_text()).group(1)
+    assert version == "Version: " + shown, f"LGVersion.h says {shown}, the package says {version}"
+    assert f"Version: {shown}\n" in Path("control").read_text(), "LGVersion.h and the control file disagree"
 
 root = "Library/"
 dynamic = root + "MobileSubstrate/DynamicLibraries/"

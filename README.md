@@ -1,4 +1,8 @@
-# Aura Glass
+# Aura Glass Plus
+
+> This branch is **Aura Glass Plus**, a modified build of Aura Glass 0.1.1 beta 5 for an
+> iPhone 14 Pro Max on iOS 16.5 with RootHide. What it changes is listed in [PLUS.md](PLUS.md).
+> The text below is upstream's README, unchanged.
 
 ![Aura Glass](distribution/aura-glass/icon.png)
 

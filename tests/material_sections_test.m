@@ -83,6 +83,23 @@ int main(void) {
         assert(!LGSectionUsesCustomMaterial((LGMaterialSection)-1));
         assert(!LGSectionUsesCustomMaterial(LGMaterialSectionCount));
         near(LGReadSectionMaterial(LGMaterialSectionCount).level, .65);
+
+        // Edge colour: gold unless a valid choice is stored; the Dock light is on unless switched off.
+        assert(LGReadEdgeAccent() == LGEdgeAccentGold);
+        settings[@"EdgeAccent"] = @0;
+        assert(LGReadEdgeAccent() == LGEdgeAccentWhite);
+        settings[@"EdgeAccent"] = @2;
+        assert(LGReadEdgeAccent() == LGEdgeAccentNoirGold);
+        settings[@"EdgeAccent"] = @1.4;
+        assert(LGReadEdgeAccent() == LGEdgeAccentGold);
+        for (id invalid in @[@3, @-1, @99, @(NAN), @(INFINITY), @"gold", @[@1]]) {
+            settings[@"EdgeAccent"] = invalid;
+            assert(LGReadEdgeAccent() == LGDefaultEdgeAccent);
+        }
+        assert(LGNormalizeEdgeAccent(-0.4) == LGEdgeAccentWhite && LGNormalizeEdgeAccent(2.4) == LGEdgeAccentNoirGold);
+        assert(LGReadGlassEnabled(LGDockMotionKey()));
+        settings[@"DockMotionLighting"] = @NO;
+        assert(!LGReadGlassEnabled(LGDockMotionKey()));
         puts("material sections: passed");
     }
 }

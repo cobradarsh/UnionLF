@@ -112,6 +112,60 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>Цвет кромки</string>
+			<key>footerText</key>
+			<string>Белая — как в оригинале. Золотая окрашивает блики на кромках стекла. Noir Gold также затемняет стекло в тёмном оформлении.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>key</key>
+			<string>EdgeAccent</string>
+			<key>id</key>
+			<string>edgeAccent</string>
+			<key>default</key>
+			<integer>1</integer>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>Белая</string>
+				<string>Золотая</string>
+				<string>Noir Gold</string>
+			</array>
+			<key>get</key>
+			<string>readPreferenceValue:</string>
+			<key>set</key>
+			<string>setPreferenceValue:specifier:</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Блик на кромке Dock движется при наклоне телефона. Пока телефон неподвижен, ничего не перерисовывается.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>Блик Dock следует за наклоном</string>
+			<key>key</key>
+			<string>DockMotionLighting</string>
+			<key>default</key>
+			<true/>
+			<key>get</key>
+			<string>readPreferenceValue:</string>
+			<key>set</key>
+			<string>setPreferenceValue:specifier:</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>Отдельные разделы</string>
 			<key>footerText</key>
 			<string>По умолчанию используют общие параметры. В каждом разделе можно включить свои.</string>
@@ -241,6 +295,36 @@
 			<string>readPreferenceValue:</string>
 			<key>set</key>
 			<string>setPreferenceValue:specifier:</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Живое стекло</string>
+			<key>id</key>
+			<string>rendererGroup</string>
+			<key>footerText</key>
+			<string>Живое преломление рисуется в системном процессе экрана. Если этот процесс начнёт аварийно завершаться, Aura Glass сама приостановит преломление и оставит обычное стекло.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSTitleValueCell</string>
+			<key>label</key>
+			<string>Состояние</string>
+			<key>id</key>
+			<string>rendererStatus</string>
+			<key>get</key>
+			<string>rendererStatusText:</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Попробовать снова</string>
+			<key>id</key>
+			<string>rendererRetry</string>
+			<key>action</key>
+			<string>retryLiveRenderer</string>
 		</dict>
 		<dict>
 			<key>cell</key>

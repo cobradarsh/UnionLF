@@ -8,7 +8,28 @@
 #import "../LGGlassView.h"
 #import "../LGMaterialPresets.h"
 #import "../LGSettingsReset.h"
+#import "../LGVersion.h"
 #import "../LiveRenderer/Backdrop.h"
+#import "../LiveRenderer/LGRendererGuard.h"
+
+@interface PSSpecifier (LGSegmentValues)
+- (void)setValues:(NSArray *)values titles:(NSArray *)titles;
+@end
+
+// The state value of a Darwin notification; 0 when nothing has published one.
+static uint64_t LGReadNotifyState(const char *name) {
+    int token = -1;
+    uint64_t value = 0;
+    if (notify_register_check(name, &token) != NOTIFY_STATUS_OK) return 0;
+    if (notify_get_state(token, &value) != NOTIFY_STATUS_OK) value = 0;
+    notify_cancel(token);
+    return value;
+}
+
+static BOOL LGLiveRendererIsPaused(void) {
+    uint64_t verdict = LGReadNotifyState(LGRendererGuardNotification);
+    return verdict == LGRendererGuardPausedCrashes || verdict == LGRendererGuardPausedRestarts;
+}
 
 static NSString *LGL10n(NSString *key) {
     if (!key.length) return key;
@@ -490,10 +511,10 @@ static UIView *LGPreviewIconRow(NSArray<NSString *> *symbols, NSArray<UIColor *>
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 2 : 1;
+    return section == 0 ? 3 : 1;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return section == 0 ? LGL10n(@"Стеклянное оформление для rootless iOS 15–18.")
+    return section == 0 ? LGL10n(@"Сборка Plus для RootHide на основе Aura Glass от RAtnik00: цвет кромки, защита от циклов перезапуска, меньше работы в покое. Лицензия GPL-3.0.")
         : LGL10n(@"Поддержка добровольная. Все функции Aura Glass доступны бесплатно.");
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -504,8 +525,9 @@ static UIView *LGPreviewIconRow(NSArray<NSString *> *symbols, NSArray<UIColor *>
         cell.textLabel.textColor = UIColor.systemBlueColor;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else {
-        cell.textLabel.text = indexPath.row == 0 ? LGL10n(@"Разработчик") : LGL10n(@"Версия");
-        cell.detailTextLabel.text = indexPath.row == 0 ? @"RAtnik00" : @"0.1.1~beta2";
+        cell.textLabel.text = @[LGL10n(@"Разработчик"), LGL10n(@"Версия"), LGL10n(@"Сборка")][indexPath.row];
+        cell.detailTextLabel.text = @[@"RAtnik00", @LG_PLUS_VERSION, @"Plus · RootHide arm64e"][indexPath.row];
+        cell.detailTextLabel.adjustsFontSizeToFitWidth = YES;
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
     return cell;
@@ -532,6 +554,8 @@ static UIView *LGPreviewIconRow(NSArray<NSString *> *symbols, NSArray<UIColor *>
 @property (nonatomic, strong) LGSettingsPreview *materialPreview;
 @property (nonatomic, weak) UITableView *settingsTable;
 @property (nonatomic) BOOL preferenceSaveScheduled;
+@property (nonatomic) int rendererStageToken;
+@property (nonatomic) int rendererGuardToken;
 @end
 
 @interface LGMaterialPresetsController : LGSettingsController
@@ -548,8 +572,60 @@ static UIView *LGPreviewIconRow(NSArray<NSString *> *symbols, NSArray<UIColor *>
         specifier.name = LGL10n(specifier.name);
         NSString *footer = [specifier propertyForKey:@"footerText"];
         if (footer.length) [specifier setProperty:LGL10n(footer) forKey:@"footerText"];
+        if ([[specifier propertyForKey:@"key"] isEqual:@"EdgeAccent"]) {
+            [specifier setValues:@[@(LGEdgeAccentWhite), @(LGEdgeAccentGold), @(LGEdgeAccentNoirGold)]
+                          titles:@[LGL10n(@"Белая"), LGL10n(@"Золотая"), @"Noir Gold"]];
+        }
     }
+    [self configureLiveGlassRows:specifiers];
     return specifiers;
+}
+// The "Live Glass" group says why the refraction is paused, and offers "Try Again" only then.
+- (void)configureLiveGlassRows:(NSMutableArray *)specifiers {
+    BOOL paused = LGLiveRendererIsPaused();
+    PSSpecifier *retry = nil;
+    for (PSSpecifier *specifier in specifiers) {
+        NSString *identifier = [specifier propertyForKey:@"id"];
+        if ([identifier isEqual:@"rendererRetry"]) retry = specifier;
+        if (paused && [identifier isEqual:@"rendererGroup"]) {
+            [specifier setProperty:LGL10n(@"Живое преломление приостановлено: системный процесс экрана несколько раз подряд завершился во время его работы. Остальное стекло работает как обычно.")
+                            forKey:@"footerText"];
+        }
+    }
+    if (retry && !paused) [specifiers removeObject:retry];
+}
+- (id)rendererStatusText:(PSSpecifier *)specifier {
+    if (LGLiveRendererIsPaused()) return LGL10n(@"Приостановлено");
+    if (LGValidRendererVersion(LGReadNotifyState(LGRendererStatusNotification))) return LGL10n(@"Работает");
+    uint64_t stage = LGReadNotifyState(LGRendererStageNotification);
+    switch (stage) {
+        case LGRendererStageNotLoaded: return LGL10n(@"Не запущено");
+        case LGRendererStageLoaded:
+        case LGRendererStageRegistering:
+        case LGRendererStageRegistered:
+        case LGRendererStageDrawing: return LGL10n(@"Запускается");
+        case LGRendererStagePaused: return LGL10n(@"После перезапуска");   // cleared, not restarted yet
+        case LGRendererStageUnsupportedSystem: return LGL10n(@"Не поддерживается");
+        default: return [NSString stringWithFormat:LGL10n(@"Недоступно (код %llu)"), (unsigned long long)stage];
+    }
+}
+- (void)retryLiveRenderer {
+    // backboardd forgets the crashes it counted; the restart that follows starts the renderer again
+    notify_post(LGRendererGuardRetryNotification);
+    [self confirmSpringBoardRestart];
+}
+- (void)observeLiveGlassState {
+    __weak LGSettingsController *weakSelf = self;
+    void (^changed)(int) = ^(__unused int token) {
+        LGSettingsController *controller = weakSelf;
+        if ([controller specifierForID:@"rendererStatus"]) [controller reloadSpecifiers];
+    };
+    int token = -1;
+    if (notify_register_dispatch(LGRendererStageNotification, &token, dispatch_get_main_queue(), changed) == NOTIFY_STATUS_OK)
+        self.rendererStageToken = token;
+    token = -1;
+    if (notify_register_dispatch(LGRendererGuardNotification, &token, dispatch_get_main_queue(), changed) == NOTIFY_STATUS_OK)
+        self.rendererGuardToken = token;
 }
 - (UITableViewStyle)tableViewStyle { return UITableViewStyleInsetGrouped; }
 - (UITableView *)resolveSettingsTable {
@@ -579,10 +655,13 @@ static UIView *LGPreviewIconRow(NSArray<NSString *> *symbols, NSArray<UIColor *>
     [self resolveSettingsTable].tableHeaderView = self.materialPreview;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(accessibilityChanged:)
         name:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil];
+    self.rendererStageToken = self.rendererGuardToken = -1;
+    [self observeLiveGlassState];
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     CFPreferencesAppSynchronize(LGGlassPreferencesDomain());
+    LGSetEdgeAccent(LGReadEdgeAccent());
     [self.materialPreview refresh];
     [self reloadSpecifiers];
 }
@@ -646,6 +725,7 @@ static UIView *LGPreviewIconRow(NSArray<NSString *> *symbols, NSArray<UIColor *>
         if (!controller) return;
         if (LGResetGlassSettings()) {
             notify_post(LGGlassPreferencesChanged);
+            LGSetEdgeAccent(LGReadEdgeAccent());
             [controller.materialPreview refresh];
             [controller reloadSpecifiers];
             UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, LGL10n(@"Оформление сброшено"));
@@ -677,6 +757,7 @@ static UIView *LGPreviewIconRow(NSArray<NSString *> *symbols, NSArray<UIColor *>
     NSString *key = [specifier propertyForKey:@"key"];
     if ([key isEqualToString:@"GlassLevel"] || [key isEqualToString:@"GlassTint"])
         return @(LGReadGlassPreference((__bridge CFStringRef)key) * 100.0);
+    if ([key isEqualToString:@"EdgeAccent"]) return @((NSInteger)LGReadEdgeAccent());
     BOOL enabled = LGReadGlassEnabled((__bridge CFStringRef)key);
     return @([key isEqualToString:@"DarkenGlass"] ? !enabled : enabled);
 }
@@ -686,6 +767,11 @@ static UIView *LGPreviewIconRow(NSArray<NSString *> *symbols, NSArray<UIColor *>
     if ([key isEqualToString:@"GlassLevel"] || [key isEqualToString:@"GlassTint"])
         value = @(LGNormalizeGlassPreference((__bridge CFStringRef)key, [value doubleValue]) * 100.0);
     else if ([key isEqualToString:@"DarkenGlass"]) value = @(![value boolValue]);
+    else if ([key isEqualToString:@"EdgeAccent"]) {
+        LGEdgeAccent accent = LGNormalizeEdgeAccent([value doubleValue]);
+        value = @((NSInteger)accent);
+        LGSetEdgeAccent(accent);   // the sample above the list changes at once
+    }
     CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)value, LGGlassPreferencesDomain());
     [self.materialPreview refresh];
     [self schedulePreferenceSave];
@@ -705,7 +791,11 @@ static UIView *LGPreviewIconRow(NSArray<NSString *> *symbols, NSArray<UIColor *>
     [self.materialPreview refresh];
     [self.view setNeedsLayout];
 }
-- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
+- (void)dealloc {
+    if (self.rendererStageToken > 0) notify_cancel(self.rendererStageToken);
+    if (self.rendererGuardToken > 0) notify_cancel(self.rendererGuardToken);
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
 @end
 
 

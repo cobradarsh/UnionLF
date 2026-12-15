@@ -191,6 +191,7 @@ static void LGSpotlightReadRenderer(int token) {
         LGSpotlightGlassLevel = search.level;
         LGSpotlightGlassTint = search.tint;
         LGSpotlightDarkenGlass = search.darken;
+        LGSetEdgeAccent(LGReadEdgeAccent());
         int rendererToken;
         if (notify_register_dispatch(LGRendererStatusNotification, &rendererToken, dispatch_get_main_queue(), ^(int token) {
             LGSpotlightReadRenderer(token);
@@ -202,6 +203,7 @@ static void LGSpotlightReadRenderer(int token) {
             LGSpotlightGlassLevel = search.level;
             LGSpotlightGlassTint = search.tint;
             LGSpotlightDarkenGlass = search.darken;
+            LGSetEdgeAccent(LGReadEdgeAccent());
             for (UIView *owner in LGSpotlightOwners.allObjects) [owner setNeedsLayout];
         });
         [NSNotificationCenter.defaultCenter addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {

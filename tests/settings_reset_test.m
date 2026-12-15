@@ -35,7 +35,9 @@ int main(void) {
     @autoreleasepool {
         settings = [@{@"GlassLevel": @25, @"GlassTint": @90, @"ClockGlassEnabled": @NO,
             @"DockUseCustom": @YES, @"DockGlassLevel": @0, @"DockGlassTint": @80,
+            @"EdgeAccent": @2, @"DockMotionLighting": @NO,
             @"unrelated": @"preserve"} mutableCopy];
+        assert(LGReadEdgeAccent() == LGEdgeAccentNoirGold);
         NSDictionary *before = [settings copy];
         failNextSync = YES;
         assert(!LGResetGlassSettings());
@@ -46,6 +48,7 @@ int main(void) {
         assert(LGReadGlassPreference(CFSTR("GlassLevel")) == 1.0);
         assert(fabs(LGReadGlassPreference(CFSTR("GlassTint")) - .35) < .00001);
         assert(LGReadGlassEnabled(LGClockGlassEnabledKey()));
+        assert(LGReadEdgeAccent() == LGDefaultEdgeAccent && LGReadGlassEnabled(LGDockMotionKey()));
         for (LGMaterialSection section = LGMaterialSectionDock; section < LGMaterialSectionCount; ++section) {
             LGSectionMaterialSettings value = LGReadSectionMaterial(section);
             assert(!value.custom && value.level == 1.0 && fabs(value.tint - .35) < .00001);

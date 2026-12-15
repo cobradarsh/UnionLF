@@ -15,6 +15,11 @@ static CGFloat LGGlassTintOpacity(CGFloat level, CGFloat tint = LGGlassTintAmoun
 static UIColor *LGGlassTintForAppearance(UIView *view, CGFloat opacity, CGFloat level) {
     UIUserInterfaceStyle style = view.window.screen.traitCollection.userInterfaceStyle;
     if (style == UIUserInterfaceStyleUnspecified) style = view.traitCollection.userInterfaceStyle;
+    if (style == UIUserInterfaceStyleDark && LGCurrentEdgeAccent() == LGEdgeAccentNoirGold) {
+        // Noir Gold: one dark veil instead of the white tint over a neutral shade. It equals
+        // min(0.78, 0.25 + 0.85 x tint) x level at the tint the opacity was derived from.
+        return LGNoirVeilColor(fmin(0.78 * level, 0.25 * level + 2.08 * opacity));
+    }
     BOOL dark = style == UIUserInterfaceStyleDark && LGDarkenGlassForView(view);
     CGFloat shade = dark ? LGDarkGlassShadeOpacity * level : 0.0;
     CGFloat alpha = shade + opacity * (1.0 - shade);
@@ -36,6 +41,29 @@ static UIColor *LGGlassTintColor(UIView *view, CGFloat level) {
 
 @implementation LGGlassEdge {
     CALayer *_materialTint;
+    NSInteger _shownAccent;
+}
+
+// The bevel's lit side and the hairline highlight in the current accent. Asked for on every
+// layout; does nothing unless the accent changed.
+- (void)refreshEdgeColors {
+    LGEdgeAccent accent = LGCurrentEdgeAccent();
+    if (_shownAccent == (NSInteger)accent + 1) return;
+    _shownAccent = (NSInteger)accent + 1;
+    BOOL white = accent == LGEdgeAccentWhite;
+    _bevel.colors = @[
+        (__bridge id)LGEdgeColor(1, 0.36).CGColor,
+        (__bridge id)LGEdgeColor(1, 0.05).CGColor,
+        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.26].CGColor,
+        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.57].CGColor,
+        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.08].CGColor,
+    ];
+    _highlight.colors = @[
+        (__bridge id)LGEdgeColor(0, 0.88).CGColor,
+        (__bridge id)LGEdgeColor(1, white ? 0.29 : 0.50).CGColor,
+        (__bridge id)LGEdgeColor(2, white ? 0.09 : 0.30).CGColor,
+        (__bridge id)LGEdgeColor(3, 0.70).CGColor,
+    ];
 }
 
 - (instancetype)init {
@@ -50,13 +78,6 @@ static UIColor *LGGlassTintColor(UIView *view, CGFloat level) {
     _bevel = [CAGradientLayer layer];
     _bevel.startPoint = CGPointMake(0.03, 0.0);
     _bevel.endPoint = CGPointMake(0.97, 1.0);
-    _bevel.colors = @[
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.36].CGColor,
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.05].CGColor,
-        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.26].CGColor,
-        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.57].CGColor,
-        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.08].CGColor,
-    ];
     _bevel.locations = @[@0.0, @0.30, @0.54, @0.77, @1.0];
     _bevel.mask = [CALayer layer];
     // Nested strokes give the bevel a soft falloff into the clear center.
@@ -72,22 +93,18 @@ static UIColor *LGGlassTintColor(UIView *view, CGFloat level) {
     _highlight = [CAGradientLayer layer];
     _highlight.startPoint = CGPointMake(0.02, 0.10);
     _highlight.endPoint = CGPointMake(0.96, 0.94);
-    _highlight.colors = @[
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.88].CGColor,
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.29].CGColor,
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.09].CGColor,
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.70].CGColor,
-    ];
     _highlight.locations = @[@0.0, @0.22, @0.56, @1.0];
     _highlight.mask = [CALayer layer];
     _highlight.mask.borderColor = UIColor.whiteColor.CGColor;
     [self addSublayer:_highlight];
+    [self refreshEdgeColors];
     return self;
 }
 
 - (void)updateForBounds:(CGRect)bounds radius:(CGFloat)radius
            cornerCurve:(CALayerCornerCurve)cornerCurve level:(CGFloat)level {
     self.frame = bounds;
+    [self refreshEdgeColors];
     _materialTint.frame = self.bounds;
     _materialTint.cornerRadius = radius;
     _materialTint.cornerCurve = cornerCurve;

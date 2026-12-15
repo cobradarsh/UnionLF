@@ -16,6 +16,14 @@ static const NSTimeInterval LGWallpaperCoreFadeDuration = 0.14;
 static const CGFloat LGRimBrightAlpha = 0.52;
 static const CGFloat LGRimMiddleAlpha = 0.16;
 static const CGFloat LGRimDimAlpha = 0.04;
+// Gold is darker than white, so its rim needs more opacity to read as the same light.
+static const CGFloat LGGoldRimBrightAlpha = 0.806;
+static const CGFloat LGGoldRimMiddleAlpha = 0.248;
+static const CGFloat LGGoldRimDimAlpha = 0.124;
+// Noir Gold: how dense the dark veil is at tint 0, and how much the tint slider adds.
+static const CGFloat LGNoirVeilBase = 0.22;
+static const CGFloat LGNoirVeilPerTint = 0.95;
+static const CGFloat LGNoirVeilLimit = 0.80;
 static const CGPoint LGRimStart = {0.03, 0.0};
 static const CGPoint LGRimEnd = {0.97, 1.0};
 static const CGFloat LGTopGlowHeight = 8.0;
@@ -33,6 +41,43 @@ static const CGFloat LGPressGlowAlpha = 0.23;
 static const CGFloat LGPressSpringDamping = 0.72;
 static const NSTimeInterval LGPressDuration = 0.19;
 static const NSTimeInterval LGReleaseDuration = 0.34;
+
+NSNotificationName const LGEdgeAccentDidChangeNotification = @"LGEdgeAccentDidChangeNotification";
+static LGEdgeAccent LGActiveEdgeAccent = LGEdgeAccentGold;   // LGDefaultEdgeAccent, until the preference is read
+
+static void LGLoadEdgeAccent(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        LGActiveEdgeAccent = LGReadEdgeAccent();
+    });
+}
+
+LGEdgeAccent LGCurrentEdgeAccent(void) {
+    LGLoadEdgeAccent();
+    return LGActiveEdgeAccent;
+}
+
+void LGSetEdgeAccent(LGEdgeAccent accent) {
+    LGLoadEdgeAccent();
+    if (accent < LGEdgeAccentWhite || accent >= LGEdgeAccentCount) accent = LGDefaultEdgeAccent;
+    if (LGActiveEdgeAccent == accent) return;
+    LGActiveEdgeAccent = accent;
+    [NSNotificationCenter.defaultCenter postNotificationName:LGEdgeAccentDidChangeNotification object:nil];
+}
+
+UIColor *LGEdgeColor(NSUInteger step, CGFloat alpha) {
+    if (LGCurrentEdgeAccent() == LGEdgeAccentWhite) return [UIColor colorWithWhite:1.0 alpha:alpha];
+    // #FFF8E6, #EFD49A, #CDA560, #A27A3A
+    static const CGFloat ramp[4][3] = {
+        {1.000, 0.973, 0.902}, {0.937, 0.831, 0.604}, {0.804, 0.647, 0.376}, {0.635, 0.478, 0.227},
+    };
+    const CGFloat *tone = ramp[MIN(step, (NSUInteger)3)];
+    return [UIColor colorWithRed:tone[0] green:tone[1] blue:tone[2] alpha:alpha];
+}
+
+UIColor *LGNoirVeilColor(CGFloat alpha) {
+    return [UIColor colorWithRed:0.045 green:0.036 blue:0.022 alpha:fmax(0.0, fmin(alpha, 1.0))];
+}
 
 @protocol LGMaterialFilterFactory
 + (id)filterWithType:(NSString *)type;
@@ -73,7 +118,13 @@ static id LGConfiguredFilter(Class<LGMaterialFilterFactory> factory, NSString *t
 @property (nonatomic, strong) UIVisualEffectView *systemBlur;
 @end
 
-@implementation LGGlassView
+@implementation LGGlassView {
+    // what updateBackdropLuma:tintStrength: was last given, to re-tint when the accent changes
+    CGFloat _backdropLuma;
+    CGFloat _tintStrength;
+    BOOL _hasBackdropSample;
+    BOOL _noirVeilShown;
+}
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -94,6 +145,8 @@ static id LGConfiguredFilter(Class<LGMaterialFilterFactory> factory, NSString *t
     self.glassContent.layer.cornerCurve = kCACornerCurveContinuous;
     [self addSubview:self.glassContent];
     self.laidOutBounds = CGRectNull;
+    _backdropLuma = LGTintNeutralLuma;
+    _tintStrength = LGDefaultGlassTintPercent / 100.0;
 
     self.backdropLayer = [self makeBackdropLayer];
     if (self.backdropLayer) {
@@ -122,28 +175,48 @@ static id LGConfiguredFilter(Class<LGMaterialFilterFactory> factory, NSString *t
     self.pressGlow.opacity = 0.0;
     [self.glassContent.layer addSublayer:self.pressGlow];
     [self installOpticalEdges];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(edgeAccentDidChange:)
+                                               name:LGEdgeAccentDidChangeNotification object:nil];
     return self;
+}
+
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+- (void)edgeAccentDidChange:(__unused NSNotification *)notification {
+    [self applyEdgeColors];
+    [self refreshAppearanceTint];
+}
+
+// The top glow and the rim in the current accent.
+- (void)applyEdgeColors {
+    BOOL white = LGCurrentEdgeAccent() == LGEdgeAccentWhite;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.topGlow.colors = @[
+        (__bridge id)LGEdgeColor(0, LGTopGlowAlpha).CGColor,
+        (__bridge id)LGEdgeColor(0, 0.0).CGColor,
+    ];
+    self.rim.colors = @[
+        (__bridge id)LGEdgeColor(0, white ? LGRimBrightAlpha : LGGoldRimBrightAlpha).CGColor,
+        (__bridge id)LGEdgeColor(1, white ? LGRimMiddleAlpha : LGGoldRimMiddleAlpha).CGColor,
+        (__bridge id)LGEdgeColor(3, white ? LGRimDimAlpha : LGGoldRimDimAlpha).CGColor,
+    ];
+    [CATransaction commit];
 }
 
 - (void)installOpticalEdges {
     self.topGlow = [CAGradientLayer layer];
     self.topGlow.startPoint = CGPointMake(0.5, 0.0);
     self.topGlow.endPoint = CGPointMake(0.5, 1.0);
-    self.topGlow.colors = @[
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:LGTopGlowAlpha].CGColor,
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.0].CGColor,
-    ];
     [self.glassContent.layer addSublayer:self.topGlow];
 
     self.rim = [CAGradientLayer layer];
     self.rim.startPoint = LGRimStart;
     self.rim.endPoint = LGRimEnd;
-    self.rim.colors = @[
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:LGRimBrightAlpha].CGColor,
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:LGRimMiddleAlpha].CGColor,
-        (__bridge id)[UIColor colorWithWhite:1.0 alpha:LGRimDimAlpha].CGColor,
-    ];
     self.rim.locations = @[@0.0, @0.34, @1.0];
+    [self applyEdgeColors];
     self.rimMask = [CALayer layer];
     self.rimMask.cornerCurve = kCACornerCurveContinuous;
     self.rimMask.borderColor = UIColor.whiteColor.CGColor;
@@ -297,6 +370,31 @@ static id LGConfiguredFilter(Class<LGMaterialFilterFactory> factory, NSString *t
 }
 
 - (void)updateBackdropLuma:(CGFloat)luma tintStrength:(CGFloat)strength {
+    _backdropLuma = luma;
+    _tintStrength = strength;
+    _hasBackdropSample = YES;
+    [self applyAdaptiveTintAnimated:YES];
+}
+
+- (BOOL)isDarkAppearance {
+    UIUserInterfaceStyle style = self.window.screen.traitCollection.userInterfaceStyle;
+    if (style == UIUserInterfaceStyleUnspecified) style = self.traitCollection.userInterfaceStyle;
+    return style == UIUserInterfaceStyleDark;
+}
+
+// Noir Gold darkens the glass only where the system already draws light text on it.
+- (BOOL)usesNoirVeil {
+    return LGCurrentEdgeAccent() == LGEdgeAccentNoirGold && [self isDarkAppearance];
+}
+
+- (UIColor *)adaptiveTintTarget {
+    CGFloat luma = _backdropLuma;
+    CGFloat strength = _tintStrength;
+    if ([self usesNoirVeil]) {
+        return LGNoirVeilColor(fmin(LGNoirVeilLimit,
+            LGNoirVeilBase + LGNoirVeilPerTint * fmax(0.0, fmin(strength, 1.0))));
+    }
+    if (!_hasBackdropSample) return nil;
     CGFloat delta = fmax(0.0, fmin(luma, 1.0)) - LGTintNeutralLuma;
     BOOL lighten = delta < 0.0;
     CGFloat distance = lighten ? -delta / LGTintNeutralLuma : delta / (1.0 - LGTintNeutralLuma);
@@ -311,14 +409,29 @@ static id LGConfiguredFilter(Class<LGMaterialFilterFactory> factory, NSString *t
     CGFloat white = combinedOpacity > 0.0
         ? (materialWhite * density + (lighten ? 1.0 : 0.0) * opacity * (1.0 - density)) / combinedOpacity
         : materialWhite;
-    UIColor *target = [UIColor colorWithWhite:white alpha:combinedOpacity];
+    return [UIColor colorWithWhite:white alpha:combinedOpacity];
+}
+
+- (void)applyAdaptiveTintAnimated:(BOOL)animated {
+    _noirVeilShown = [self usesNoirVeil];
+    UIColor *target = [self adaptiveTintTarget];
     CGColorRef previous = self.adaptiveTint.backgroundColor;
+    if (!target) {
+        if (previous) {
+            [self.adaptiveTint removeAnimationForKey:@"adaptiveTint"];
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            self.adaptiveTint.backgroundColor = NULL;
+            [CATransaction commit];
+        }
+        return;
+    }
     if (previous && CGColorEqualToColor(previous, target.CGColor)) {
         return;
     }
 
     CABasicAnimation *transition = nil;
-    if (!self.suppressAdaptiveTintAnimation && !UIAccessibilityIsReduceMotionEnabled() && self.window && previous) {
+    if (animated && !self.suppressAdaptiveTintAnimation && !UIAccessibilityIsReduceMotionEnabled() && self.window && previous) {
         CGColorRef visible = self.adaptiveTint.presentationLayer.backgroundColor;
         transition = [CABasicAnimation animationWithKeyPath:@"backgroundColor"];
         transition.fromValue = (__bridge id)(visible ?: previous);
@@ -336,6 +449,10 @@ static id LGConfiguredFilter(Class<LGMaterialFilterFactory> factory, NSString *t
 }
 
 - (void)updateRimLightingOffset:(CGPoint)offset {
+    [self updateRimLightingOffset:offset duration:0.0];
+}
+
+- (void)updateRimLightingOffset:(CGPoint)offset duration:(NSTimeInterval)duration {
     CGPoint start = CGPointMake(fmax(0.0, fmin(1.0, LGRimStart.x + offset.x)),
                                 fmax(0.0, fmin(1.0, LGRimStart.y + offset.y)));
     CGPoint end = CGPointMake(fmax(0.0, fmin(1.0, LGRimEnd.x + offset.x)),
@@ -343,8 +460,26 @@ static id LGConfiguredFilter(Class<LGMaterialFilterFactory> factory, NSString *t
     if (CGPointEqualToPoint(self.rim.startPoint, start) && CGPointEqualToPoint(self.rim.endPoint, end)) {
         return;
     }
+    // The render server moves the light between two sensor readings, so it travels at the
+    // display's rate while this process is woken only once per reading.
+    CAGradientLayer *visible = duration > 0.0 && self.window ? self.rim.presentationLayer : nil;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
+    if (visible) {
+        CABasicAnimation *startGlide = [CABasicAnimation animationWithKeyPath:@"startPoint"];
+        startGlide.fromValue = [NSValue valueWithCGPoint:visible.startPoint];
+        CABasicAnimation *endGlide = [CABasicAnimation animationWithKeyPath:@"endPoint"];
+        endGlide.fromValue = [NSValue valueWithCGPoint:visible.endPoint];
+        for (CABasicAnimation *glide in @[startGlide, endGlide]) {
+            glide.duration = duration;
+            glide.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        }
+        [self.rim addAnimation:startGlide forKey:@"rimLightStart"];
+        [self.rim addAnimation:endGlide forKey:@"rimLightEnd"];
+    } else {
+        [self.rim removeAnimationForKey:@"rimLightStart"];
+        [self.rim removeAnimationForKey:@"rimLightEnd"];
+    }
     self.rim.startPoint = start;
     self.rim.endPoint = end;
     [CATransaction commit];
@@ -414,11 +549,12 @@ static id LGConfiguredFilter(Class<LGMaterialFilterFactory> factory, NSString *t
 - (void)refreshAppearanceTint {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    UIUserInterfaceStyle style = self.window.screen.traitCollection.userInterfaceStyle;
-    if (style == UIUserInterfaceStyleUnspecified) style = self.traitCollection.userInterfaceStyle;
-    BOOL hidden = self.keepsLightGlass || style != UIUserInterfaceStyleDark;
+    BOOL noir = [self usesNoirVeil];
+    // The Noir veil is the darkening; the neutral shade on top of it would only grey it.
+    BOOL hidden = noir || self.keepsLightGlass || ![self isDarkAppearance];
     if (self.appearanceTint.hidden != hidden) self.appearanceTint.hidden = hidden;
     [CATransaction commit];
+    if (noir != _noirVeilShown) [self applyAdaptiveTintAnimated:NO];
 }
 
 - (void)didMoveToWindow {

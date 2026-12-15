@@ -7,6 +7,7 @@
 #import <CoreImage/CoreImage.h>
 #import <notify.h>
 #import <objc/runtime.h>
+#import <os/lock.h>
 #import "DockRefraction.h"
 #import "ClockRefraction.h"
 #import "GlassPreferences.h"
@@ -28,15 +29,42 @@ static BOOL LGRefreshSectionMaterialCache(void) {
     }
     return changed;
 }
+// What one class in the superview chain says about the section: the section it puts the view in,
+// or LGMaterialSectionGlobal when it says nothing. Aura Glass Plus: the answer depends only on
+// the class, and this is asked for every ancestor of every glass surface on every layout, so
+// it is worked out once per class (the name tests below are the original ones, in their order).
+static LGMaterialSection LGMaterialSectionForClass(Class viewClass) {
+    static CFMutableDictionaryRef known;
+    static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+    static Class alertGroupClass;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        known = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, NULL, NULL);
+        alertGroupClass = NSClassFromString(@"_UIAlertControllerInterfaceActionGroupView");
+    });
+    const void *stored = NULL;
+    os_unfair_lock_lock(&lock);
+    Boolean found = CFDictionaryGetValueIfPresent(known, (__bridge const void *)viewClass, &stored);
+    os_unfair_lock_unlock(&lock);
+    if (found) return (LGMaterialSection)(intptr_t)stored;
+
+    LGMaterialSection section = LGMaterialSectionGlobal;
+    NSString *name = NSStringFromClass(viewClass);
+    if (alertGroupClass && [viewClass isSubclassOfClass:alertGroupClass]) section = LGMaterialSectionAlerts;
+    else if ([name hasPrefix:@"CCUI"] || [name containsString:@"ControlCenter"]) section = LGMaterialSectionControlCenter;
+    else if ([name hasPrefix:@"NCNotification"] || [name hasPrefix:@"NCExpandedPlatter"]) section = LGMaterialSectionNotifications;
+    else if ([name containsString:@"Folder"]) section = LGMaterialSectionFolders;
+    else if ([name hasPrefix:@"SBDock"]) section = LGMaterialSectionDock;
+    else if ([name hasPrefix:@"SBHSearch"] || [name hasPrefix:@"SBSearch"]) section = LGMaterialSectionSearch;
+    os_unfair_lock_lock(&lock);
+    CFDictionarySetValue(known, (__bridge const void *)viewClass, (const void *)(intptr_t)section);
+    os_unfair_lock_unlock(&lock);
+    return section;
+}
 static LGMaterialSection LGMaterialSectionForView(UIView *view) {
     for (UIView *node = view; node; node = node.superview) {
-        NSString *name = NSStringFromClass(node.class);
-        if ([node isKindOfClass:NSClassFromString(@"_UIAlertControllerInterfaceActionGroupView")]) return LGMaterialSectionAlerts;
-        if ([name hasPrefix:@"CCUI"] || [name containsString:@"ControlCenter"]) return LGMaterialSectionControlCenter;
-        if ([name hasPrefix:@"NCNotification"] || [name hasPrefix:@"NCExpandedPlatter"]) return LGMaterialSectionNotifications;
-        if ([name containsString:@"Folder"]) return LGMaterialSectionFolders;
-        if ([name hasPrefix:@"SBDock"]) return LGMaterialSectionDock;
-        if ([name hasPrefix:@"SBHSearch"] || [name hasPrefix:@"SBSearch"]) return LGMaterialSectionSearch;
+        LGMaterialSection section = LGMaterialSectionForClass(node.class);
+        if (section != LGMaterialSectionGlobal) return section;
     }
     return LGMaterialSectionGlobal;
 }
@@ -608,13 +636,28 @@ static const CGFloat LGDockMotionBlend = 0.30;
 static const CGFloat LGDockMotionMaxOffsetX = 0.24;
 static const CGFloat LGDockMotionMaxOffsetY = 0.36;
 static const CGFloat LGDockMotionDeadZone = 0.002;
+// Aura Glass Plus. The light is redrawn only when it would move by an amount that can be seen,
+// and once it has stood still for a moment the sensor is read four times less often until the
+// phone is tilted again. A phone at rest then costs no redraws; before, every reading changed
+// the layer (sensor noise included) unless the phone was lying level.
+static const CGFloat LGDockMotionStep = 0.004;          // of the Dock's width: about a point and a half
+static const CGFloat LGDockMotionWakeStep = 0.012;
+static const NSTimeInterval LGDockMotionRestInterval = 1.0 / 5.0;
+static const CFTimeInterval LGDockMotionRestDelay = 1.5;
+static const CFTimeInterval LGDockMotionLongestGlide = 0.25;
 
 static CMMotionManager *LGDockMotionManager;
 static __weak LGGlassView *LGDockMotionGlass;
 static CGPoint LGDockMotionOffset;
 static NSUInteger LGDockMotionGeneration;
+static BOOL LGDockMotionEnabled = YES;       // the switch in Settings
+static CGPoint LGDockMotionShown;            // where the light is drawn now
+static CFTimeInterval LGDockMotionLastMove;
+static CFTimeInterval LGDockMotionLastSample;
+static BOOL LGDockMotionResting;
 
 static NSString *LGDockMotionBlockReason(LGGlassView *glass) {
+    if (!LGDockMotionEnabled) return @"switched off in Settings";
     UIApplication *application = UIApplication.sharedApplication;
     if (!glass.window) return @"no Dock window";
     if (!glass.window.isKeyWindow) return @"Dock window is not key";
@@ -637,6 +680,8 @@ static void LGStopDockMotionLighting(void) {
     [LGDockMotionGlass updateRimLightingOffset:CGPointZero];
     LGDockMotionGlass = nil;
     LGDockMotionOffset = CGPointZero;
+    LGDockMotionShown = CGPointZero;
+    LGDockMotionResting = NO;
 }
 
 static void LGUpdateDockMotionLighting(LGGlassView *glass) {
@@ -663,6 +708,10 @@ static void LGUpdateDockMotionLighting(LGGlassView *glass) {
 
 
     LGDockMotionGlass = glass;
+    LGDockMotionManager.deviceMotionUpdateInterval = LGDockMotionInterval;
+    LGDockMotionResting = NO;
+    LGDockMotionShown = CGPointZero;
+    LGDockMotionLastMove = LGDockMotionLastSample = CACurrentMediaTime();
     NSUInteger generation = ++LGDockMotionGeneration;
     LG_DEBUG_LOG(@"[AuraGlass] Dock motion start requested (%.0f Hz)", 1.0 / LGDockMotionInterval);
     [LGDockMotionManager startDeviceMotionUpdatesToQueue:NSOperationQueue.mainQueue
@@ -687,12 +736,35 @@ static void LGUpdateDockMotionLighting(LGGlassView *glass) {
             CMAcceleration gravity = motion.gravity;
             CGPoint desired = CGPointMake(gravity.x * LGDockMotionMaxOffsetX,
                                           -gravity.y * LGDockMotionMaxOffsetY);
+            CFTimeInterval now = CACurrentMediaTime();
+            CFTimeInterval sinceSample = now - LGDockMotionLastSample;
+            LGDockMotionLastSample = now;
+            if (LGDockMotionResting) {
+                if (fabs(desired.x - LGDockMotionShown.x) < LGDockMotionWakeStep &&
+                    fabs(desired.y - LGDockMotionShown.y) < LGDockMotionWakeStep) {
+                    return;
+                }
+                LGDockMotionResting = NO;
+                LGDockMotionLastMove = now;
+                LGDockMotionManager.deviceMotionUpdateInterval = LGDockMotionInterval;
+            }
             LGDockMotionOffset.x += (desired.x - LGDockMotionOffset.x) * LGDockMotionBlend;
             LGDockMotionOffset.y += (desired.y - LGDockMotionOffset.y) * LGDockMotionBlend;
             CGPoint offset = LGDockMotionOffset;
             if (fabs(offset.x) < LGDockMotionDeadZone) offset.x = 0.0;
             if (fabs(offset.y) < LGDockMotionDeadZone) offset.y = 0.0;
-            [target updateRimLightingOffset:offset];
+            if (fabs(offset.x - LGDockMotionShown.x) >= LGDockMotionStep ||
+                fabs(offset.y - LGDockMotionShown.y) >= LGDockMotionStep) {
+                LGDockMotionShown = offset;
+                LGDockMotionLastMove = now;
+                // glide there over the time one reading takes, so the light moves at the
+                // display's rate instead of in twenty steps a second
+                [target updateRimLightingOffset:offset
+                                       duration:fmax(LGDockMotionInterval, fmin(sinceSample, LGDockMotionLongestGlide))];
+            } else if (now - LGDockMotionLastMove > LGDockMotionRestDelay) {
+                LGDockMotionResting = YES;
+                LGDockMotionManager.deviceMotionUpdateInterval = LGDockMotionRestInterval;
+            }
         }];
 }
 
@@ -2408,15 +2480,17 @@ static void LGStyleControlCenter(UIView *owner, UIView *background,
     edge.bevel.opacity *= opticalRim ? 0.35 : (shortSide <= compactLimit ? 0.55 : 0.78);
     edge.highlight.mask.borderWidth = activeFill ? 0.75 : 0.95;
     static NSArray *rimColors;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
+    static NSInteger rimAccent = -1;
+    if (rimAccent != (NSInteger)LGCurrentEdgeAccent()) {
+        rimAccent = (NSInteger)LGCurrentEdgeAccent();
+        BOOL white = rimAccent == LGEdgeAccentWhite;
         rimColors = @[
-            (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.78].CGColor,
-            (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.40].CGColor,
-            (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.30].CGColor,
-            (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.65].CGColor,
+            (__bridge id)LGEdgeColor(0, 0.78).CGColor,
+            (__bridge id)LGEdgeColor(1, white ? 0.40 : 0.52).CGColor,
+            (__bridge id)LGEdgeColor(2, white ? 0.30 : 0.42).CGColor,
+            (__bridge id)LGEdgeColor(3, 0.65).CGColor,
         ];
-    });
+    }
     edge.highlight.colors = rimColors;
     if (folderPlate) {
         edge.highlight.opacity *= 0.60;
@@ -3005,10 +3079,10 @@ static void LGUpdateNotificationStackMask(UIView *view) {
         if (!state.trail) {
             state.trail = [CAShapeLayer layer];
             state.trail.fillColor = UIColor.clearColor.CGColor;
-            state.trail.strokeColor = [UIColor colorWithWhite:1.0 alpha:0.36].CGColor;
             state.trail.lineWidth = 0.75;
             [view.layer addSublayer:state.trail];
         }
+        state.trail.strokeColor = LGEdgeColor(1, LGCurrentEdgeAccent() == LGEdgeAccentWhite ? 0.36 : 0.45).CGColor;
         CGFloat width = CGRectGetWidth(view.bounds);
         CGFloat height = CGRectGetHeight(view.bounds);
         if (!state.trail.path || !CGRectEqualToRect(state.trail.frame, view.bounds)) {
@@ -4729,6 +4803,8 @@ static void LGReadLiveRendererStatus(int token) {
         LGLibrarySearchGlassEnabled = LGReadGlassEnabled(LGLibrarySearchKey());
         LGQuickActionsGlassEnabled = LGReadGlassEnabled(LGQuickActionsGlassKey());
         LGAlertsGlassEnabled = LGReadGlassEnabled(LGAlertsGlassKey());
+        LGDockMotionEnabled = LGReadGlassEnabled(LGDockMotionKey());
+        LGSetEdgeAccent(LGReadEdgeAccent());
         LGGlassViews = [NSHashTable weakObjectsHashTable];
         int rendererToken;
         if (notify_register_dispatch(LGRendererStatusNotification, &rendererToken, dispatch_get_main_queue(), ^(int changedToken) {
@@ -4746,8 +4822,11 @@ static void LGReadLiveRendererStatus(int token) {
             BOOL searchEnabled = LGReadGlassEnabled(LGLibrarySearchKey());
             BOOL quickActionsEnabled = LGReadGlassEnabled(LGQuickActionsGlassKey());
             BOOL alertsEnabled = LGReadGlassEnabled(LGAlertsGlassKey());
+            BOOL dockMotionEnabled = LGReadGlassEnabled(LGDockMotionKey());
+            LGEdgeAccent accent = LGReadEdgeAccent();
             BOOL sectionsChanged = LGRefreshSectionMaterialCache();
             if (!sectionsChanged && level == LGCurrentGlassLevel && tint == LGGlassTintAmount &&
+                dockMotionEnabled == LGDockMotionEnabled && accent == LGCurrentEdgeAccent() &&
                 clockEnabled == LGClockGlassEnabled &&
                 categoriesEnabled == LGLibraryCategoriesGlassEnabled &&
                 searchEnabled == LGLibrarySearchGlassEnabled &&
@@ -4763,6 +4842,10 @@ static void LGReadLiveRendererStatus(int token) {
             LGLibrarySearchGlassEnabled = searchEnabled;
             LGQuickActionsGlassEnabled = quickActionsEnabled;
             LGAlertsGlassEnabled = alertsEnabled;
+            LGDockMotionEnabled = dockMotionEnabled;
+            if (!dockMotionEnabled) LGStopDockMotionLighting();
+            // every LGGlassView recolours itself now; the layout pass below does the other edges
+            LGSetEdgeAccent(accent);
             LG_DEBUG_LOG(@"[AuraGlass] Glass level: %.0f tint: %.0f", level * 100.0, tint * 100.0);
             [LGGlassViews.allObjects makeObjectsPerformSelector:@selector(setNeedsLayout)];
         });
