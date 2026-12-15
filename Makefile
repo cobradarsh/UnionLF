@@ -1,6 +1,9 @@
 TARGET = iphone:clang:16.5:15.0
-ARCHS = arm64 arm64e
-THEOS_PACKAGE_SCHEME = rootless
+# Plus build: the phone it is made for runs every process this loads into as arm64e, on RootHide.
+# Upstream's values still work from the command line: ARCHS="arm64 arm64e" THEOS_PACKAGE_SCHEME=rootless
+ARCHS ?= arm64e
+THEOS_PACKAGE_SCHEME ?= roothide
+export ARCHS THEOS_PACKAGE_SCHEME
 
 include $(THEOS)/makefiles/common.mk
 

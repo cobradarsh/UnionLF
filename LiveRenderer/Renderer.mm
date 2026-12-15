@@ -19,13 +19,7 @@
 #include <dlfcn.h>
 #include <unistd.h>
 
-#if __has_include(<roothide.h>)
-#include <roothide.h>
-#else
-#ifndef jbroot
-#define jbroot(path) (path)
-#endif
-#endif
+#import "LGJBRoot.h"
 
 // backboardd can write here outside its temporary path
 #define LG_LOG_PATH "/var/mobile/Library/Accessibility/auraglass-renderer.log"
@@ -938,7 +932,7 @@ static NSString *lgPrefsPath(void) {
     static NSString *cached = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        cached = jbroot(@"/var/mobile/Library/Preferences/io.github.ratnik00.auraglass.rendererprefs.plist");
+        cached = @"/var/mobile/Library/Preferences/io.github.ratnik00.auraglass.rendererprefs.plist";
     });
     return cached;
 }
@@ -1439,10 +1433,12 @@ static MSHookFunctionFn lgResolveHookFunction(void) {
         return hook;
     }
 
-    static const char *candidates[] = {
-        jbroot("/usr/lib/libellekit.dylib"),
-        jbroot("/usr/lib/libsubstrate.dylib"),
-        jbroot("/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate"),
+    static char ellekitPath[PATH_MAX], substratePath[PATH_MAX], frameworkPath[PATH_MAX];
+    const char *candidates[] = {
+        LGJBRootPath("/usr/lib/libellekit.dylib", ellekitPath, sizeof(ellekitPath)),
+        LGJBRootPath("/usr/lib/libsubstrate.dylib", substratePath, sizeof(substratePath)),
+        LGJBRootPath("/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate",
+                     frameworkPath, sizeof(frameworkPath)),
         "libellekit.dylib",
         "libsubstrate.dylib",
     };

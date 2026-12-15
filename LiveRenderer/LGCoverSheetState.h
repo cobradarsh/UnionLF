@@ -14,14 +14,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#if __has_include(<roothide.h>)
-#include <roothide.h>
-#else
-#ifndef jbroot
-#define jbroot(path) (path)
-#endif
-#endif
-
 #define LG_COVER_SHEET_STATE_MAGIC 0x4c474353u
 static inline const char *LGCoverSheetStatePath(void) {
     return "/var/mobile/Library/Accessibility/auraglass-renderer-coversheet-state.bin";

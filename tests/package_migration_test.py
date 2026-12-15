@@ -11,14 +11,16 @@ old = 'io.github.ratnik00.liquidglass16'
 new = 'io.github.ratnik00.auraglass'
 with tempfile.TemporaryDirectory(prefix='auraglass-migration-') as temporary:
     root = Path(temporary)
-    locations = [root / 'rootless', root / 'mobile']
+    locations = [root / 'rootless', root / 'roothide', root / 'mobile']
     for path in locations:
         path.mkdir()
         for suffix in ('.plist', '.rendererprefs.plist'):
             (path / (old + suffix)).write_bytes(plistlib.dumps({'GlassLevel': 65, 'GlassTint': 80}))
     test_script = root / 'preinst'
+    assert script.count('/var/mobile/Library/Preferences') == 3
     test_script.write_text(script.replace('/var/jb/var/mobile/Library/Preferences', str(locations[0]))
-                          .replace('/var/mobile/Library/Preferences', str(locations[1])))
+                          .replace('/rootfs/var/mobile/Library/Preferences', str(locations[1]))
+                          .replace('/var/mobile/Library/Preferences', str(locations[2])))
     # Install imports both files from either location; original files survive.
     subprocess.run(['sh', str(test_script), 'install'], check=True)
     for path in locations:

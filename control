@@ -1,13 +1,14 @@
-Package: io.github.ratnik00.auraglass
-Name: Aura Glass
-Version: 0.1.1~beta5
-Architecture: iphoneos-arm64
-Description: Customizable glass materials for SpringBoard and Spotlight on rootless iOS 15–18 (experimental outside iOS 16).
-Maintainer: RAtnik00
+Package: com.adarsh.auraglassplus
+Name: Aura Glass Plus
+Version: 0.1.1~beta5+plus1
+Architecture: iphoneos-arm64e
+Description: Aura Glass 0.1.1 beta 5 by RAtnik00, rebuilt as a native RootHide arm64e package and tuned on an iPhone 14 Pro Max with iOS 16.5: gold edge colours, a crash guard for the live renderer, and less work while the phone is still. Settings carry over from Aura Glass.
+Maintainer: Adarsh
+Author: RAtnik00 (Aura Glass), Plus changes by Adarsh
 Section: Tweaks
 Depends: mobilesubstrate, preferenceloader (>= 2.2.3), firmware (>= 15.0), firmware (<< 19.0)
 License: GPL-3.0-only
-Author: RAtnik00
-Conflicts: io.github.ratnik00.liquidglass16
-Replaces: io.github.ratnik00.liquidglass16
-Provides: io.github.ratnik00.liquidglass16
+Homepage: https://github.com/cobradarsh/UnionLF/tree/auraglass
+Conflicts: io.github.ratnik00.auraglass, io.github.ratnik00.liquidglass16
+Replaces: io.github.ratnik00.auraglass, io.github.ratnik00.liquidglass16
+Provides: io.github.ratnik00.auraglass, io.github.ratnik00.liquidglass16

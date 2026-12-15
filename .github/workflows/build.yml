@@ -1,0 +1,227 @@
+# Builds Aura Glass Plus: Aura Glass (RAtnik00) as a native RootHide arm64e package.
+#
+# Same recipe as the other tweaks in this repository: Xcode's clang tags the arm64e slice with
+# the VERSIONED ptrauth ABI (cpusubtype 0x80000002), which dyld requires before it loads a library
+# into SpringBoard or backboardd. The gate (tools/verify_package.py) refuses a package whose
+# binaries link anything but iOS's own libraries and the hooking library, or that still needs
+# RootHide's patch loader.
+#
+# The Metal shader is a string inside LiveRenderer/Renderer.mm that the phone compiles when
+# backboardd starts; a mistake there would only show as "the glass stopped being live". So the
+# build compiles that string with Xcode's Metal compiler first.
+#
+# The macOS job runs on two kinds of runner at once: the hosted arm64 runners have been out of
+# capacity before; whichever frees up first does the work.
+name: Build Aura Glass Plus (RootHide)
+on:
+  push:
+    branches: [auraglass]
+    paths-ignore:
+      - README.md
+      - PLUS.md
+      - tools/preview/**
+  workflow_dispatch:
+
+# a newer push replaces a run that is still waiting for a runner
+concurrency:
+  group: auraglass-build
+  cancel-in-progress: true
+
+jobs:
+  # A quick compile check on Linux (nothing is linked): Linux runners start at once, so a typo
+  # shows up in a minute or two. Upstream clang against the iOS SDK headers.
+  syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get Theos (for Logos and the private headers) and the iOS 16.5 SDK
+        run: |
+          git clone --depth 1 --recursive --shallow-submodules https://github.com/roothide/theos.git "$RUNNER_TEMP/theos"
+          curl -fsSL -o "$RUNNER_TEMP/sdk.tar.xz" https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz
+          mkdir -p "$RUNNER_TEMP/sdk"
+          tar xf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP/sdk"
+          ls "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/theos/vendor" "$RUNNER_TEMP/theos/bin"
+
+      - name: Compile every source (syntax only)
+        run: |
+          clang --version
+          THEOS="$RUNNER_TEMP/theos"
+          SDK="$RUNNER_TEMP/sdk/iPhoneOS16.5.sdk"
+          OUT="$RUNNER_TEMP/logos"
+          mkdir -p "$OUT/Spotlight"
+          COMMON="-fsyntax-only -target arm64-apple-ios15.0 -isysroot $SDK -fobjc-arc -Wall -Wno-deprecated-declarations -Wno-unused-function -Wno-unused-variable -I$THEOS/include -I$THEOS/vendor/include -I. -ILiveRenderer"
+          fail=0
+          echo "== Logos"
+          perl "$THEOS/bin/logos.pl" Tweak.xm > "$OUT/Tweak.xm.mm" || fail=1
+          perl "$THEOS/bin/logos.pl" Spotlight/Spotlight.xm > "$OUT/Spotlight/Spotlight.xm.mm" || fail=1
+          wc -l "$OUT/Tweak.xm.mm" "$OUT/Spotlight/Spotlight.xm.mm"
+          echo "== Tweak.xm"
+          clang $COMMON -x objective-c++ -DLG_ENABLE_DIAGNOSTICS=0 "$OUT/Tweak.xm.mm" || fail=1
+          echo "== Spotlight.xm"
+          clang $COMMON -x objective-c++ -ISpotlight "$OUT/Spotlight/Spotlight.xm.mm" || fail=1
+          echo "== LGGlassView.m"
+          clang $COMMON -x objective-c LGGlassView.m || fail=1
+          echo "== Preferences/LGSettingsController.m"
+          clang $COMMON -x objective-c -IPreferences Preferences/LGSettingsController.m || fail=1
+          for debug in 0 1; do
+            for f in LiveRenderer/Renderer.mm LiveRenderer/LGSymbolResolver.mm; do
+              echo "== $f (renderer log $debug)"
+              clang $COMMON -x objective-c++ -std=c++17 -fno-objc-arc-exceptions -DAURAGLASS_RENDERER_DEBUG=$debug "$f" || fail=1
+            done
+          done
+          echo "== diag/agdiag.c"
+          clang -fsyntax-only -x c -target arm64-apple-ios15.0 -isysroot "$SDK" -Wall -Werror diag/agdiag.c || fail=1
+          echo "== scripts"
+          python3 -m py_compile tools/*.py tests/*.py || fail=1
+          sh -n layout/DEBIAN/preinst || fail=1
+          python3 tests/package_migration_test.py || fail=1
+          exit $fail
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers || true
+          xcodebuild -version || true
+          clang --version || true
+
+      - name: Unit tests (upstream's, on this Mac)
+        run: |
+          set -o pipefail
+          ./tests/run.sh 2>&1 | tee tests.log
+
+      - name: Compile the Metal shader the phone will compile
+        run: |
+          set -o pipefail
+          mkdir -p shader-out
+          python3 tools/extract_shader.py LiveRenderer/Renderer.mm shader-out/auraglass.metal
+          xcrun -sdk iphoneos metal -c shader-out/auraglass.metal -o shader-out/auraglass.air \
+            -mios-version-min=16.0 2>&1 | tee shader-out/metal.log
+          xcrun -sdk iphoneos metallib shader-out/auraglass.air -o shader-out/auraglass.metallib
+          ls -la shader-out
+          if grep -n "warning:" shader-out/metal.log; then echo "the shader compiles with warnings (listed above)"; fi
+
+      - name: Install packaging deps (ldid, xz)
+        # Only what Theos needs: it signs with ldid and packs the .deb itself (dm.pl, lzma through xz).
+        # ldid comes as a ready binary from its own releases; Homebrew is only the fallback (on Intel
+        # runners Homebrew compiles its dependencies from source and runs into the time limit).
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+        run: |
+          mkdir -p "$HOME/bin"
+          if ! command -v ldid > /dev/null; then
+            url="https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_$(uname -m)"
+            curl -fsSL -o "$HOME/bin/ldid" "$url" || true
+            if file "$HOME/bin/ldid" 2>/dev/null | grep -q "Mach-O"; then
+              chmod +x "$HOME/bin/ldid"
+            else
+              echo "no ready-made ldid at $url: building it with Homebrew (slow on Intel)"
+              rm -f "$HOME/bin/ldid"
+              brew install ldid
+            fi
+          fi
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          command -v xz > /dev/null || brew install xz || true
+          export PATH="$HOME/bin:$PATH"
+          echo "ldid: $(command -v ldid)  xz: $(command -v xz)"
+
+      - name: Install RootHide Theos (git clone)
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS"
+          git -C "$THEOS" submodule update --init --recursive
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: Get iOS 16.5 SDK
+        run: |
+          mkdir -p "$HOME/theos/sdks"
+          cd "$HOME/theos/sdks"
+          curl -fsSL -o iPhoneOS16.5.sdk.tar.xz \
+            https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz
+          tar xf iPhoneOS16.5.sdk.tar.xz
+          ls -d iPhoneOS*.sdk
+
+      - name: Build the .deb (Xcode clang => versioned arm64e)
+        run: |
+          export THEOS="$HOME/theos"
+          make clean || true
+          set -o pipefail
+          make package FINALPACKAGE=1 2>&1 | tee build.log
+          ls -la packages/
+
+      - name: Gate (versioned arm64e, system libraries only, nothing for RootHide's patch loader)
+        run: |
+          mkdir -p "$RUNNER_TEMP/deb/data"
+          DEB=$(ls "$GITHUB_WORKSPACE"/packages/*.deb | head -1)
+          (cd "$RUNNER_TEMP/deb" && ar x "$DEB" && ls -la && tar xf data.tar.* -C data && tar tvf data.tar.* && tar xf control.tar.* ./control)
+          python3 tools/verify_package.py "$RUNNER_TEMP/deb/data" "$RUNNER_TEMP/deb/control"
+          python3 tests/package_manifest_test.py "$DEB" --release
+          for f in "$RUNNER_TEMP"/deb/data/Library/MobileSubstrate/DynamicLibraries/*.dylib; do
+            echo "--- $(basename "$f") ---"
+            size "$f" || true
+            codesign -d --entitlements - "$f" 2>&1 | head -5 || true
+          done
+
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraglass-build-log-${{ matrix.runner }}
+          path: |
+            build.log
+            tests.log
+            shader-out/metal.log
+          if-no-files-found: ignore
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraglass-deb-${{ matrix.runner }}
+          path: packages/*.deb
+
+      - name: Build the same package with the renderer's log switched on (for checking on the phone)
+        run: |
+          export THEOS="$HOME/theos"
+          mkdir -p packages-rlog
+          mv packages packages-release
+          make clean
+          set -o pipefail
+          VERSION=$(sed -n 's/^Version: //p' control)
+          make package FINALPACKAGE=1 AURAGLASS_RENDERER_DEBUG=1 PACKAGE_VERSION="${VERSION}+rlog" 2>&1 | tee build-rlog.log | tail -30
+          mv packages/*.deb packages-rlog/
+          rmdir packages && mv packages-release packages
+          ls -la packages packages-rlog
+
+      - name: Upload .deb with the renderer's log
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraglass-deb-rlog-${{ matrix.runner }}
+          path: packages-rlog/*.deb
+
+      - name: Build the diagnostic tool (not part of the package)
+        run: |
+          export PATH="$HOME/bin:$PATH"
+          mkdir -p diag-out
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -O2 -Wall -Werror \
+            -o diag-out/agdiag diag/agdiag.c
+          ldid -Sdiag/entitlements.plist diag-out/agdiag
+          file diag-out/agdiag
+          ls -la diag-out
+
+      - name: Upload diagnostic tool
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraglass-agdiag-${{ matrix.runner }}
+          path: diag-out/agdiag

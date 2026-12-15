@@ -3,9 +3,11 @@ set -eu
 
 # Legacy package ID is used only here and in control for upgrade compatibility.
 # Keep originals intact, preserve mobile ownership, and never replace new settings.
+# Three places a preference file can be: a rootless jailbreak's own folder, the system's folder,
+# and the system's folder as a RootHide install script sees it (under /rootfs).
 case "${1:-}" in
     install|upgrade)
-        for preferences in /var/jb/var/mobile/Library/Preferences /var/mobile/Library/Preferences; do
+        for preferences in /var/jb/var/mobile/Library/Preferences /rootfs/var/mobile/Library/Preferences /var/mobile/Library/Preferences; do
             for suffix in .plist .rendererprefs.plist; do
                 source="$preferences/io.github.ratnik00.liquidglass16$suffix"
                 destination="$preferences/io.github.ratnik00.auraglass$suffix"

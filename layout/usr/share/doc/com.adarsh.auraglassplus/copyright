@@ -1,0 +1,14 @@
+Project: Aura Glass Plus
+Maintainer: Adarsh
+Source: https://github.com/cobradarsh/UnionLF/tree/auraglass
+
+A modified version of Aura Glass 0.1.1 beta 5 by RAtnik00.
+Upstream: https://github.com/RAtnik00/auraglass
+The changes are listed in PLUS.md in the source and in the git history after the tag
+v0.1.1-beta5 (first changed 2026-12-15).
+
+Aura Glass includes code adapted from Liquid (Gl)ass 0.1.0b by dylv and contributors.
+Upstream: https://github.com/winaviation-tweaks/liquidass/tree/0.1.0b
+License: GPL-3.0-only
+
+The complete GNU General Public License version 3 is included in LICENSE.

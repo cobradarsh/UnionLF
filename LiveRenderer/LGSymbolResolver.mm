@@ -17,14 +17,6 @@
 #include <stdarg.h>
 #include <ptrauth.h>
 
-#if __has_include(<roothide.h>)
-#include <roothide.h>
-#else
-#ifndef jbroot
-#define jbroot(path) (path)
-#endif
-#endif
-
 // these are noops on non pac slices
 void *LGSymMakeCallable(void *codeAddr) {
 #if __has_feature(ptrauth_calls)

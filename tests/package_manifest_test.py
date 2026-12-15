@@ -35,14 +35,19 @@ data = files("data.tar")
 control_files = files("control.tar")
 control = control_files["control"].decode()
 assert control_files["preinst"] == Path("layout/DEBIAN/preinst").read_bytes()
-assert "Package: io.github.ratnik00.auraglass" in control
-assert "Architecture: iphoneos-arm64" in control
-assert "Name: Aura Glass" in control
+# Plus build: its own package name, replacing upstream's, arm64e only, RootHide layout.
+assert "Package: com.adarsh.auraglassplus\n" in control
+assert "Architecture: iphoneos-arm64e\n" in control
+assert "Name: Aura Glass Plus\n" in control
+for field in ("Conflicts", "Replaces", "Provides"):
+    line = next(line for line in control.splitlines() if line.startswith(field + ":"))
+    assert "io.github.ratnik00.auraglass" in line, f"{field} must name the upstream package"
+assert "rootless-compat" not in control
 if args.release:
     version = next(line for line in control.splitlines() if line.startswith("Version:"))
     assert "+debug" not in version, "debug version in release package"
 
-root = "var/jb/Library/"
+root = "Library/"
 dynamic = root + "MobileSubstrate/DynamicLibraries/"
 bundle = root + "PreferenceBundles/AuraGlassPrefs.bundle/"
 required = {bundle + name for name in ("Info.plist", "AuraGlassPrefs", "Root.plist", "Presets.plist", "Section.plist", "icon.png", "icon@2x.png", "icon@3x.png")}
@@ -61,7 +66,7 @@ for name, process in filters.items():
     if not args.release:
         filter_data = subprocess.check_output(["plutil", "-convert", "xml1", "-o", "-", "-"], input=filter_data)
     assert plistlib.loads(filter_data)["Filter"]["Bundles"] == [process]
-doc = "var/jb/usr/share/doc/io.github.ratnik00.auraglass/"
+doc = "usr/share/doc/com.adarsh.auraglassplus/"
 required.update({doc + "LICENSE", doc + "copyright"})
 assert set(data) == required, f"unexpected/missing payload: {set(data) ^ required}"
 assert data[doc + "LICENSE"] == Path("LICENSE").read_bytes()
@@ -71,5 +76,5 @@ with tempfile.TemporaryDirectory(prefix="auraglass-package-") as temporary:
         binary = Path(temporary) / Path(name).name
         binary.write_bytes(data[name])
         slices = subprocess.check_output(["xcrun", "lipo", "-archs", str(binary)], text=True).split()
-        assert set(slices) == {"arm64", "arm64e"}, f"missing slice: {name}: {slices}"
+        assert set(slices) == {"arm64e"}, f"unexpected slices: {name}: {slices}"
 print("package manifest: passed")
