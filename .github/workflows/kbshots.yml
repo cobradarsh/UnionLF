@@ -1,0 +1,72 @@
+# Pictures of the REAL iOS keyboard, taken on the Simulator. The chat reader (WMOCR.m) has to leave the keyboard and
+# the box you type in out of a capture, and a keyboard drawn by tools/make_test_chats.py proves nothing about the real
+# one. tools/make_test_chats.py pastes these into its made-up chats (--keyboards <folder>).
+# Runs only when this file changes, or by hand. No app of ours is built here.
+name: Keyboard pictures (Simulator)
+on:
+  push:
+    branches: [wingman-plus]
+    paths:
+      - '.github/workflows/kbshots.yml'
+  workflow_dispatch:
+
+jobs:
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            devices: 'iPhone 14 Pro Max|iPhone 15 Pro Max|iPhone 16 Pro Max'
+          - runner: macos-latest
+            devices: 'iPhone 17 Pro Max|iPhone 16 Pro Max'
+          - runner: xcode-27
+            devices: 'iPhone 18 Pro Max|iPhone 17 Pro Max'
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Boot a Pro Max simulator
+        run: |
+          xcodebuild -version || true
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
+          xcrun simctl list runtimes
+          RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x.get('isAvailable') and x.get('platform','iOS')=='iOS' and 'iOS' in x.get('name','')]; r.sort(key=lambda x:[int(p) for p in x['version'].split('.')]); print(r[-1]['identifier'])")
+          echo "runtime: $RT"
+          ID=""
+          IFS='|' read -ra NAMES <<< "${{ matrix.devices }}"
+          for name in "${NAMES[@]}"; do
+            ID=$(xcrun simctl create kbshots "$name" "$RT" 2>/dev/null) && { echo "device: $name"; break; } || ID=""
+          done
+          test -n "$ID"
+          echo "SIM=$ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$ID"
+          xcrun simctl bootstatus "$ID" -b
+          # the "slide to type" card that covers a new phone's keyboard the first time
+          for dom in com.apple.keyboard.ContinuousPath com.apple.keyboard.preferences com.apple.Preferences; do
+            xcrun simctl spawn "$ID" defaults write $dom DidShowContinuousPathIntroduction -bool true || true
+            xcrun simctl spawn "$ID" defaults write $dom DidShowGestureKeyboardIntroduction -bool true || true
+          done
+
+      - name: Photograph Messages with the keyboard up
+        run: |
+          mkdir -p shots
+          TAG="${{ matrix.runner }}"
+          for look in light dark; do
+            xcrun simctl ui "$SIM" appearance $look
+            n=0
+            for url in "sms:+15555550123" "sms:+15555550123&body=Honestly%20the%20tonkotsu" "sms:"; do
+              n=$((n+1))
+              xcrun simctl terminate "$SIM" com.apple.MobileSMS || true
+              sleep 2
+              xcrun simctl openurl "$SIM" "$url" || true
+              sleep 12
+              xcrun simctl io "$SIM" screenshot "shots/${TAG}_${look}_${n}.png" || true
+            done
+          done
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kbshots-${{ matrix.runner }}
+          path: shots
+          if-no-files-found: warn
