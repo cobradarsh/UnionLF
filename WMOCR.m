@@ -72,6 +72,18 @@ static NSMutableString *gWMDebug;     // see setDebugSink:
     return NO;
 }
 
+// The notices an app prints INSIDE a bubble, where a message would be: never somebody's words, on either side of
+// the screen. Everything else isSystemNotice: knows (a day, a date, the banners) is printed in the MIDDLE.
++ (BOOL)_isBubbleNotice:(NSString *)line {
+    NSString *l = [[line lowercaseString] stringByTrimmingCharactersInSet:
+                   [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    for (NSString *p in @[@"waiting for this message", @"this may take a while", @"check your phone", @"learn more.",
+                          @"this message was deleted", @"you deleted this message", @"message was deleted",
+                          @"view once", @"tap to view"])
+        if ([l containsString:p]) return YES;
+    return NO;
+}
+
 + (NSString *)_clean:(NSString *)s {
     static NSRegularExpression *trailTime, *media;
     static dispatch_once_t once;
@@ -551,16 +563,40 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
                      && fabs([lines[(NSUInteger)j][@"minX"] doubleValue] - minX) < 0.025;
         }
 
+        // The name above a quote ("You", or the contact's name) is the first line of its bubble and has the quoted
+        // words right under it. The same word anywhere else is part of a message: a bubble's last word that
+        // wrapped onto a line of its own ("...all the way down for / you" lost its "you"), or a message that is
+        // nothing but "You" (lost altogether, and with it who spoke last when it was the newest one).
+        BOOL heads = NO;
+        if ([titles containsObject:word] && !continues)
+            for (NSInteger j = i + 1; j < n && !heads; j++) {
+                CGFloat dy = [lines[(NSUInteger)j][@"top"] doubleValue] - [ln[@"top"] doubleValue];
+                if (dy >= 1.9 * lineH) break;
+                heads = dy > 0.3 * lineH && fabs([lines[(NSUInteger)j][@"minX"] doubleValue] - minX) < 0.06
+                     && ![self _isTimeOnly:lines[(NSUInteger)j][@"t"]];
+            }
+
+        // What an app prints in the MIDDLE of the screen (a day, a date, the encryption banner, "3 unread
+        // messages") is a notice only there. The same words in a bubble are somebody's message: "Saturday", her
+        // answer to "which day?", and the last word of "So what are you doing this / Saturday" on a line of its
+        // own were being dropped, and with them who spoke last. A bubble's next line is that bubble's, whatever it
+        // says. Only a time, a stray mark or what an app prints INSIDE a bubble ("This message was deleted") is
+        // a notice wherever it stands.
+        BOOL notice = [self isSystemNotice:raw] || t.length == 0 || [self isSystemNotice:t];
+        BOOL fixed = t.length == 0 || [self _isTimeOnly:raw] || [self _isTimeOnly:t]
+                  || (t.length <= 2 && ![t rangeOfCharacterFromSet:[NSCharacterSet alphanumericCharacterSet]].length);
+        if (notice && !fixed && (continues || (fabs(c - 0.5) >= 0.08 && ![self _isBubbleNotice:t]))) notice = NO;
+
         WMSpeaker w;
-        if ([self isSystemNotice:raw] || t.length == 0 || [self isSystemNotice:t])
+        if (notice)
             w = WMSpeakerNotice;
         else if (minX > 0.6 && [@[@"sent", @"delivered", @"read", @"seen"] containsObject:word])
             w = WMSpeakerNotice;                                   // the delivery label under my last bubble
         else if ([ln[@"top"] doubleValue] < 0.18 && ([word isEqualToString:@"chat"] || [word isEqualToString:@"profile"]))
             w = WMSpeakerNotice;                                   // Hinge's Chat / Profile tabs
-        else if ([titles containsObject:word])
+        else if (heads)
             w = WMSpeakerQuoteName;                                // the name above a quote: not a message
-        else if (symmetric[i] && ([lc containsString:@"encrypt"] || [lc containsString:@"learn more"]))
+        else if (symmetric[i] && !continues && ([lc containsString:@"encrypt"] || [lc containsString:@"learn more"]))
             w = WMSpeakerNotice;                                   // banner, any wording
         else if (fabs(c - 0.5) < 0.02 && maxX - minX < 0.45 && !timeOnRow && !continues)
             w = WMSpeakerNotice;                                   // a short row at dead centre (dates). 7% off

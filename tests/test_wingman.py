@@ -750,6 +750,31 @@ check("a question I asked and they have not answered: the wrong reply is shown, 
       ("nobody has asked ME anything" in _prompts and "A reply that opens like an answer ('Not yet', 'Yes', 'No', 'I have', \"" in _prompts,
        "A question I asked that they have not answered yet is still theirs to answer" in _prompts,
        "and a question I asked her is hers to \"" in _prompts), (True, True, True))
+# 1.0.66: one word on a line is a message when it sits in a bubble, a label only where labels sit
+check("the name above a quote is one only at the top of a bubble with the quoted words right under it",
+      ("if ([titles containsObject:word] && !continues)" in _ocr, "else if (heads)" in _ocr,
+       "else if ([titles containsObject:word])" in _ocr,
+       "heads = dy > 0.3 * lineH && fabs([lines[(NSUInteger)j][@\"minX\"] doubleValue] - minX) < 0.06" in _ocr),
+      (True, True, False, True))
+check("a day, a date or a banner phrase is a notice only in the middle of the screen; a bubble's next line is the bubble's",
+      ("if (notice && !fixed && (continues || (fabs(c - 0.5) >= 0.08 && ![self _isBubbleNotice:t]))) notice = NO;" in _ocr,
+       "BOOL fixed = t.length == 0 || [self _isTimeOnly:raw] || [self _isTimeOnly:t]" in _ocr,
+       _ocr.count("[self isSystemNotice:"), "symmetric[i] && !continues && (" in _ocr), (True, True, 2, True))
+def _bubble_notice(line):                               # WMOCR _isBubbleNotice:
+    l = line.lower().strip()
+    return any(p in l for p in ("waiting for this message", "this may take a while", "check your phone", "learn more.",
+                                "this message was deleted", "you deleted this message", "message was deleted",
+                                "view once", "tap to view"))
+check("what an app prints inside a bubble stays a notice on either side; a day or '40 unread messages' does not",
+      ([_bubble_notice(x) for x in ("This message was deleted", "Waiting for this message. This may take a while.",
+                                    "Saturday", "Today", "sorry, 40 unread messages", "what is the security code?")],
+       all(('@"%s"' % p) in _ocr.split("+ (BOOL)_isBubbleNotice:")[1].split("+ (NSString *)_clean:")[0]
+           for p in ("waiting for this message", "this may take a while", "check your phone", "learn more.",
+                     "this message was deleted", "you deleted this message", "message was deleted", "view once", "tap to view"))),
+      ([True, True, False, False, False, False], True))
+check("ATS with my own answer typed in: every one of the three carries it",
+      ("in that case every one of the three carries my answer" in _prompts,
+       "every one of the three says it first, in a few words, and asks after it" in _prompts), (True, True))
 check("the prompt no longer takes the order of several screenshots on trust",
       "Should they plainly run the other \"\n         \"way" in _prompts, True)
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)

@@ -1041,7 +1041,8 @@
                     "wants to know, a small bet on what she will say, or plain warm curiosity about her. Give NO "
                     "answer of my own and never make one up: I have not told you mine, and a made up one is a lie "
                     "she catches later. Only if MY CONTEXT holds my answer do I say it first, in a few words and as "
-                    "I typed it, and then ask her the same. It must never read as dodging: I am not refusing to "
+                    "I typed it, and then ask her the same: in that case every one of the three carries my answer, "
+                    "none leaves it out. It must never read as dodging: I am not refusing to "
                     "answer, her answer simply interests me more, and a reply may promise mine once she has gone "
                     "first. If she asked two things, hand back the main one, the last one if they weigh the same. "
                     "If her question only makes sense about me (how MY interview went, whether I got home), a mirror "
@@ -1160,8 +1161,9 @@ static NSString *const kWMQuestionToMe =
 // ATS is the one vibe that does not answer her question: it hands it back to her (1.0.66).
 static NSString *const kWMQuestionHandedBack =
     @"- There is a question to ME in there. That is the question this style hands back: each of the three asks "
-     "THEM that same question, about them, with charm. My own answer is given only if MY CONTEXT holds it (then "
-     "first, in a few words); otherwise none is given and none is made up.\n";
+     "THEM that same question, about them, with charm. My own answer is given only if MY CONTEXT holds it: then "
+     "every one of the three says it first, in a few words, and asks after it. Otherwise none of the three gives "
+     "an answer of mine and none is made up.\n";
 static NSString *const kWMUnknownPlayful = @"answer playfully or leave it open, but answer.\n";
 static NSString *const kWMUnknownPlain =
     @"follow the style above where it says what to do about an answer I have not given. Where it says nothing: "
@@ -2012,8 +2014,9 @@ static NSString *const kWMMyQuestionOpen =
     NSString *usual = [self userPromptForMode:WMReplyModeFunny length:WMReplyLengthShort context:@""
                                    transcript:owed hasImages:NO canSearch:NO];
     check(@"Nudge comes back to my unanswered message; other vibes never ask it again",
-          [nudge containsString:@"returns to it in new words"] && ![nudge containsString:@"never ask it again"]
-          && [usual containsString:@"never ask it again"] && ![usual containsString:@"returns to it in new words"]);
+          [nudge containsString:@"returns to it in new words"] && ![nudge containsString:@"asks it again"]
+          && [usual containsString:@"None of the three asks it again"] && [usual containsString:@"nobody has asked ME anything"]
+          && ![usual containsString:@"returns to it in new words"]);
     NSString *story = [self userPromptForMode:WMReplyModeStoryReply length:WMReplyLengthShort context:@""
                                    transcript:@"THEM: sunday hike\nME: Send message" hasImages:NO canSearch:NO];
     check(@"Story Reply reacts to the post, and who spoke last is left out",

@@ -19,6 +19,19 @@ def norm(s):
     return re.sub(r"[^a-z0-9]+", "", s.lower())
 
 
+def cut_short(drawn, read):
+    """True when a message was read without its beginning or its end: a wrong letter is the fast reader's
+    doing, a missing word is the code's (a last word alone on its line, taken for something else)."""
+    a, b = norm(drawn), norm(read)
+    if not a:
+        return False
+    if difflib.SequenceMatcher(None, a, b).ratio() < 0.8:
+        return True
+    k = min(6, len(a))
+    close = lambda x, y: difflib.SequenceMatcher(None, x, y).ratio() >= 0.6
+    return len(b) < len(a) - 2 and not (close(a[:k], b[:k]) and close(a[-k:], b[-k:]))
+
+
 def parse(path):
     out, name, lines, part = {}, None, [], 0
     for raw in io.open(path, encoding="utf-8", errors="replace").read().split("\n"):
@@ -90,8 +103,7 @@ def check_sets(folder, path):
             problems.append("order: should be %s, was %s" % (" ".join(one["order"]), " ".join(order)))
         want = [(m["who"], norm(m["text"])) for m in one["expect"]]
         read = [(m["who"], norm(m["text"])) for m in lines]
-        if len(want) != len(read) or any(w[0] != r[0] or difflib.SequenceMatcher(None, w[1], r[1]).ratio() < 0.8
-                                         for w, r in zip(want, read)):
+        if len(want) != len(read) or any(w[0] != r[0] or cut_short(w[1], r[1]) for w, r in zip(want, read)):
             problems.append("transcript: %d messages drawn (%s), %d read (%s)" % (
                 len(want), "".join(w[0][0] for w in want), len(read), "".join(r[0][0] for r in read)))
             problems.append("   drawn ends: %s | read ends: %s" % (one["expect"][-1]["text"][:40], lines[-1]["text"][:40] if lines else "-"))
@@ -136,6 +148,10 @@ def main():
                  and not any(difflib.SequenceMatcher(None, norm(g["text"]), norm(w["text"])).ratio() > 0.6 for w in want)]
         if extra:
             problems.append("read but never drawn as a message: %r" % extra)
+        if read == seen:                    # the same bubbles: then each one's words, to its last word
+            for w, g in zip(want, got):
+                if readable(w) and cut_short(w["text"], g["text"]):
+                    problems.append("words lost: drawn %r, read %r" % (w["text"], g["text"]))
         if problems:
             bad += 1
         elif limit:

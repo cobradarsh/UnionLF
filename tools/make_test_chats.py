@@ -161,8 +161,13 @@ def emoji_keyboard(d, top, dark):
     d.text((16 * S, (top + 272) * S), "ABC", font=font(16), fill=fg)
 
 
+NO_WORDS = "[a bubble my phone could not read: a photo, a sticker, a voice note or emoji]"      # WMOCR kWMNoWords
+
+
 def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", "I'm"), cut_top=False, cut_bottom=0):
-    """msgs: (who, text) with who 'me' / 'them' / 'date'. Drawn bottom up, the last message just above the box
+    """msgs: (who, text) with who 'me' / 'them' / 'date', or (who, text, (name, words)) for a quoted reply as
+    WhatsApp draws one: a box at the top of the bubble, the name ('You' for my words) over the quoted words.
+    Drawn bottom up, the last message just above the box
     to type in, as a chat scrolled to its end looks. kb: None (keyboard down), "drawn", "emoji", or the tag of a
     real keyboard. draft: what is typed in the box and not sent, "\n" between its lines.
     cut_top: the bubble that no longer fits is drawn too, with the bar over its first lines, as a chat scrolled
@@ -187,7 +192,8 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
     shown = []
     last_me = max((i for i, m in enumerate(msgs) if m[0] == "me"), default=-1)
     for i in range(len(msgs) - 1, -1, -1):
-        who, text = msgs[i]
+        who, text = msgs[i][0], msgs[i][1]
+        quote = msgs[i][2] if len(msgs[i]) > 2 else None
         if who == "date":
             y -= 30
             if y < st["header"] + 8:
@@ -208,8 +214,17 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
         widths = [text_w(l, pt) / S for l in lines]
         inline = stamp and widths[-1] + stamp_w <= maxw
         body_w = max(widths + ([widths[-1] + stamp_w] if inline else [stamp_w]))
+        qh = 0
+        if quote:
+            words_q = quote[1]
+            while text_w(words_q + "\u2026", 14) / S > maxw - 22 and len(words_q) > 4:
+                words_q = words_q[:-1]
+            if words_q != quote[1]:
+                words_q = words_q.rstrip() + "\u2026"
+            body_w = max(body_w, max(text_w(quote[0], 14, True), text_w(words_q, 14)) / S + 22)
+            qh = 50
         bw = body_w + 2 * st["pad_x"]
-        bh = len(lines) * lh + 2 * st["pad_y"] + (0 if (inline or not stamp) else 15)
+        bh = len(lines) * lh + 2 * st["pad_y"] + (0 if (inline or not stamp) else 15) + qh
         if under and len(lines) > under:           # its last lines are under the box to type in
             y = box_top + under * lh + st["pad_y"] + (0 if (inline or not stamp) else 15) - 2
         else:
@@ -223,7 +238,14 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
         x0 = (430 - st["me_right"] - bw) if mine else st["them_x"]
         d.rounded_rectangle([x0 * S, top * S, (x0 + bw) * S, y * S], radius=st["radius"] * S,
                             fill=st["me_bg"] if mine else st["them_bg"])
-        ty = top + st["pad_y"]
+        if quote:                                  # the box, its coloured bar, the name, the quoted words
+            qx, qy = x0 + 5, top + 5
+            d.rounded_rectangle([qx * S, qy * S, (x0 + bw - 5) * S, (qy + qh - 6) * S], radius=8 * S,
+                                fill="#0A4A3E" if mine else "#111B21")
+            d.rectangle([qx * S, (qy + 4) * S, (qx + 4) * S, (qy + qh - 10) * S], fill="#53BDEB")
+            d.text(((qx + 12) * S, (qy + 4) * S), quote[0], font=font(14, True), fill="#53BDEB")
+            draw_text(d, (qx + 12) * S, (qy + 23) * S, words_q, 14, "#AEBAC1")
+        ty = top + st["pad_y"] + qh
         seen = []
         for l in lines:
             if ty >= first_y and (not under or ty + lh <= box_top - 2):
@@ -231,10 +253,12 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
                 seen.append(l)
             ty += lh
         if top < st["header"] + 6 or under:        # a cut bubble: what shows of it, and no more bubbles above it
-            if seen:
-                shown.append({"who": "ME" if mine else "THEM", "text": " ".join(seen), "i": i,
+            timed = bool(stamp) and not under and y - st["pad_y"] - 13 >= first_y
+            if seen or timed:
+                # Only its time shows: for the reader that is a bubble whose words it cannot see, like a photo.
+                shown.append({"who": "ME" if mine else "THEM", "text": " ".join(seen) if seen else NO_WORDS, "i": i,
                               "cut": "bottom" if under else "top"})
-            if stamp and not under:
+            if timed:
                 sx = (x0 + bw - st["pad_x"]) * S - text_w(stamp, 11) - (14 * S if mine else 0)
                 d.text((sx, (y - st["pad_y"] - 13) * S), stamp, font=font(11), fill="#9FB3B0" if mine else "#8696A0")
             if not under:
@@ -319,6 +343,28 @@ TAILS = {
     "mine_last": [("them", "I am more of a mountains person honestly"),
                   ("me", "Mountains over beaches, respect"),
                   ("me", "Ever done a sunrise trek?")],
+    # I answered her FIRST message with a quoted reply: her second one is still open
+    "quote_mine": [("them", "Okay so I finally tried that ramen place you told me about"),
+                   ("them", "Also are you free on Saturday?"),
+                   ("me", "It is the best one in town", ("Maya", "Okay so I finally tried that ramen place you told me about"))],
+    # she answered my message with a quoted reply: the box is headed "You"
+    "quote_hers": [("me", "You should come along next time"),
+                   ("them", "Only if you drive", ("You", "You should come along next time"))],
+    # her newest message is a day and nothing else: not the date an app prints between two days of a chat
+    "day_newest": [("me", "Which day works for you then?"),
+                   ("them", "Saturday")],
+    # ...and mine is one, too
+    "day_mine": [("them", "When did you get back?"),
+                 ("me", "Yesterday")],
+    # her newest message is the one word "You": not the name above a quote
+    "you_newest": [("me", "Who makes the better biryani then, you or me?"),
+                   ("them", "You")],
+    # my newest message is nothing but her name
+    "name_newest": [("them", "Guess who just got promoted"),
+                    ("me", "Maya")],
+    # the last word of her message is "you", and wraps onto a line of its own on a WhatsApp-wide bubble
+    "you_wrapped": [("me", "I make a decent pasta, not to brag"),
+                    ("them", "Random thought, do you cook at all? Or is it biryani deliveries all the way down for you")],
     # her newest is one short word under a longer one
     "short_newest": [("me", "I make a decent pasta, not to brag"),
                      ("them", "Decent? That is a low bar for a first impression"),
@@ -369,8 +415,12 @@ def reader_set():
     out = []
     for style in STYLES:
         for tail, lines in TAILS.items():
+            if tail.startswith("quote_") and style != "whatsapp":      # drawn the way WhatsApp draws a quote
+                continue
             msgs = FILLER + lines
             out.append(("%s_%s" % (style, tail), style, msgs, None, "", False))
+            if tail in ("quote_mine", "quote_hers", "you_newest", "name_newest", "you_wrapped", "day_newest", "day_mine"):
+                continue                                               # keyboard down is enough for these
             if not KEYBOARDS:
                 out.append(("%s_%s_kb" % (style, tail), style, msgs, "drawn", "", False))
             for short, kind in (("kbt", "themed"), ("kb18", "ios18")):
