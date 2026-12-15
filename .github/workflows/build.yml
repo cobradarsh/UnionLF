@@ -51,7 +51,7 @@ jobs:
           SDK="$RUNNER_TEMP/sdk/iPhoneOS16.5.sdk"
           OUT="$RUNNER_TEMP/logos"
           mkdir -p "$OUT/Spotlight"
-          COMMON="-fsyntax-only -target arm64-apple-ios15.0 -isysroot $SDK -fobjc-arc -Wall -Wno-deprecated-declarations -Wno-unused-function -Wno-unused-variable -I$THEOS/include -I$THEOS/vendor/include -I. -ILiveRenderer"
+          COMMON="-fsyntax-only -target arm64-apple-ios15.0 -isysroot $SDK -fobjc-arc -Wall -Wno-deprecated-declarations -Wno-unused-function -Wno-unused-variable -I$THEOS/include -I$THEOS/vendor/include -F$THEOS/vendor/lib -I. -ILiveRenderer"
           fail=0
           echo "== Logos"
           perl "$THEOS/bin/logos.pl" Tweak.xm > "$OUT/Tweak.xm.mm" || fail=1
