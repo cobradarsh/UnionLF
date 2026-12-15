@@ -217,7 +217,7 @@ jobs:
           export PATH="$HOME/bin:$PATH"
           mkdir -p diag-out
           xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -O2 -Wall -Werror -Wno-unused-const-variable \
-            -o diag-out/agdiag diag/agdiag.c
+            -framework CoreFoundation -o diag-out/agdiag diag/agdiag.c
           ldid -Sdiag/entitlements.plist diag-out/agdiag
           file diag-out/agdiag
           ls -la diag-out

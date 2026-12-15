@@ -9,6 +9,11 @@
 //   agdiag get <name>          state value of any Darwin notification name
 //   agdiag post <name>         post a Darwin notification
 //   agdiag set <name> <value>  set a state value and post (to try a setting without Settings)
+//   agdiag threads <process> [seconds]   which threads of a process used the CPU over a stretch
+//   agdiag pref get|set|del <key> [value]   read or change one Aura Glass setting and tell the
+//                              tweak, as Settings would. Run it as mobile, the user the settings
+//                              belong to; value is a number, true or false
+#include <CoreFoundation/CoreFoundation.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <mach/mach_time.h>
@@ -22,6 +27,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../GlassPreferences.h"
 #include "../LiveRenderer/LGRendererGuard.h"
 #include "../LiveRenderer/RendererStatus.h"
 
@@ -34,7 +40,16 @@ int proc_pid_rusage(int pid, int flavor, rusage_info_t *buffer);
 // The kernel's structures for two proc_pidinfo() calls (xnu, bsd/sys/proc_info.h), which the iOS
 // SDK does not carry; sizes are checked at compile time against what the kernel expects.
 #define AG_PROC_PIDTBSDINFO 3
+#define AG_PROC_PIDTHREADINFO 5
+#define AG_PROC_PIDLISTTHREADS 6
 #define AG_PROC_PIDREGIONPATHINFO2 22
+
+struct ag_threadinfo {
+    uint64_t user_time, system_time;    // nanoseconds
+    int32_t cpu_usage, policy, run_state, flags, sleep_time, curpri, priority, maxpriority;
+    char name[64];
+};
+_Static_assert(sizeof(struct ag_threadinfo) == 112, "proc_threadinfo");
 
 struct ag_bsdinfo {
     uint32_t flags, status, xstatus, pid, ppid, uid, gid, ruid, rgid, svuid, svgid, rfu;
@@ -257,10 +272,124 @@ static int watch(int seconds) {
     return 0;
 }
 
+// CPU time by thread over a stretch. The kernel gives each thread's name when it has one; the
+// first thread listed is the one the process started with (the main thread).
+static int threads(const char *name, int seconds) {
+    enum { kMaxThreads = 1024 };
+    static uint64_t ids[kMaxThreads], later[kMaxThreads], before[kMaxThreads], delta[kMaxThreads];
+    static struct ag_threadinfo info[kMaxThreads];
+    if (seconds < 1) seconds = 1;
+    if (seconds > 600) seconds = 600;
+    int pid = find_pid(name);
+    if (!pid) {
+        printf("%s is not running\n", name);
+        return 1;
+    }
+    int count = proc_pidinfo(pid, AG_PROC_PIDLISTTHREADS, 0, ids, (int)sizeof(ids)) / (int)sizeof(uint64_t);
+    if (count <= 0) {
+        printf("could not list the threads of %s (pid %d)\n", name, pid);
+        return 1;
+    }
+    for (int i = 0; i < count; i++) {
+        struct ag_threadinfo t;
+        memset(&t, 0, sizeof(t));
+        before[i] = proc_pidinfo(pid, AG_PROC_PIDTHREADINFO, ids[i], &t, (int)sizeof(t)) == (int)sizeof(t)
+            ? t.user_time + t.system_time : UINT64_MAX;
+    }
+    uint64_t firstThread = ids[0];
+    sleep((unsigned)seconds);
+    int laterCount = proc_pidinfo(pid, AG_PROC_PIDLISTTHREADS, 0, later, (int)sizeof(later)) / (int)sizeof(uint64_t);
+    if (laterCount <= 0) {
+        printf("%s (pid %d) went away during the stretch\n", name, pid);
+        return 1;
+    }
+    double total = 0.0;
+    int fresh = 0;
+    for (int i = 0; i < laterCount; i++) {
+        memset(&info[i], 0, sizeof(info[i]));
+        delta[i] = 0;
+        if (proc_pidinfo(pid, AG_PROC_PIDTHREADINFO, later[i], &info[i], (int)sizeof(info[i])) != (int)sizeof(info[i])) continue;
+        uint64_t now = info[i].user_time + info[i].system_time, was = 0;
+        int known = 0;
+        for (int j = 0; j < count; j++) {
+            if (ids[j] == later[i] && before[j] != UINT64_MAX) {
+                was = before[j];
+                known = 1;
+                break;
+            }
+        }
+        if (!known) fresh++;
+        delta[i] = now > was ? now - was : 0;
+        total += (double)delta[i] / 1e6;
+    }
+    printf("%s pid %d, %d s: %d threads (%d started during the stretch), %.1f ms of CPU in all = %.2f %% of a core\n",
+           name, pid, seconds, laterCount, fresh, total, total / (seconds * 10.0));
+    for (int shown = 0; shown < 12; shown++) {
+        int best = -1;
+        for (int i = 0; i < laterCount; i++) if (delta[i] > 0 && (best < 0 || delta[i] > delta[best])) best = i;
+        if (best < 0 || (double)delta[best] / 1e6 < 0.5) break;
+        printf("  %8.1f ms  %5.2f %%  %s%s\n", (double)delta[best] / 1e6, (double)delta[best] / 1e6 / (seconds * 10.0),
+               info[best].name[0] ? info[best].name : "(no name)", later[best] == firstThread ? "  [first thread = main]" : "");
+        delta[best] = 0;
+    }
+    return 0;
+}
+
+static int pref(int argc, char **argv) {
+    if (argc < 4) return 2;
+    const char *verb = argv[2];
+    CFStringRef key = CFStringCreateWithCString(kCFAllocatorDefault, argv[3], kCFStringEncodingUTF8);
+    CFStringRef domain = LGGlassPreferencesDomain();
+    if (!key) return 2;
+    CFPreferencesAppSynchronize(domain);
+    if (!strcmp(verb, "get") && argc == 4) {
+        CFPropertyListRef value = CFPreferencesCopyAppValue(key, domain);
+        if (!value) {
+            printf("%s: not set (the default applies)\n", argv[3]);
+            return 0;
+        }
+        char text[256] = "?";
+        CFStringRef description = CFCopyDescription(value);
+        if (description) {
+            CFStringGetCString(description, text, sizeof(text), kCFStringEncodingUTF8);
+            CFRelease(description);
+        }
+        printf("%s: %s\n", argv[3], text);
+        CFRelease(value);
+        return 0;
+    }
+    CFPropertyListRef value = NULL;
+    if (!strcmp(verb, "set") && argc == 5) {
+        if (!strcmp(argv[4], "true")) value = kCFBooleanTrue;
+        else if (!strcmp(argv[4], "false")) value = kCFBooleanFalse;
+        else {
+            char *end = NULL;
+            double number = strtod(argv[4], &end);
+            if (!end || *end || end == argv[4]) return 2;
+            value = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &number);
+        }
+    } else if (strcmp(verb, "del") || argc != 4) {
+        return 2;
+    }
+    CFPreferencesSetAppValue(key, value, domain);
+    if (!CFPreferencesAppSynchronize(domain)) {
+        printf("the setting could not be saved (run this as mobile)\n");
+        return 1;
+    }
+    notify_post(LGGlassPreferencesChanged);
+    printf("%s %s; Aura Glass told (uid %d)\n", argv[3], value ? "set" : "removed", (int)getuid());
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *command = argc > 1 ? argv[1] : "status";
     if (!strcmp(command, "status")) return status();
     if (!strcmp(command, "watch")) return watch(argc > 2 ? atoi(argv[2]) : 20);
+    if (!strcmp(command, "threads") && argc >= 3) return threads(argv[2], argc > 3 ? atoi(argv[3]) : 10);
+    if (!strcmp(command, "pref")) {
+        int result = pref(argc, argv);
+        if (result != 2) return result;
+    }
     if (!strcmp(command, "get") && argc == 3) {
         uint64_t value = 0;
         if (read_state(argv[2], &value) != 0) return 1;
@@ -269,6 +398,7 @@ int main(int argc, char **argv) {
     }
     if (!strcmp(command, "post") && argc == 3) return notify_post(argv[2]) == NOTIFY_STATUS_OK ? 0 : 1;
     if (!strcmp(command, "set") && argc == 4) return write_state(argv[2], strtoull(argv[3], NULL, 0)) == 0 ? 0 : 1;
-    fprintf(stderr, "usage: agdiag status | watch [seconds] | get <name> | post <name> | set <name> <value>\n");
+    fprintf(stderr, "usage: agdiag status | watch [seconds] | threads <process> [seconds] | pref get|set|del <key> [value]\n"
+                    "              | get <name> | post <name> | set <name> <value>\n");
     return 2;
 }
