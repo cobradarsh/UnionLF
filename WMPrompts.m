@@ -129,7 +129,16 @@
 }
 
 // ── per-style instruction ─────────────────────────────────
+static NSString *gWMTestBrief;
+static NSInteger gWMTestBriefMode = -1;
+
++ (void)setTestBrief:(NSString *)brief forMode:(WMReplyMode)mode {
+    gWMTestBrief = brief.length ? [brief copy] : nil;
+    gWMTestBriefMode = brief.length ? (NSInteger)mode : -1;
+}
+
 + (NSString *)_instructionForMode:(WMReplyMode)mode canSearch:(BOOL)canSearch {
+    if (gWMTestBrief && gWMTestBriefMode == (NSInteger)mode) return gWMTestBrief;
     switch (mode) {
         case WMReplyModeAggressive:
             return @"AGGRESSIVE. Direct, firm and unapologetic. Stand my ground, no "

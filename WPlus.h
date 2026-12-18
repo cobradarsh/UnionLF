@@ -94,6 +94,8 @@
 // Self-test only: one auto-scroll capture of the screen in front, forced on whatever the app; reports how it
 // went instead of opening the sheet. Ignored if a capture is already running.
 - (void)selfTestAutoCapture:(void (^)(NSUInteger frames, NSInteger swipes, NSString *ended))done;
+// Live test (`genlive`, only when the owner asked for one): the same capture, the screens handed back, no sheet.
+- (void)selfTestLiveCapture:(void (^)(NSArray<UIImage *> *frames, NSInteger swipes, NSString *ended))done;
 @end
 
 // ── reply sheet (another SpringBoard overlay window) ──

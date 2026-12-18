@@ -30,6 +30,15 @@
                .../WingmanPlus/test/ (made-up chats put there for the check). It spends API credit, so it is
                only run when the owner has said so. The replies go to log/gen.txt, never into the log:
                delete that file and the images after checking.
+      genlive <vibe name>[ | <typed>[ | <options>]]
+               ONLY when the owner has asked for a live test. One auto-scroll capture of the dating app in front
+               (the same capture a hold on the bubble makes; refused in any other app, or under a cover), then a
+               REAL generation in that vibe. What my phone read off the screen and the replies go to
+               log/gen.txt: that is the other person's profile, so the file is read once and deleted. The
+               screens are kept in memory only, shrunk, for "reuse". Options, space separated:
+                 long     the Longer length            reuse    the screens of the last capture, no new one
+                 brief    use test/brief.txt as this vibe's brief for this run (a wording tried without a build)
+               "genlive clear" forgets the kept screens and any test brief.
       tap <x> <y>   one synthetic tap, the point given as fractions of the screen (tap 0.5 0.18); Settings only
       shot <name> [from]   saves the lower part of the Settings screen (from half way down, or from the given
                fraction, never higher than 0.4) as log/<name>.png: the real keyboard, for the reader's checks.
@@ -62,6 +71,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
 + (void)_look;
 + (void)_vibes;
 + (void)_gen:(NSString *)request;
++ (void)_genLive:(NSString *)request;
 + (void)_ocrSet:(NSString *)names;
 + (BOOL)_settingsInFront:(NSString *)what;
 + (void)_tap:(NSString *)args;
@@ -153,11 +163,12 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
         else if ([cmd isEqualToString:@"look"]) [self _look];
         else if ([cmd isEqualToString:@"vibes"]) [self _vibes];
         else if ([cmd hasPrefix:@"gen "]) [self _gen:[cmd substringFromIndex:4]];
+        else if ([cmd hasPrefix:@"genlive "]) [self _genLive:[cmd substringFromIndex:8]];
         else if ([cmd hasPrefix:@"tap "]) [self _tap:[cmd substringFromIndex:4]];
         else if ([cmd hasPrefix:@"shot "]) [self _shot:[cmd substringFromIndex:5]];
         else if ([cmd isEqualToString:@"kb"]) [self _kb];
         else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble, look, vibes, "
-                         "ocrset <names>, gen <vibe name>, tap <x> <y>, shot <name> or kb)"];
+                         "ocrset <names>, gen <vibe name>, genlive <vibe name>, tap <x> <y>, shot <name> or kb)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -482,6 +493,119 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
         [self _log:[NSString stringWithFormat:@"gen: %@, %lu made-up chats asked, %lu answered (replies in log/gen.txt)",
                     label, (unsigned long)asked, (unsigned long)answered]];
     });
+}
+
+#pragma mark - a live test in the dating app in front (only on the owner's word)
+
+static NSArray<NSData *> *gLiveFrames;      // the last live capture, shrunk JPEGs, in memory only
+
++ (void)_genLive:(NSString *)request {
+    NSArray<NSString *> *parts = [request componentsSeparatedByString:@"|"];
+    NSCharacterSet *spaces = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSString *vibe = [parts[0] stringByTrimmingCharactersInSet:spaces];
+    if ([vibe isEqualToString:@"clear"]) {
+        gLiveFrames = nil;
+        [WMPrompts setTestBrief:nil forMode:(WMReplyMode)0];
+        [self _log:@"genlive: kept screens and test brief forgotten"];
+        return;
+    }
+    NSString *typed = parts.count > 1 ? [parts[1] stringByTrimmingCharactersInSet:spaces] : @"";
+    NSArray<NSString *> *opts = parts.count > 2
+        ? [[parts[2] lowercaseString] componentsSeparatedByCharactersInSet:spaces] : @[];
+    BOOL longer = [opts containsObject:@"long"], reuse = [opts containsObject:@"reuse"], brief = [opts containsObject:@"brief"];
+    NSString *(^plain)(NSString *) = ^NSString *(NSString *t) {
+        return [[t lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@""];
+    };
+    NSInteger found = -1;
+    for (NSInteger m = 0; m < WMReplyModeCount && found < 0; m++)
+        if ([plain([WMPrompts labelForMode:(WMReplyMode)m]) isEqualToString:plain(vibe)]) found = m;
+    if (found < 0) { [self _log:@"genlive: no vibe with that name"]; return; }
+    WMReplyMode mode = (WMReplyMode)found;
+    NSString *label = [WMPrompts labelForMode:mode];
+    NSString *testBrief = nil;
+    if (brief) {
+        testBrief = [[NSString stringWithContentsOfFile:[kWPTestDir stringByAppendingPathComponent:@"test/brief.txt"]
+                                               encoding:NSUTF8StringEncoding error:nil] stringByTrimmingCharactersInSet:spaces];
+        if (testBrief.length < 200) { [self _log:@"genlive: test/brief.txt is missing or too short"]; return; }
+    }
+    WMReplyLength length = longer ? WMReplyLengthLong : WMReplyLengthShort;
+    WMAPIProvider provider = [WMSettings shared].provider;
+    NSString *outPath = [kWPTestDir stringByAppendingPathComponent:@"log/gen.txt"];
+
+    void (^run)(NSArray<UIImage *> *, NSString *) = ^(NSArray<UIImage *> *frames, NSString *how) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            __block NSArray<NSString *> *got = nil;
+            __block NSString *why = nil, *read = nil;
+            CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+            [WMOCR readFrames:frames fast:(provider != WMAPIProviderDeepSeek)
+                   completion:^(NSString *t, NSInteger count, NSArray<UIImage *> *ordered) {
+                read = t;
+                [WMPrompts setTestBrief:testBrief forMode:mode];
+                [[WMAPIClient shared] generateRepliesWithProvider:provider frames:ordered ?: frames transcript:t ?: @""
+                                                          context:typed mode:mode length:length
+                                                       completion:^(NSArray<NSString *> *replies, NSError *err) {
+                    got = replies;
+                    why = err.localizedDescription;
+                    dispatch_semaphore_signal(done);
+                }];
+            }];
+            dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(170 * NSEC_PER_SEC)));
+            [WMPrompts setTestBrief:nil forMode:mode];
+            NSMutableString *report = [NSMutableString string];
+            NSString *before = [NSString stringWithContentsOfFile:outPath encoding:NSUTF8StringEncoding error:nil];
+            if (before.length) [report appendString:before];
+            [report appendFormat:@"=== %@ | live, %lu screens (%@) | %@ | %.0f s%@%@\n", label, (unsigned long)frames.count, how,
+             longer ? @"long" : @"short", CFAbsoluteTimeGetCurrent() - t0,
+             testBrief ? @" | test brief" : @"", typed.length ? [@" | typed: " stringByAppendingString:typed] : @""];
+            if (!reuse) [report appendFormat:@"--- what my phone read off the screens ---\n%@\n", read.length ? read : @"(nothing)"];
+            [report appendString:@"--- replies ---\n"];
+            if (got.count) for (NSString *r in got) [report appendFormat:@"[%lu characters] %@\n", (unsigned long)r.length, r];
+            else [report appendFormat:@"(no replies) %@\n", why ?: @"timed out"];
+            [report appendString:@"\n"];
+            [report writeToFile:outPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            [self _log:[NSString stringWithFormat:@"genlive: %@, %lu screens, %lu replies (in log/gen.txt)", label,
+                        (unsigned long)frames.count, (unsigned long)got.count]];
+        });
+    };
+
+    if (reuse) {
+        NSMutableArray<UIImage *> *frames = [NSMutableArray array];
+        for (NSData *d in gLiveFrames) { UIImage *i = [UIImage imageWithData:d]; if (i) [frames addObject:i]; }
+        if (!frames.count) { [self _log:@"genlive: no screens kept, run it without reuse first"]; return; }
+        run(frames, @"kept");
+        return;
+    }
+    NSString *front = [WPHost frontmostBundleID] ?: @"(none)";
+    NSString *cover = [WPHost coverOverApp];
+    if ([WMApps kindForBundleID:front] != WMAppKindDating || cover) {
+        [self _log:[NSString stringWithFormat:@"genlive: skipped, %@ is in front%@ (open her profile in the dating app first)",
+                    front, cover ? [@", under " stringByAppendingString:cover] : @""]];
+        return;
+    }
+    [self _log:@"genlive: capture started"];
+    [[WPBubble shared] selfTestLiveCapture:^(NSArray<UIImage *> *frames, NSInteger swipes, NSString *ended) {
+        [WPSelfTest _log:[NSString stringWithFormat:@"genlive: %lu screens, %ld swipes, ended by: %@",
+                          (unsigned long)frames.count, (long)swipes, ended]];
+        if (!frames.count) return;
+        NSMutableArray<NSData *> *keep = [NSMutableArray array];
+        for (UIImage *f in frames) {
+            @autoreleasepool {
+                CGFloat k = MIN(1.0, 1568.0 / MAX(f.size.width * f.scale, f.size.height * f.scale));
+                CGSize sz = CGSizeMake(floor(f.size.width * f.scale * k), floor(f.size.height * f.scale * k));
+                UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
+                fmt.scale = 1; fmt.opaque = YES;
+                UIImage *small = [[[UIGraphicsImageRenderer alloc] initWithSize:sz format:fmt]
+                                  imageWithActions:^(UIGraphicsImageRendererContext *c) {
+                    [f drawInRect:CGRectMake(0, 0, sz.width, sz.height)];
+                }];
+                NSData *d = UIImageJPEGRepresentation(small, 0.85);
+                if (d) [keep addObject:d];
+            }
+        }
+        gLiveFrames = keep;
+        run(frames, [NSString stringWithFormat:@"%ld swipes, ended by: %@", (long)swipes, ended]);
+    }];
 }
 
 #pragma mark - the real keyboard (Settings only)

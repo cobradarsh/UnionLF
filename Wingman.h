@@ -273,4 +273,6 @@ static NSInteger const kWMQuickReplyCount = 5;
 // morning text is never written at midnight.
 + (NSString *)partOfDayForHour:(NSInteger)hour;
 + (NSString *)selfCheck;    // one line per check, each starting ok or FAIL; made-up samples only
+// Test only: another brief for one vibe, tried without a new build (the tweak's `genlive`). nil puts the real one back.
++ (void)setTestBrief:(NSString *)brief forMode:(WMReplyMode)mode;
 @end

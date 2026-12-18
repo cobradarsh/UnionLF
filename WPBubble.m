@@ -60,6 +60,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 @property (nonatomic) CFAbsoluteTime fingerUpAt;     // when it lifted
 @property (nonatomic, copy) NSString *endReason;     // why the capture ended (self-test log)
 @property (nonatomic, copy) void (^testDone)(NSUInteger, NSInteger, NSString *);   // self-test: report, no sheet
+@property (nonatomic, copy) void (^testFrames)(NSArray<UIImage *> *, NSInteger, NSString *);   // live test: the screens, no sheet
 @property (nonatomic, copy) NSString *cover;         // what lies over the app right now (the lock screen, ...), or nil
 @property (nonatomic, weak) UIWindow *toastWindow;   // the hint on screen, if there is one
 @end
@@ -353,13 +354,20 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     [self _startScrollCapture];
 }
 
+- (void)selfTestLiveCapture:(void (^)(NSArray<UIImage *> *, NSInteger, NSString *))done {
+    if (_capturing || _scrolling || !done) return;
+    _testFrames = done;
+    _forceAuto = YES;
+    [self _startScrollCapture];
+}
+
 // The app didn't move for our swipes: carry on as a normal hold-and-scroll capture.
 - (void)_autoHandOver {
     if (!_autoScroll) return;
     _autoScroll = NO;
     [WPSelfTest note:[NSString stringWithFormat:@"capture: auto-scroll handed over after %ld swipes (the page didn't move)",
                       (long)_swipes]];
-    if (_testDone) { _endReason = @"handed over: the page never moved"; [self _finishScrollCapture]; return; }
+    if (_testDone || _testFrames) { _endReason = @"handed over: the page never moved"; [self _finishScrollCapture]; return; }
     [self _toast:@"This app didn't scroll by itself. Scroll it yourself, tap 🪽 to finish."];
 }
 
@@ -375,6 +383,11 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     if (_testDone) {                                     // self-test: report, keep nothing, open nothing
         void (^done)(NSUInteger, NSInteger, NSString *) = _testDone; _testDone = nil;
         done(frames.count, _swipes, _endReason ?: @"?");
+        return;
+    }
+    if (_testFrames) {                                   // live test the owner asked for: hand the screens over
+        void (^done)(NSArray<UIImage *> *, NSInteger, NSString *) = _testFrames; _testFrames = nil;
+        done(frames, _swipes, _endReason ?: @"?");
         return;
     }
     if (frames.count == 0) { [self _toast:@"Nothing captured. Try again."]; return; }
