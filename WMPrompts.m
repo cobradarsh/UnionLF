@@ -1947,10 +1947,10 @@ static NSString *const kWMMyQuestionOpen =
     }
     check(@"every vibe has a name and an emoji", named == WMReplyModeCount);
     check(@"every vibe has a brief", briefed == WMReplyModeCount);
-    // Not counted: Icebreaker, Photo Opener (a profile), Phone Convo, Hilarify (nothing is answered) and Story
+    // Not counted: Icebreaker, Photo Opener, MatchME (a profile), Phone Convo, Hilarify (nothing is answered) and Story
     // Reply (a post is reacted to; it has its own wording, checked further down).
-    check(@"every vibe that answers a chat is told which message to answer (all but the five that do not)",
-          targeted == WMReplyModeCount - 5);
+    check(@"every vibe that answers a chat is told which message to answer (all but the six that do not)",
+          targeted == WMReplyModeCount - 6);
     check(@"the five new vibes are named",
           [[self labelForMode:WMReplyModeHookSinker] isEqualToString:@"HooknSinker"]
           && [[self labelForMode:WMReplyModeClapback] isEqualToString:@"Clapback"]
