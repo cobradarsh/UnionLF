@@ -9,7 +9,7 @@
 #import "WPlus.h"
 #import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.74";
+NSString *const kWPVersion = @"1.0.75";
 
 // ── palette: Classic is the Android Wingman look (purple accent, deep-night sheet / clean light sheet). The other
 // palettes, and how see-through chips and cards are on a pane of glass, are WPStyle's business (WPStyle.m).
@@ -164,6 +164,8 @@ static void WPShowAfterCover(void) {
 
 static void WPApplyDark(void) {
     gWPWindow.overrideUserInterfaceStyle = [WPStyle forcesDark] ? UIUserInterfaceStyleDark : UIUserInterfaceStyleUnspecified;
+    UINavigationController *nav = (UINavigationController *)gWPWindow.rootViewController;
+    if ([nav isKindOfClass:[UINavigationController class]]) nav.navigationBar.tintColor = WP_LINK;   // Back, Reset
 }
 
 // The look page and the order page (further down) are opened from Settings and from the sheet itself.

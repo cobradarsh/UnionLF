@@ -26,7 +26,8 @@
       ocrset <names>    the named pictures of test/ read as ONE capture, in that order (the order "taken"):
                which way round the screens were read, the transcript, what the prompt is told, to log/ocrset.txt
       gen <vibe name>[ | <typed in the context box>[ | <part of one picture's name>]]
-               A fourth part takes options: "long" (the Longer length), "hour=7" and "brief" (test/brief.txt is used as
+               A fourth part takes options: "long" (the Longer length), "hour=7", "count=5" (that many replies
+               are asked for, as the sheet does; without it, three) and "brief" (test/brief.txt is used as
                this vibe's brief for this run, so a wording can be tried on the made-up chats without a build).
                a REAL generation, with the provider, key and model set in Wingman, for each image in
                .../WingmanPlus/test/ (made-up chats put there for the check). It spends API credit, so it is
@@ -474,6 +475,8 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
     BOOL longer = [opts containsObject:@"long"];
     NSInteger hour = -1;                    // "hour=7": the hour the prompt is told, for the vibes that go by the clock
     for (NSString *o in opts) if ([o hasPrefix:@"hour="]) hour = [[o substringFromIndex:5] integerValue];
+    NSInteger count = 0;                    // "count=5": how many replies are asked for (0: the three of old)
+    for (NSString *o in opts) if ([o hasPrefix:@"count="]) count = [[o substringFromIndex:6] integerValue];
     NSString *testBrief = nil;
     if ([opts containsObject:@"brief"]) {
         testBrief = [[NSString stringWithContentsOfFile:[kWPTestDir stringByAppendingPathComponent:@"test/brief.txt"]
@@ -512,6 +515,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
                              completion:^(NSString *t, NSInteger count) {
                 [WMPrompts setTestBrief:testBrief forMode:mode];
                 [WMPrompts setTestHour:hour];
+                [WMPrompts setReplyCount:count];
                 [[WMAPIClient shared] generateRepliesWithProvider:provider frames:@[img] transcript:t ?: @""
                                                           context:typed mode:mode
                                                            length:longer ? WMReplyLengthLong : WMReplyLengthShort
@@ -525,9 +529,12 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
             if (got.count) answered++;
             [WMPrompts setTestBrief:nil forMode:mode];
             [WMPrompts setTestHour:-1];
+            [WMPrompts setReplyCount:0];
             [report appendFormat:@"=== %@ | %@ | %@%@ | %.0f s%@\n%@\n\n", label, name, longer ? @"long" : @"short",
-             [NSString stringWithFormat:@"%@%@", testBrief ? @" | test brief" : @"",
-              hour >= 0 ? [NSString stringWithFormat:@" | told it is %ld:30", (long)hour] : @""], CFAbsoluteTimeGetCurrent() - t0,
+             [NSString stringWithFormat:@"%@%@%@", testBrief ? @" | test brief" : @"",
+              hour >= 0 ? [NSString stringWithFormat:@" | told it is %ld:30", (long)hour] : @"",
+              count > 0 ? [NSString stringWithFormat:@" | %ld asked for, %lu came", (long)count, (unsigned long)got.count] : @""],
+             CFAbsoluteTimeGetCurrent() - t0,
              typed.length ? [@" | typed: " stringByAppendingString:typed] : @"",
              got.count ? [got componentsJoinedByString:@"\n"]
                        : [@"(no replies) " stringByAppendingString:why ?: @"timed out"]];

@@ -1064,6 +1064,9 @@ check("back to the top: shown once scrolled, only for the sheet's own scrolling,
        "- (void)_toTop { [_scroll setContentOffset:CGPointZero animated:YES]; }" in _sheet,
        "[_topBtn addTarget:self action:@selector(_toTop) forControlEvents:UIControlEventTouchUpInside];" in _sheet),
       (True, True, True, True))
+check("1.0.75: the pages' Back and Reset take the palette's colour; a paid test can ask for five and puts three back after",
+      ("nav.navigationBar.tintColor = WP_LINK;" in _sheet, "[WMPrompts setReplyCount:count];" in _self,
+       _self.index("[WMPrompts setReplyCount:count];") < _self.index("[WMPrompts setReplyCount:0];")), (True, True, True))
 check("the new file is built", "WPStyle.m" in re.search(r"WingmanPlus_FILES\s*=\s*(.*)", _read("Makefile")).group(1), True)
 
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
