@@ -83,6 +83,74 @@
 + (NSString *)diagnostics;                       // one line for the self-test log
 @end
 
+// ── the reply sheet's look and the order of its vibes (WPStyle.m) ──
+typedef NS_ENUM(NSInteger, WPVibeOrder) {
+    WPVibeOrderDefault = 0,      // the built-in order, in two sections
+    WPVibeOrderMostUsed,         // the vibes replies were written in most often come first
+    WPVibeOrderRecent,           // the vibe used last comes first
+    WPVibeOrderAZ,               // by name, in the two sections
+    WPVibeOrderCustom,           // the owner's own order
+    WPVibeOrderCount
+};
+
+// The tweak's own settings, read just as stored (implemented in WMSettings.m; the stock app has none of them).
+@interface WMSettings (Plus)
+- (id)plusValueForKey:(NSString *)key;
+@end
+
+@interface WPStyle : NSObject
++ (void)reload;                                  // read the settings again
+// colours: Classic or one of the dark palettes
++ (NSInteger)paletteCount;
++ (NSInteger)palette;
++ (void)setPalette:(NSInteger)index;
++ (NSString *)paletteName:(NSInteger)index;
++ (NSArray<UIColor *> *)paletteColours:(NSInteger)index;   // its six colours, dark to accent (for the picker)
++ (BOOL)forcesDark;                              // a dark palette is in use: the sheet is dark whatever the phone is set to
++ (UIColor *)accent;                             // the picked chip
++ (UIColor *)onAccent;                           // text on it
++ (UIColor *)link;                               // the accent where it is used as text
++ (UIColor *)sheet;                              // the sheet's own colour (also what the glass is tinted with)
++ (UIColor *)card;                               // chips and reply cards; see-through on glass
++ (UIColor *)field;                              // the typing box
++ (UIColor *)text;
++ (UIColor *)subtext;
++ (UIColor *)stroke;
++ (UIColor *)error;
++ (UIColor *)ok;
+// glass
++ (BOOL)glass;
++ (void)setGlass:(BOOL)on;
++ (CGFloat)glassBlur;                            // 0 to 1
++ (void)setGlassBlur:(CGFloat)blur;
++ (CGFloat)glassClear;                           // 0 to 1: how see-through the pane is
++ (void)setGlassClear:(CGFloat)clear;
++ (BOOL)glassSystem;                             // use the system's material in place of our own blur
+// writing
++ (BOOL)tapWrites;                               // a tap on a vibe writes the replies at once
++ (void)setTapWrites:(BOOL)on;
++ (NSInteger)replyCount;                         // 5, or 3
++ (void)setReplyCount:(NSInteger)count;
+// the order of the vibes
++ (WPVibeOrder)vibeOrder;
++ (void)setVibeOrder:(WPVibeOrder)order;
++ (NSString *)orderName:(WPVibeOrder)order;
++ (void)noteUsed:(WMReplyMode)mode;              // replies were written in this vibe
++ (NSInteger)usesOf:(WMReplyMode)mode;
++ (void)setCustomOrder:(NSArray<NSNumber *> *)modes;
++ (NSArray<NSNumber *> *)arrange:(NSArray<NSNumber *> *)modes order:(WPVibeOrder)order;
++ (NSString *)diagnostics;                       // one line for the self-test log
+@end
+
+// The sheet's background: a pane of glass over the app (blur, tint, bright rim), or the plain sheet colour.
+@interface WPGlassView : UIView
+@property (nonatomic) CGFloat topRadius;         // of the rim's top corners
+@property (nonatomic) BOOL rimless;              // no bright edge (a pane that fills the screen)
+@property (nonatomic, readonly) NSString *engine;   // what is drawing it right now (self-test log)
+- (void)refresh;                                 // from the settings
+- (void)applyGlass:(BOOL)on blur:(CGFloat)blur clear:(CGFloat)clear;   // a look not saved yet (a slider being moved)
+@end
+
 // ── floating bubble (a SpringBoard window above the front app) ──
 @interface WPBubble : NSObject
 + (instancetype)shared;
@@ -107,4 +175,12 @@
 - (void)reshowAfterAppend;                       // bring back after a screen was appended
 + (void)setCovered:(BOOL)covered;                // lock screen / Notification Centre / Control Centre over the app: hide, then come back
 + (NSString *)windowState;                       // none, shown, hidden, hidden under the cover (self-test log)
+// Self-test only, with Settings in front: the sheet over it on a made-up picture. Nothing it writes comes from a
+// model (a tap on a vibe gets made-up replies), so its layout and its buttons can be tried without spending credit.
++ (void)selfTestOpen;
+// One step on that made-up sheet ("info", "vibe <name>", "top", "bottom", "scroll <points>", "look", "order", "back",
+// "close", "refresh", "long", "short", "behind <bright|dark|app>"); returns one line of what it found. Numbers and
+// names only. A real sheet is left alone.
++ (NSString *)selfTestDo:(NSString *)what;
++ (CGRect)selfTestFrame;                         // where the sheet is on the screen (empty: none is up)
 @end

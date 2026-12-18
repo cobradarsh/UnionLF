@@ -103,7 +103,7 @@ typedef NS_ENUM(NSInteger, WMAppKind) {
     WMAppKindManual        // picked by you in Settings (e.g. Hopr)
 };
 
-static NSInteger const kWMRepliesPerCall = 3;
+static NSInteger const kWMRepliesPerCall = 3;       // unless +[WMPrompts setReplyCount:] says another number
 
 // (Left out of the stock app's keyboard: an app extension has no UIApplication.)
 #ifndef WM_APP_EXTENSION
@@ -279,4 +279,9 @@ static NSInteger const kWMQuickReplyCount = 5;
 + (void)setTestBrief:(NSString *)brief forMode:(WMReplyMode)mode;
 // Self-test only: the hour (0 to 23) the prompt is told in place of the clock, so each greeting can be tried; -1 = the clock.
 + (void)setTestHour:(NSInteger)hour;
+// How many replies one generation writes: kWMRepliesPerCall unless set (Wingman Plus asks for five). Phone Convo's
+// call cards stay at kWMRepliesPerCall whatever is set.
++ (void)setReplyCount:(NSInteger)count;             // 1 to 6; anything else puts kWMRepliesPerCall back
++ (NSInteger)replyCount;
++ (NSInteger)replyCountForMode:(WMReplyMode)mode;
 @end

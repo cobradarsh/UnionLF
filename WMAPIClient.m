@@ -140,6 +140,13 @@ static NSString *WMNoDashes(NSString *s) {
         [self _claudeFrames:frames transcript:transcript context:context mode:mode length:length settings:s completion:done];
 }
 
+// More than three replies asked for (Wingman Plus writes five): room in proportion, never past what every model
+// takes.
+static NSInteger WMRoomFor(NSInteger tokens, WMReplyMode mode) {
+    NSInteger n = [WMPrompts replyCountForMode:mode];
+    return n > kWMRepliesPerCall ? MIN(16000, MAX(tokens, tokens * n / kWMRepliesPerCall)) : tokens;
+}
+
 - (NSInteger)_maxTokensForMode:(WMReplyMode)mode length:(WMReplyLength)length {
     // Headroom so the JSON array of 3 replies is never cut off mid-stream (which
     // left the parser with an unterminated array). The parser also salvages partial
@@ -148,7 +155,7 @@ static NSString *WMNoDashes(NSString *s) {
     if (mode == WMReplyModeInMyFavor || mode == WMReplyModeFacts || mode == WMReplyModeFactCheck || mode == WMReplyModeFactsOnly || mode == WMReplyModeHilarify)
         n += 800;                                                              // room for what it searched
     if ([WMPrompts isTalkingPointsMode:mode]) n = (length == WMReplyLengthShort) ? 2400 : 3200;  // 3 call cards
-    return n;
+    return WMRoomFor(n, mode);
 }
 
 // Claude's ceiling. It's a ceiling, not a target: the model doesn't see it and writes the same either way. It has
@@ -158,10 +165,10 @@ static NSString *WMNoDashes(NSString *s) {
 // _maxTokensForMode, since their own output limits are lower.
 - (NSInteger)_claudeMaxTokensForMode:(WMReplyMode)mode length:(WMReplyLength)length {
     if ([WMPrompts isTalkingPointsMode:mode]) return 16000;
-    if (mode == WMReplyModeInMyFavor || mode == WMReplyModeFacts || mode == WMReplyModeFactCheck || mode == WMReplyModeFactsOnly || mode == WMReplyModeHilarify) return 12000;
+    if (mode == WMReplyModeInMyFavor || mode == WMReplyModeFacts || mode == WMReplyModeFactCheck || mode == WMReplyModeFactsOnly || mode == WMReplyModeHilarify) return WMRoomFor(12000, mode);
     // MatchME is asked to study a whole profile before it writes: room to think, so the replies are never cut.
-    if (mode == WMReplyModeMatchMe) return (length == WMReplyLengthShort) ? 6000 : 8000;
-    return (length == WMReplyLengthShort) ? 3000 : 4000;
+    if (mode == WMReplyModeMatchMe) return WMRoomFor((length == WMReplyLengthShort) ? 6000 : 8000, mode);
+    return WMRoomFor((length == WMReplyLengthShort) ? 3000 : 4000, mode);
 }
 
 // A content-free record of the recent Claude calls, readable over SSH when something fails on the phone:
@@ -586,7 +593,7 @@ static NSArray<NSString *> *WPExtractQuotedStrings(NSString *s) {
     for (NSString *r in out) {
         NSString *t = [self _humanize:r];
         if (t.length) [clean addObject:t];
-        if (clean.count == kWMRepliesPerCall) break;
+        if ((NSInteger)clean.count == [WMPrompts replyCount]) break;
     }
     return clean;
 }

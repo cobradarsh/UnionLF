@@ -46,7 +46,18 @@
                fraction, never higher than 0.4) as log/<name>.png: the real keyboard, for the reader's checks.
                Settings only, so the picture can never hold a chat. Delete it after checking.
       kb       what SpringBoard itself knows about the keyboard an app has up (the keyboard notifications that
-               reached it, UIKit's own keyboard bookkeeping): numbers and class names only; Settings only   */
+               reached it, UIKit's own keyboard bookkeeping): numbers and class names only; Settings only
+      sheet    the reply sheet over Settings, on a made-up picture. Nothing on it reaches a model: a tap on a vibe
+               gets made-up replies, so the layout, the glass and the buttons can be tried for free; Settings only
+      sheetdo <step>   one step on that sheet: info (sizes, rows of vibes and how many end at the right edge, the
+               order, the look), vibe <name> (what a tap on that chip does), top (the back-to-top button),
+               bottom, scroll <points>, long, short, look, order (those two pages), back, refresh, close,
+               behind <bright|dark|app> (a made-up bright or dark screen behind the glass, or the app again)
+      sheetshot <name>   the sheet as it is on the screen, with a strip of what is behind it, half size, as
+               log/<name>.jpg; Settings only, so nothing of a chat can be in it. Delete it after checking.
+      set <key> <number>   one of the sheet's look settings (plusPalette, plusGlass, plusGlassBlur,
+               plusGlassClear, plusGlassSystem, plusTapWrites, plusReplyCount, plusVibeOrder), so each look can
+               be tried without touching the phone; put the owner's own values back afterwards; Settings only   */
 
 #import "WPlus.h"
 #import <Vision/Vision.h>
@@ -79,6 +90,10 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
 + (void)_tap:(NSString *)args;
 + (void)_shot:(NSString *)args;
 + (void)_kb;
++ (void)_sheet;
++ (void)_sheetDo:(NSString *)step;
++ (void)_sheetShot:(NSString *)args;
++ (void)_set:(NSString *)args;
 + (void)_keyboardNote:(NSNotification *)n;
 + (void)_coverStep:(int)step;
 + (NSString *)_stateLine;
@@ -169,8 +184,13 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
         else if ([cmd hasPrefix:@"tap "]) [self _tap:[cmd substringFromIndex:4]];
         else if ([cmd hasPrefix:@"shot "]) [self _shot:[cmd substringFromIndex:5]];
         else if ([cmd isEqualToString:@"kb"]) [self _kb];
+        else if ([cmd isEqualToString:@"sheet"]) [self _sheet];
+        else if ([cmd hasPrefix:@"sheetdo "]) [self _sheetDo:[cmd substringFromIndex:8]];
+        else if ([cmd hasPrefix:@"sheetshot "]) [self _sheetShot:[cmd substringFromIndex:10]];
+        else if ([cmd hasPrefix:@"set "]) [self _set:[cmd substringFromIndex:4]];
         else [self _log:@"unknown command (use ocr, ocrfile, scroll, autocapture, hid, state, cover, bubble, look, vibes, "
-                         "ocrset <names>, gen <vibe name>, genlive <vibe name>, tap <x> <y>, shot <name> or kb)"];
+                         "ocrset <names>, gen <vibe name>, genlive <vibe name>, tap <x> <y>, shot <name>, kb, sheet, "
+                         "sheetdo <step>, sheetshot <name> or set <key> <number>)"];
     } @catch (NSException *e) {
         [self _log:[@"failed: " stringByAppendingString:e.reason ?: @"exception"]];
     }
@@ -416,6 +436,8 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
     [WPLook reload];
     [[WPBubble shared] refreshLook];
     [self _log:[@"look: " stringByAppendingString:[WPLook diagnostics]]];
+    [WPStyle reload];
+    [self _log:[@"look: the sheet: " stringByAppendingString:[WPStyle diagnostics]]];
     NSString *dir = [kWPTestDir stringByAppendingPathComponent:@"log"];
     int wrote = 0;
     for (int rec = 0; rec < 2; rec++) {
@@ -682,6 +704,78 @@ static NSArray<NSData *> *gLiveFrames;      // the last live capture, shrunk JPE
     BOOL ok = png && [png writeToFile:path atomically:YES];
     [self _log:[NSString stringWithFormat:@"shot: %@ log/%@.png, rows %zu to %zu of a %zu x %zu screen",
                 ok ? @"wrote" : @"could NOT write", name, y0, h, w, h]];
+}
+
+#pragma mark - the reply sheet itself (Settings only, nothing sent to a model)
+
++ (void)_sheet {
+    if (![self _settingsInFront:@"sheet"]) return;
+    [WPSheet selfTestOpen];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self _log:[@"sheet: " stringByAppendingString:[WPSheet selfTestDo:@"info"]]];
+    });
+}
+
++ (void)_sheetDo:(NSString *)step {
+    if (![self _settingsInFront:@"sheetdo"]) return;
+    NSString *said = [WPSheet selfTestDo:step];
+    [self _log:[NSString stringWithFormat:@"sheetdo %@: %@", step, said]];
+}
+
++ (void)_sheetShot:(NSString *)args {
+    if (![self _settingsInFront:@"sheetshot"]) return;
+    CGRect f = [WPSheet selfTestFrame];
+    if (CGRectIsEmpty(f)) { [self _log:@"sheetshot: no sheet is showing"]; return; }
+    NSMutableString *name = [NSMutableString string];
+    NSCharacterSet *okay = [NSCharacterSet characterSetWithCharactersInString:
+                            @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"];
+    NSString *raw = [args stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    for (NSUInteger i = 0; i < raw.length && name.length < 24; i++)
+        if ([okay characterIsMember:[raw characterAtIndex:i]]) [name appendFormat:@"%C", [raw characterAtIndex:i]];
+    if (name.length == 0) { [self _log:@"sheetshot: needs a name (letters, digits, _)"]; return; }
+    UIImage *img = [WPCapture captureNow];
+    CGImageRef cg = img.CGImage;
+    CGSize screen = [UIScreen mainScreen].bounds.size;
+    if (!cg || screen.height < 1) { [self _log:@"sheetshot: no screen image"]; return; }
+    size_t w = CGImageGetWidth(cg), h = CGImageGetHeight(cg);
+    CGFloat k = (CGFloat)h / screen.height;
+    size_t y0 = (size_t)floor(MAX(0, CGRectGetMinY(f) - 30) * k);     // with a strip of what is behind, above its top edge
+    if (y0 >= h) { [self _log:@"sheetshot: the sheet is off the screen"]; return; }
+    CGImageRef part = CGImageCreateWithImageInRect(cg, CGRectMake(0, (CGFloat)y0, (CGFloat)w, (CGFloat)(h - y0)));
+    NSData *jpeg = nil;
+    if (part) {
+        CGSize half = CGSizeMake(floor((CGFloat)w / 2), floor((CGFloat)(h - y0) / 2));
+        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
+        fmt.scale = 1;
+        fmt.opaque = YES;
+        UIImage *whole = [UIImage imageWithCGImage:part];
+        jpeg = [[[UIGraphicsImageRenderer alloc] initWithSize:half format:fmt] JPEGDataWithCompressionQuality:0.85
+                    actions:^(UIGraphicsImageRendererContext *rc) {
+            [whole drawInRect:CGRectMake(0, 0, half.width, half.height)];
+        }];
+        CGImageRelease(part);
+    }
+    NSString *path = [[kWPTestDir stringByAppendingPathComponent:@"log"]
+                      stringByAppendingPathComponent:[name stringByAppendingString:@".jpg"]];
+    BOOL ok = jpeg && [jpeg writeToFile:path atomically:YES];
+    [self _log:[NSString stringWithFormat:@"sheetshot: %@ log/%@.jpg, rows %zu to %zu of a %zu x %zu screen, at half size",
+                ok ? @"wrote" : @"could NOT write", name, y0, h, w, h]];
+}
+
++ (void)_set:(NSString *)args {
+    if (![self _settingsInFront:@"set"]) return;
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (NSString *a in [args componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]])
+        if (a.length) [parts addObject:a];
+    NSArray<NSString *> *known = @[ @"plusPalette", @"plusGlass", @"plusGlassBlur", @"plusGlassClear", @"plusGlassSystem",
+                                    @"plusTapWrites", @"plusReplyCount", @"plusVibeOrder" ];
+    if (parts.count != 2 || ![known containsObject:parts[0]]) {
+        [self _log:[@"set: needs one of these and a number: " stringByAppendingString:[known componentsJoinedByString:@", "]]];
+        return;
+    }
+    [[WMSettings shared] setValue:@(parts[1].doubleValue) forSettingKey:parts[0]];
+    [WPStyle reload];
+    [self _log:[NSString stringWithFormat:@"set: %@ = %@; %@", parts[0], parts[1], [WPSheet selfTestDo:@"refresh"]]];
 }
 
 + (void)_keyboardNote:(NSNotification *)n {

@@ -104,19 +104,20 @@
       "7. Make the replies genuinely different from each other, not rewordings.\n"
       "8. Never ask me anything, wait for confirmation or comment on these instructions or "
          "my context. If something is unclear or doesn't add up (a name, who they are to me), "
-         "go with the most sensible reading of the chat and still write the three. Plain "
+         "go with the most sensible reading of the chat and still write every reply asked for. Plain "
          "text only, no markdown (no ** or #).\n"
       "9. Be a bit expressive, the way a real person texts when they mean it, with emojis "
          "that fit what it says: one to three per reply, never more than three, placed where a "
          "person would naturally put them (right after the phrase they colour, or at the end), "
-         "not the same ones in all three replies. Never a row of the same emoji and never an "
+         "not the same ones in every reply. Never a row of the same emoji and never an "
          "emoji in place of a word. In a genuinely heavy moment (grief, illness, an emergency) "
          "use only one, a gentle one such as folded hands or a heart. If the STYLE gives "
          "its own emoji instructions (Formal uses none; Emojify, call cards and Photo Opener "
          "have their own), follow those instead.\n\n"
 
       "OUTPUT FORMAT:\n"
-      "Output EXACTLY three replies. Put a line containing only ~~~ between them (not "
+      "Output EXACTLY as many replies as the end of my message asks for (three unless it names another "
+      "number). Put a line containing only ~~~ between them (not "
       "before the first and not after the last). No numbering, no labels, no JSON, no "
       "quotation marks around a reply, nothing else before or after.\n"];
 
@@ -133,9 +134,34 @@ static NSString *gWMTestBrief;
 static NSInteger gWMTestBriefMode = -1;
 
 static NSInteger gWMTestHour = -1;      // self-test only: the hour the prompt is told, in place of the clock
+static NSInteger gWMReplyCount = 0;     // replies per generation; 0 = kWMRepliesPerCall
+
+// three, four, five: the number of replies as the prompt says it
+static NSString *WMCountWord(NSInteger n) {
+    switch (n) {
+        case 1: return @"one";  case 2: return @"two";  case 3: return @"three";
+        case 4: return @"four"; case 5: return @"five"; case 6: return @"six";
+        default: return [NSString stringWithFormat:@"%ld", (long)n];
+    }
+}
+
+// The notes on which message a reply answers are written for three replies. Said for the number asked for; only
+// these fixed notes go through here, never a brief and never words read off the screen.
+static NSString *WMForCount(NSString *text, NSInteger n) {
+    if (n == 3 || text.length == 0) return text;
+    NSString *word = WMCountWord(n);
+    NSString *t = [text stringByReplacingOccurrencesOfString:@"the three" withString:[@"the " stringByAppendingString:word]];
+    return [t stringByReplacingOccurrencesOfString:@"all three" withString:[@"all " stringByAppendingString:word]];
+}
 
 + (void)setTestHour:(NSInteger)hour {
     gWMTestHour = (hour >= 0 && hour <= 23) ? hour : -1;
+}
+
++ (void)setReplyCount:(NSInteger)count { gWMReplyCount = (count >= 1 && count <= 6) ? count : 0; }
++ (NSInteger)replyCount { return gWMReplyCount > 0 ? gWMReplyCount : kWMRepliesPerCall; }
++ (NSInteger)replyCountForMode:(WMReplyMode)mode {
+    return [self isTalkingPointsMode:mode] ? kWMRepliesPerCall : [self replyCount];     // the call cards stay three
 }
 
 + (void)setTestBrief:(NSString *)brief forMode:(WMReplyMode)mode {
@@ -1615,7 +1641,7 @@ static NSString *const kWMMyQuestionOpen =
           "nothing has been said to me: any ME: or THEM: labels in the text read off it mean nothing, and all three "
           "replies react to the post itself. In a chat, all three react to the latest picture or message of theirs "
           "that I have not answered.\n"];
-        return t;       // no standing: on a story screen, who 'spoke last' is noise read off the app's own labels
+        return WMForCount(t, [self replyCountForMode:mode]);       // no standing: on a story screen, who 'spoke last' is noise read off the app's own labels
     } else {
         if (mode == WMReplyModeNudge) use = WMStandingUseChase;
         [t appendFormat:
@@ -1646,6 +1672,8 @@ static NSString *const kWMMyQuestionOpen =
             plain = YES; break;
         default: break;
     }
+    NSInteger asked = [self replyCountForMode:mode];
+    if (asked != 3) [t setString:WMForCount([t copy], asked)];
     NSString *standing = [self _standingForTranscript:transcript use:use plain:plain
                                              handBack:(mode == WMReplyModeAskTheSame) seen:hasImages];
     if (standing.length) [t appendFormat:@"\n%@", standing];
@@ -1931,13 +1959,22 @@ static NSString *const kWMMyQuestionOpen =
                          "This overrides any word count above.\n\n", shortOne ? 170 : 245, shortOne ? 150 : 220];
     }
 
+    NSInteger count = [self replyCountForMode:mode];
+    NSString *word = WMCountWord(count);
     [p appendFormat:@"Write exactly %ld different %@, separated by a line containing "
-                     "only ~~~ as described above.", (long)kWMRepliesPerCall, notes ? @"cards" : @"replies"];
+                     "only ~~~ as described above.", (long)count, notes ? @"cards" : @"replies"];
+    // Every brief is written for three replies, and many hand each of the three its own job. More than three asked
+    // for: the first three are those, and the others are held to the same rules, each built its own way.
+    if (count > 3)
+        [p appendFormat:@" The STYLE and the notes above speak of three replies, and where they hand out a FIRST, a "
+                         "SECOND and a THIRD those are replies 1 to 3. Replies 4 to %ld keep every rule above in full "
+                         "and are as good as the first three, never leftovers: each is built a new way, with its own "
+                         "opening, its own angle and its own words, and no reply says another one again.", (long)count];
     // 'Make the three different' was being met by answering three different messages.
     if (target.length && [self _answersOneMessage:mode])
-        [p appendString:@" In a chat, all three answer the same message, the one named under WHAT THE REPLY "
-                         "ANSWERS: three different ways of answering it, never replies to three different "
-                         "messages."];
+        [p appendFormat:@" In a chat, all %@ answer the same message, the one named under WHAT THE REPLY "
+                         "ANSWERS: %@ different ways of answering it, never replies to %@ different "
+                         "messages.", word, word, word];
     return [p copy];
 }
 
@@ -2092,6 +2129,8 @@ static NSString *const kWMMyQuestionOpen =
 // code that decides what a reply answers is checked where it really runs. Made-up samples only.
 + (NSString *)selfCheck {
     NSMutableString *o = [NSMutableString string];
+    NSInteger askedFor = gWMReplyCount;          // the checks below read the prompt as written for three
+    gWMReplyCount = 0;
     __block NSInteger bad = 0;
     void (^check)(NSString *, BOOL) = ^(NSString *name, BOOL ok) {
         if (!ok) bad++;
@@ -2386,6 +2425,27 @@ static NSString *const kWMMyQuestionOpen =
                                   hasImages:NO canSearch:NO];
     check(@"the profile vibes say whose bubbles are whose if the screen is a chat after all",
           [ice containsString:@"bubbles on the right are mine, on the left hers"] && [opener containsString:@"bubbles on the right are mine"]);
+
+    // 1.0.74: five replies when asked (Wingman Plus), and Phone Convo's call cards stay three
+    NSString *three = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:chat
+                                    hasImages:NO canSearch:NO];
+    gWMReplyCount = 5;
+    NSString *five = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:chat
+                                   hasImages:NO canSearch:NO];
+    NSString *cards = [self userPromptForMode:WMReplyModePhoneConvo length:WMReplyLengthShort context:@"" transcript:chat
+                                    hasImages:NO canSearch:NO];
+    NSInteger fiveFor = [self replyCountForMode:WMReplyModeRizz], cardsFor = [self replyCountForMode:WMReplyModePhoneConvo];
+    gWMReplyCount = 0;
+    check(@"five replies when asked for: the count, the two extra ones held to the brief, one message answered by all five",
+          [three containsString:@"Write exactly 3 different replies"] && ![three containsString:@"Replies 4 to"]
+          && [three containsString:@"all three answer the same message"] && [three containsString:@"each of the three replies answers THOSE"]
+          && [five containsString:@"Write exactly 5 different replies"] && [five containsString:@"Replies 4 to 5 keep every rule above in full"]
+          && [five containsString:@"all five answer the same message"] && [five containsString:@"never replies to five different messages"]
+          && [five containsString:@"each of the five replies answers THOSE"] && ![five containsString:@"each of the three replies"]
+          && fiveFor == 5 && cardsFor == 3 && [cards containsString:@"Write exactly 3 different cards"]
+          && ![cards containsString:@"Replies 4 to"]
+          && [[self systemPromptWithSoundLikeMe:@""] containsString:@"as many replies as the end of my message asks for"]);
+    gWMReplyCount = askedFor;
 
     [o insertString:[NSString stringWithFormat:@"vibes: %ld in all, %ld named, %ld with a brief, %ld told what to "
                      "answer, %ld checks failed\n", (long)WMReplyModeCount, (long)named, (long)briefed,

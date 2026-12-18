@@ -307,6 +307,9 @@ static NSString *WMModelKey(WMAPIProvider p) {
 }
 - (BOOL)plusBubbleThemed { id v = _prefs[@"plusBubbleThemed"]; return v ? [v boolValue] : YES; }
 
+// Wingman Plus: a look, layout or order setting just as it is stored (WPStyle.m knows the keys and their defaults).
+- (id)plusValueForKey:(NSString *)key { return key.length ? _prefs[key] : nil; }
+
 - (BOOL)bubbleOnRight { id v = _prefs[@"bubbleOnRight"]; return v ? [v boolValue] : YES; }
 - (CGFloat)bubbleAlpha {
     id v = _prefs[@"bubbleAlpha"];

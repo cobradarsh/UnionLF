@@ -506,7 +506,7 @@ _target = _prompts[_ta:_tb]
 check("After The Date and Thinking Of You start fresh, Nudge chases, Story Reply leaves the standing out",
       (len(re.findall(r"mode == WMReplyMode(?:AfterTheDate|ThinkingOfYou)\) \{\s*(?://[^\n]*\n\s*)*use = WMStandingUseFresh;", _target)),
        "if (mode == WMReplyModeNudge) use = WMStandingUseChase;" in _target,
-       _target.index("mode == WMReplyModeStoryReply") < _target.index("return t;       // no standing")
+       _target.index("mode == WMReplyModeStoryReply") < _target.index("return WMForCount(t, [self replyCountForMode:mode]);       // no standing")
        < _target.index("_standingForTranscript:transcript use:use plain:plain\n")),
       (2, True, True))
 check("only the usual standing says 'never ask it again'; a chase comes back to my own message",
@@ -669,7 +669,7 @@ check("MatchME is named MatchME, sits after Photo Opener on the sheet, and Claud
       ('case WMReplyModeMatchMe:       return @"MatchME";' in _prompts,
        "WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeMatchMe, WMReplyModeStoryReply," in _sheet,
        'case WMReplyModeMatchMe:       return @"Something about me (optional)…";' in _hint,
-       "if (mode == WMReplyModeMatchMe) return (length == WMReplyLengthShort) ? 6000 : 8000;" in _read("WMAPIClient.m")),
+       "if (mode == WMReplyModeMatchMe) return WMRoomFor((length == WMReplyLengthShort) ? 6000 : 8000, mode);" in _read("WMAPIClient.m")),
       (True, True, True, True))
 # 1.0.66: what every vibe is told about the end of the chat
 check("a model that gets the screenshots is told to check the last bubble there; a text-only one is not",
@@ -895,6 +895,177 @@ check("ATS with my own answer typed in: every one of the three carries it",
        "every one of the three says it first, in a few words, and asks after it" in _prompts), (True, True))
 check("the prompt no longer takes the order of several screenshots on trust",
       "Should they plainly run the other \"\n         \"way" in _prompts, True)
+# ───────────────────────── 1.0.74: five replies, a tap writes, rows that fill the width, order, glass ─────────────────────────
+print("\n1.0.74: five replies, a tap on a vibe writes, rows that fill the width, the order of the vibes, glass")
+_api, _style, _plus, _self = _read("WMAPIClient.m"), _read("WPStyle.m"), _read("WPlus.h"), _read("WPSelfTest.m")
+check("how many replies is asked for per call, three unless set; Phone Convo's cards stay three",
+      ("+ (void)setReplyCount:(NSInteger)count" in _prompts,
+       "return gWMReplyCount > 0 ? gWMReplyCount : kWMRepliesPerCall;" in _prompts,
+       _prompts.count("return [self isTalkingPointsMode:mode] ? kWMRepliesPerCall : [self replyCount];"),
+       "kWMRepliesPerCall = 3" in _header), (True, True, 1, True))
+check("the request names the count, and holds replies past the third to the same brief",
+      ('@"Write exactly %ld different %@' in _prompts, "Replies 4 to %ld keep every rule above in full" in _prompts,
+       "Output EXACTLY as many replies as the end of my message asks for" in _prompts), (True, True, True))
+check("the answer is cut at the count asked for, and more replies get more room (up to 16000 tokens)",
+      ("if ((NSInteger)clean.count == [WMPrompts replyCount]) break;" in _api,
+       "MIN(16000, MAX(tokens, tokens * n / kWMRepliesPerCall))" in _api), (True, True))
+def room_for(tokens, n, base=3): return min(16000, max(tokens, tokens * n // base)) if n > base else tokens
+check("room: three replies as before, five get five thirds, never past 16000",
+      (room_for(4000, 3), room_for(3000, 5), room_for(8000, 5), room_for(12000, 5)), (4000, 5000, 13333, 16000))
+check("the tweak asks for five by default (3 or 5), set inside the reading's completion, right before the call",
+      ('gReplies = (v && v.integerValue == 3) ? 3 : 5;' in _style,
+       len(re.findall(r"\[WMSettings shared\]\.photoStyleExtra = extra;\s*\[WMPrompts setReplyCount:\[WPStyle replyCount\]\];\s*"
+                      r"\[\[WMAPIClient shared\] generateRepliesWithProvider", _sheet))), (True, 1))
+
+_chip_tap = _sheet.split("- (void)_chip:(UIButton *)b {")[1].split("\n}")[0]
+_gen = _sheet.split("- (void)_generate {")[1].split("- (void)_showReplies:")[0]
+check("a tap on a vibe writes at once unless switched off; Photo Opener waits for its style",
+      ("if (![WPStyle tapWrites]) return;" in _chip_tap, "[self _generate];" in _chip_tap,
+       _chip_tap.index("WMReplyModePhotoOpener") < _chip_tap.index("[self _generate];"),
+       "if ([WPStyle tapWrites]) [self _generate];" in _sheet.split("- (void)_photoChip:(UIButton *)b {")[1].split("\n}")[0]),
+      (True, True, True, True))
+check("the same thing asked twice is written once; the Write button only shows when a tap does not write",
+      ("if ([_inFlight containsObject:ticket])" in _gen, "[_inFlight addObject:ticket];" in _gen,
+       "[self->_inFlight removeObject:ticket];" in _gen, "if (!tapWrites) {" in _sheet), (True, True, True, True))
+check("a use is counted for the order of the vibes, never for a self-test",
+      "if (!_demo) [WPStyle noteUsed:mode];" in _gen, True)
+check("the self-test's sheet never reaches a model: made-up replies before any reading or call, and only it is a demo",
+      (_gen.index("if (_demo) {") < _gen.index("[WMOCR readFrames"), _gen.index("if (_demo) {") < _gen.index("generateRepliesWithProvider"),
+       "return;\n    }\n\n    NSArray<UIImage *> *frames = [_frames copy];" in _gen, _sheet.count("sheet.demo = YES;"),
+       _sheet.count(".demo = YES") + _sheet.count("_demo = YES"),
+       "if (!s.demo) return @\"the sheet that is up is a real one" in _sheet), (True, True, True, 1, 1, True))
+check("the new self-test commands run with Settings in front only",
+      [('if (![self _settingsInFront:@"%s"]) return;' % c) in _self for c in ("sheet", "sheetdo", "sheetshot", "set")], [True] * 4)
+check("'set' only takes the sheet's look settings",
+      re.search(r'NSArray<NSString \*> \*known = @\[(.*?)\];', _self, re.S).group(1).replace("\n", " ").split() ==
+      ['@"plusPalette",', '@"plusGlass",', '@"plusGlassBlur",', '@"plusGlassClear",', '@"plusGlassSystem",', '@"plusTapWrites",',
+       '@"plusReplyCount",', '@"plusVibeOrder"'], True)
+
+# rows that fill the width: a mirror of -[WPSheet _fillRows:at:width:rowHeight:counted:]
+def fill_rows(widths, W=430.0, m=20.0, gap=8.0, squeeze=8.0):
+    avail, rows, i, n = W - 2 * m, [], 0, len(widths)
+    while i < n:
+        j, used = i, 0.0
+        while j < n:
+            total = used + (gap if j > i else 0) + min(widths[j], avail)
+            if j > i and total - squeeze * (j - i + 1) > avail: break
+            used, j = total, j + 1
+        extra = avail - used
+        last = (j == n)
+        if extra > 0 and last and used < avail * 0.7: extra = 0
+        each, x, row = extra / (j - i), m, []
+        for k in range(i, j):
+            w = min(widths[k], avail) + each
+            right = m + avail if (k == j - 1 and extra != 0) else x + w
+            row.append((round(x), round(right) - round(x), widths[k]))
+            x = right + gap
+        rows.append((row, extra))
+        i = j
+    return rows
+_seed = 74
+def _rnd():
+    global _seed
+    _seed = (_seed * 1103515245 + 12345) % (1 << 31)
+    return _seed / float(1 << 31)
+_bad, _rows_seen, _full = [], 0, 0
+for _trial in range(300):
+    _W = (320.0, 375.0, 390.0, 393.0, 430.0)[_trial % 5]
+    _widths = [float(int(58 + 150 * _rnd())) for _ in range(5 + int(60 * _rnd()))]
+    _out = fill_rows(_widths, W=_W)
+    _flat = [c for row, _ in _out for c in row]
+    if [c[2] for c in _flat] != _widths: _bad.append("order")
+    for _i, (row, extra) in enumerate(_out):
+        _rows_seen += 1
+        _lastrow = _i == len(_out) - 1
+        if row[0][0] != 20: _bad.append("left edge")
+        if row[-1][0] + row[-1][1] > _W - 20 + 0.5: _bad.append("past the right edge")
+        if extra != 0:
+            _full += 1
+            if row[-1][0] + row[-1][1] != round(_W - 20): _bad.append("row does not end at the right edge")
+        elif not _lastrow and abs(row[-1][0] + row[-1][1] - (_W - 20)) > 0.5: _bad.append("a row before the last was left ragged")
+        for _k, c in enumerate(row):
+            if c[1] < min(c[2], _W - 40) - 8.5: _bad.append("squeezed by more than 8")
+            if _k and abs(c[0] - (row[_k - 1][0] + row[_k - 1][1]) - 8) > 1: _bad.append("gap is not 8")
+check("rows of chips: order kept, every row but a short last one ends at the right edge, gaps of 8, no chip loses more than 8",
+      (sorted(set(_bad)), _full > _rows_seen * 0.8), ([], True))
+_fill = _sheet.split("- (CGFloat)_fillRows:")[1].split("\n}")[0]
+check("the sheet lays its vibe and photo-style chips out that way",
+      ("if (j > i && total - squeeze * (CGFloat)(j - i + 1) > avail) break;" in _fill,
+       "if (extra > 0 && lastRow && used < avail * 0.7) extra = 0;" in _fill,
+       "CGFloat right = (k == j - 1 && extra != 0) ? m + avail : x + w;" in _fill,
+       _sheet.count("[self _fillRows:")), (True, True, True, 2))
+
+# the order of the vibes: a mirror of +[WPStyle arrange:order:]
+def arrange(modes, order, stats=None, saved=None):
+    stats = stats or {}
+    if order == "custom":
+        out = [m for m in dict.fromkeys(saved or []) if m in modes]
+        return out + [m for m in modes if m not in out]
+    if order in ("most", "recent"):
+        which = 0 if order == "most" else 1
+        return sorted(modes, key=lambda m: -stats.get(m, (0, 0))[which])
+    return list(modes)
+_m = ["Rizz", "Banter", "Poetic", "Nudge", "Greetings"]
+_st = {"Poetic": (4, 100), "Nudge": (9, 50), "Greetings": (4, 300)}
+check("most used first; never used keep the built-in order; equal use keeps it too",
+      arrange(_m, "most", _st), ["Nudge", "Poetic", "Greetings", "Rizz", "Banter"])
+check("last used first", arrange(_m, "recent", _st), ["Greetings", "Poetic", "Nudge", "Rizz", "Banter"])
+check("my order: as saved, a vibe added later goes to the end, one that is gone or saved twice is dropped",
+      arrange(_m, "custom", saved=["Nudge", "Gone", "Rizz", "Nudge"]), ["Nudge", "Rizz", "Banter", "Poetic", "Greetings"])
+check("WPStyle sorts that way (stable, biggest first) and keeps the five orders",
+      (_style.count("sortedArrayWithOptions:NSSortStable"), "return x > y ? NSOrderedAscending : (x < y ? NSOrderedDescending : NSOrderedSame);" in _style,
+       "for (NSNumber *m in modes) if (![out containsObject:m]) [out addObject:m];" in _style,
+       re.findall(r"WPVibeOrder[A-Za-z]+", re.search(r"typedef NS_ENUM\(NSInteger, WPVibeOrder\) \{(.*?)\};", _plus, re.S).group(1))),
+      (2, True, True, ["WPVibeOrderDefault", "WPVibeOrderMostUsed", "WPVibeOrderRecent", "WPVibeOrderAZ", "WPVibeOrderCustom", "WPVibeOrderCount"]))
+check("the sheet shows two sections in the built-in and A to Z orders, one list otherwise, worked out once per showing",
+      ("if (_vibeSections) return _vibeSections;" in _sheet, "if (order == WPVibeOrderDefault || order == WPVibeOrderAZ) {" in _sheet,
+       _sheet.count("_vibeSections = nil;") + _sheet.count("s.vibeSections = nil;")), (True, True, 2))
+
+# the palettes the owner picked, colour for colour, after Classic
+_pal = re.findall(r'\{ "([A-Za-z ]+)",\s*\{ ((?:0x[0-9A-F]{6},? ?){6})\}', _style)
+check("Classic and the eight palettes, each with its six colours as given",
+      [(n, c.replace("0x", "").replace(",", "").split()) for n, c in _pal],
+      [("Classic",      ["17171F", "242432", "3A3A4C", "A3A3B5", "F2F2F7", "7C5CFF"]),
+       ("Royal Gold",   ["1A1A1F", "2D2B55", "6A5ACD", "A678B9", "F0D9B5", "F4A62A"]),
+       ("Neon Rose",    ["121212", "1F2937", "334155", "64748B", "F1F5F9", "EC4899"]),
+       ("Ocean Ember",  ["0B132B", "1C2541", "3A506B", "5BC0DE", "F4D6B0", "D97706"]),
+       ("Forest",       ["0F1F17", "1E3A2E", "3E5A3F", "6B7F67", "C7CBB8", "3D4337"]),
+       ("Plum Coral",   ["1A0F2E", "3B1B4F", "7A2E6F", "D6598F", "F4D7D4", "FF6B6B"]),
+       ("Mocha",        ["1A120E", "3A2418", "6B4A2E", "A88462", "D5C4AE", "4A4A46"]),
+       ("Teal Rust",    ["0A0F14", "0F3D3E", "2E6F73", "7FB3B8", "EADCC8", "C6601F"]),
+       ("Emerald Gold", ["0B0F0D", "1F2A1F", "3E5A3F", "8CA98C", "D9C7A3", "B08D57"])])
+def _lum(h):
+    def f(c): c /= 255.0; return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * f(int(h[0:2], 16)) + 0.7152 * f(int(h[2:4], 16)) + 0.0722 * f(int(h[4:6], 16))
+def _contrast(a, b):
+    x, y = sorted((_lum(a), _lum(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+_roles = re.findall(r'\{ "[A-Za-z ]+",\s*\{ (0x[0-9A-F]{6}), (0x[0-9A-F]{6}),[^}]*, (0x[0-9A-F]{6}), 0x[0-9A-F]{6} \}, '
+                    r'(0x[0-9A-F]{6}), (0x[0-9A-F]{6}), (0x[0-9A-F]{6}), (0x[0-9A-F]{6}) \}', _style)
+check("every palette reads: text on the sheet and on a chip, the word on a picked chip, the accent as text "
+      "(Classic keeps the purple it always had, a little under that mark as text)",
+      (len(_roles), [i for i, (bg, card, text, sub, acc, on, link) in enumerate(_roles)
+                     if _contrast(text[2:], bg[2:]) < 7 or _contrast(text[2:], card[2:]) < 6 or _contrast(on[2:], acc[2:]) < 3.9
+                     or _contrast(link[2:], bg[2:]) < (4.0 if i == 0 else 4.5) or _contrast(sub[2:], bg[2:]) < 4.5]), (9, []))
+check("the sheet takes every colour from the palette (no colour of its own left in the macros)",
+      (all(("#define WP_%s" % k) in _sheet for k in ("ACCENT    [WPStyle accent]", "ON_ACCENT [WPStyle onAccent]", "LINK      [WPStyle link]",
+                                                      "SHEET     [WPStyle sheet]", "CARD      [WPStyle card]", "TEXT      [WPStyle text]")),
+       "WPDyn(" in _sheet), (True, False))
+check("glass: our own backdrop blur with the system's material as the fallback, sliders live, saved on finger lift",
+      ('NSClassFromString(@"CABackdropLayer") ?: [CALayer class]' in _style, 'WPFilter(@"gaussianBlur")' in _style,
+       "UIBlurEffectStyleSystemUltraThinMaterial" in _style, "CGFloat radius = 2 + 38 * MAX(0.0, MIN(1.0, blur));" in _style,
+       "[_glass applyGlass:[WPStyle glass] blur:(CGFloat)_blur.value clear:(CGFloat)_clear.value];" in _sheet,
+       "UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel" in _sheet),
+      (True, True, True, True, True, True))
+check("the look page is reached from Settings and from the sheet; the order page from the look page and the vibes' heading",
+      (_sheet.count("pushViewController:[WPLookVC new]"), _sheet.count("pushViewController:[WPVibeOrderVC new]")), (2, 2))
+check("back to the top: shown once scrolled, only for the sheet's own scrolling, and it scrolls to the very top",
+      ("if (sv != _scroll) return;" in _sheet, "BOOL show = sv.contentOffset.y > 90;" in _sheet,
+       "- (void)_toTop { [_scroll setContentOffset:CGPointZero animated:YES]; }" in _sheet,
+       "[_topBtn addTarget:self action:@selector(_toTop) forControlEvents:UIControlEventTouchUpInside];" in _sheet),
+      (True, True, True, True))
+check("the new file is built", "WPStyle.m" in re.search(r"WingmanPlus_FILES\s*=\s*(.*)", _read("Makefile")).group(1), True)
+
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 
