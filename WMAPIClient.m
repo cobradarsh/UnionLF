@@ -159,6 +159,8 @@ static NSString *WMNoDashes(NSString *s) {
 - (NSInteger)_claudeMaxTokensForMode:(WMReplyMode)mode length:(WMReplyLength)length {
     if ([WMPrompts isTalkingPointsMode:mode]) return 16000;
     if (mode == WMReplyModeInMyFavor || mode == WMReplyModeFacts || mode == WMReplyModeFactCheck || mode == WMReplyModeFactsOnly || mode == WMReplyModeHilarify) return 12000;
+    // MatchME is asked to study a whole profile before it writes: room to think, so the replies are never cut.
+    if (mode == WMReplyModeMatchMe) return (length == WMReplyLengthShort) ? 6000 : 8000;
     return (length == WMReplyLengthShort) ? 3000 : 4000;
 }
 

@@ -482,7 +482,7 @@ check("the new dating vibes sit in the dating block and the general ones before 
 _new_dating = ("WMReplyModeJustMe", "WMReplyModeAfterTheDate", "WMReplyModeRealTalk", "WMReplyModeThinkingOfYou",
                "WMReplyModeGameOn", "WMReplyModeRainCheck", "WMReplyModeStoryReply")
 _new_general = ("WMReplyModeGotYou", "WMReplyModeMyBad", "WMReplyModeKindNo", "WMReplyModeNudge")
-check("there are 59 vibes", len(_all), 59)
+check("there are 60 vibes", len(_all), 60)
 check("seven of the eleven new vibes sit in the dating block, four general ones before it",
       ([_all.index(m) >= _first_dating for m in _new_dating], [_all.index(m) < _first_dating for m in _new_general]),
       ([True] * 7, [True] * 4))
@@ -563,6 +563,30 @@ check("ATS is named ATS, sits beside Banter and Eloquence, and its context box a
       ('case WMReplyModeAskTheSame:    return @"ATS";' in _prompts,
        "WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeAskTheSame," in _sheet,
        'case WMReplyModeAskTheSame:    return @"My own answer (optional)…";' in _hint), (True, True, True))
+_craft_all = _prompts[_ib:_prompts.index("#pragma mark - which message the reply answers")]
+# 1.0.67: MatchME, the user's own vibe (2026-12-18): her whole profile read, one deep line on her beauty
+_mm = _brief("WMReplyModeMatchMe")
+check("MatchME is a dating vibe with a full brief: emoji rule, three takes, no dash, nothing invented",
+      (_all.index("WMReplyModeMatchMe") >= _first_dating, len(_mm) >= 900, "Emoji:" in _mm, "Make the three" in _mm,
+       bool(re.search(r"[-–—]", _mm)), bool(re.search(r"never invent", _mm)), any(x in _mm for x in _may_skip)),
+      (True, True, True, True, False, True, False))
+check("MatchME's brief names what the user asked for: every photo, every prompt, her bio, her beauty, knowing her, no fluff",
+      [w for w in ("Every photo", "Every prompt", "Her bio", "her beauty", "love to know more about her", "NO FLUFF",
+                   "Short, and exceptional") if w not in _mm], [])
+check("MatchME has its own short and long length", (_short("WMReplyModeMatchMe"), _long("WMReplyModeMatchMe")), (1, 1))
+check("MatchME is read as a profile (with Icebreaker and Photo Opener), gets no craft block and no chat standing",
+      ("if (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe) {" in _user,
+       _craft_all.index("case WMReplyModeMatchMe:") < _craft_all.index("return nil;"),
+       len(re.findall(r"case WMReplyModeIcebreaker: case WMReplyModePhotoOpener:[^\n]*\n\s*case WMReplyModeMatchMe:\s*return nil;", _target))),
+      (True, True, 1))
+check("MatchME keeps to the dating character limit whatever app is in front",
+      "if (!notes && (kind == WMAppKindDating || mode == WMReplyModeMatchMe)) {" in _user, True)
+check("MatchME is named MatchME, sits after Photo Opener on the sheet, and Claude gets room to think for it",
+      ('case WMReplyModeMatchMe:       return @"MatchME";' in _prompts,
+       "WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeMatchMe, WMReplyModeStoryReply," in _sheet,
+       'case WMReplyModeMatchMe:       return @"Something about me (optional)…";' in _hint,
+       "if (mode == WMReplyModeMatchMe) return (length == WMReplyLengthShort) ? 6000 : 8000;" in _read("WMAPIClient.m")),
+      (True, True, True, True))
 # 1.0.66: what every vibe is told about the end of the chat
 check("a model that gets the screenshots is told to check the last bubble there; a text-only one is not",
       ("find the lowest bubble" in _prompts, _prompts.count("if (seen)\n            [s appendString:@\"- Look under those lines of mine in the screenshot")), (True, 1))

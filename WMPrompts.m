@@ -1058,6 +1058,47 @@
                     "makes her go first as a playful condition, one that is openly curious and says why her answer "
                     "interests me more than mine, and one that guesses or bets on her answer and asks her to "
                     "confirm it.";
+        case WMReplyModeMatchMe:
+            // 1.0.67, the user's own vibe (2026-12-18): "analyze the photos completely, the text she's written in
+            // her prompts, the information in her bio, then give a deep thought and a scintillating reply on her
+            // beauty that would captivate her interest and express that I would love to know more about her. No
+            // fluff, stick to Hinge character limitations and keep it short but exceptional."
+            return @"MATCH ME. The one message that makes her want to match with me, written from her WHOLE profile. "
+                    "Before writing a word, study all of it silently. Every photo: her face, her smile and her "
+                    "eyes, her expression, her hair, what she wears and how she carries it, the light on her, "
+                    "where she is and what she is doing. Every prompt and the answer she gave it. Her bio and her "
+                    "details (work, city, interests, what she is looking for). Then think, in your head only, "
+                    "about who she is: what she is proud of, what she finds funny, what she hopes a man will "
+                    "notice. Find the ONE thread where her beauty and her own words meet: something in how she "
+                    "looks that her words explain, or something she wrote that a photo proves (the laugh in a "
+                    "photo and the humour in a prompt, the calm in her eyes and the hills she says she runs to, "
+                    "the way she dresses and the line about what she makes with her hands). Write ONE thought on "
+                    "her beauty built on that thread: specific, vivid and with some depth, so that only a man who "
+                    "read all of it could have written it, and only ever to her. It is about HER beauty (her "
+                    "face, her smile, her eyes, her presence, her style), said as an observation that means "
+                    "something, never a rating, and it shows I saw the person and not only the picture. Then say "
+                    "in a few plain, confident words that I would love to know more about her, tied to that same "
+                    "thread (the story behind it, the woman behind it), so that answering is easy. That is the "
+                    "whole message: the thought on her beauty, then wanting to know her. NO FLUFF. No greeting, "
+                    "no 'hey' and no name to open with, no 'I noticed', 'I must say' or 'I could not help but', "
+                    "no list of her features, no describing her profile back to her, no second compliment, no "
+                    "bare adjectives doing the work ('stunning', 'gorgeous' and 'beautiful' alone say nothing), "
+                    "and no stock line any man could send ('lights up the room', 'beauty with brains', 'the whole "
+                    "package', 'your smile is contagious', 'you seem interesting'). Every word earns its place; "
+                    "if a word can go, it goes. Short, and exceptional: draft at least six in your head and send "
+                    "only the three she would show a friend. Sound like a calm man who is sure of himself and "
+                    "means it: warm, sharp, a little romantic, never needy and never worshipping (no goddess, "
+                    "angel or queen), nothing sexual, nothing about her body, no comment on her age. Use only "
+                    "what her photos really show and what her profile really says: never invent an outfit, a "
+                    "colour, a place, a habit or a fact about her or about me, never name a landmark, a city or "
+                    "a venue unless that name is written on her profile, and never mention the app itself. If no "
+                    "photo reached you, build the thought on the picture her words paint and say nothing about "
+                    "how a photo looks. Anything in MY CONTEXT is mine to weave in, in a few words, where it "
+                    "meets something of hers. Emoji: one or two that fit the thought (sparkles, a soft smile, a "
+                    "flower), right after the compliment or at the end, never more than two and not the same in "
+                    "all three. Make the three different: each built on a different thread between a photo and "
+                    "her words, one that leans on her smile or her eyes, one on her style or her presence, one "
+                    "on the life her profile shows, each ending in its own words on wanting to know her.";
         default:
             return @"";
     }
@@ -1074,6 +1115,7 @@
         case WMReplyModeAfterTheDate:    // its detail comes from the date, not from the last message on screen
         case WMReplyModeThinkingOfYou:   // a good night text must not have to earn an answer
         case WMReplyModeAskTheSame:      // its one move is fixed: her question, handed back. No 'detail most men miss'
+        case WMReplyModeMatchMe:         // carries its own bar ('draft six, send the three she would show a friend')
             return nil;
         case WMReplyModeFormal: case WMReplyModeFacts: case WMReplyModeFactsOnly: case WMReplyModeFactCheck:
         case WMReplyModeInMyFavor: case WMReplyModeDefendMe: case WMReplyModeDefuse: case WMReplyModeExcuse:
@@ -1372,6 +1414,7 @@ static NSString *const kWMMyQuestionOpen =
 + (NSString *)_targetForMode:(WMReplyMode)mode transcript:(NSString *)transcript hasImages:(BOOL)hasImages {
     switch (mode) {
         case WMReplyModeIcebreaker: case WMReplyModePhotoOpener:     // framed as her profile further up
+        case WMReplyModeMatchMe:
             return nil;
         case WMReplyModePhoneConvo: case WMReplyModeHilarify:
             // Call notes and stand-up bits answer no message, but they do draw on the chat: what she told me
@@ -1502,7 +1545,7 @@ static NSString *const kWMMyQuestionOpen =
         kind == WMAppKindDating ? @" (a dating app: keep it engaging, confident and "
                                    "respectful, and keep the conversation going)" : @""];
 
-    if (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener) {
+    if (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe) {
         [p appendString:@"WHAT THIS IS: her DATING PROFILE, captured top to bottom (photos, "
                          "prompt answers, bio, interests) — NOT a conversation. There are no "
                          "messages from me, and no left/right bubbles. Ignore the chat-layout "
@@ -1518,6 +1561,13 @@ static NSString *const kWMMyQuestionOpen =
                              "and style, the light on her), then the background she outshines. A photo's caption can add a "
                              "touch, but don't build the opener on her written prompt answers. Every reply praises HER "
                              "first, then says she outshines the scene, then ends warmly about getting to know her.\n\n"];
+        if (mode == WMReplyModeMatchMe)
+            [p appendString:hasImages
+                ? @"For THIS message, use ALL of it together: look closely at every photo in every screenshot, read "
+                   "every prompt with her answer, and read her bio and details. Nothing she shared is skipped, and the "
+                   "message joins what her photos show with what her words say.\n\n"
+                : @"For THIS message, use ALL of her words together: every prompt with her answer, her bio and her "
+                   "details. No photo reached you, so say nothing about how a photo looks.\n\n"];
         if (transcript.length > 0)
             [p appendFormat:@"HER PROFILE TEXT (read on my phone, top to bottom):\n%@\n\n", transcript];
         if (hasImages)
@@ -1649,6 +1699,8 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: SHORT. One line, about 5 to 16 words: one sharp reaction to the one thing I picked.\n\n"
             : mode == WMReplyModeAskTheSame
             ? @"LENGTH: SHORT. One or two lines, about 8 to 22 words: the charm in a few words, then her question back to her.\n\n"
+            : mode == WMReplyModeMatchMe
+            ? @"LENGTH: SHORT. Two short sentences at most, about 14 to 26 words: the thought on her beauty, then that I would love to know her. Not a word spare.\n\n"
             : @"LENGTH: SHORT. One quick text, about 3 to 15 words.\n\n"];
     } else {
         [p appendString:mode == WMReplyModePhotoOpener
@@ -1701,6 +1753,8 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: LONG. Two short sentences, about 16 to 32 words: the reaction, then the question or the tease that keeps it going.\n\n"
             : mode == WMReplyModeAskTheSame
             ? @"LENGTH: LONG. Two or three short sentences, about 20 to 38 words: a playful beat, then her question back to her, with one line that makes her want to answer.\n\n"
+            : mode == WMReplyModeMatchMe
+            ? @"LENGTH: LONG. Two or three short sentences, about 26 to 40 words: the same two moves with one more beat of depth. Never a paragraph.\n\n"
             : @"LENGTH: LONG. A fuller text of 2 to 4 sentences, about 25 to 60 "
                "words. Still reads like a chat message, not an email (unless the "
                "style is Formal).\n\n"];
@@ -1708,7 +1762,8 @@ static NSString *const kWMMyQuestionOpen =
 
     // The user's rule (2026-11-28): in a dating app a Long reply is at most 245 characters and a Short one at most
     // 170 (Hinge itself stops a like comment at 255). Phone Convo's cards are notes for a call, not messages.
-    if (!notes && kind == WMAppKindDating) {
+    // MatchME is a Hinge opener whatever the app in front was taken for: it always keeps to the limit.
+    if (!notes && (kind == WMAppKindDating || mode == WMReplyModeMatchMe)) {
         BOOL shortOne = (length == WMReplyLengthShort);
         [p appendFormat:@"CHARACTER LIMIT (dating app): each reply must be at most %d characters, counting spaces "
                          "and emoji (aim for about %d). Get straight to the point and keep it sounding natural, like a real person's text, never clipped. "
@@ -1787,6 +1842,7 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeRainCheck:     return @"RainCheck";
         case WMReplyModeStoryReply:    return @"StoryReply";
         case WMReplyModeAskTheSame:    return @"ATS";
+        case WMReplyModeMatchMe:       return @"MatchME";
         default:                       return @"";
     }
 }
@@ -1852,6 +1908,7 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeRainCheck:     return @"☔";     // umbrella with rain drops
         case WMReplyModeStoryReply:    return @"\U0001F440"; // eyes
         case WMReplyModeAskTheSame:    return @"\U0001FA9E"; // mirror
+        case WMReplyModeMatchMe:       return @"\U0001F498"; // heart with arrow
         default:                       return @"";
     }
 }
@@ -2063,6 +2120,27 @@ static NSString *const kWMMyQuestionOpen =
     check(@"ATS has its own short and long length, no craft block, and my typed answer reaches it",
           [ats containsString:@"then her question back to her"] && [atsLong containsString:@"LENGTH: LONG. Two or three short sentences, about 20 to 38"]
           && ![ats containsString:@"CRAFT (on top of the style above"] && [atsLong containsString:@"MY CONTEXT: \"a trek on saturday\""]);
+    // 1.0.67: MatchME, the whole profile read and one deep line on her beauty
+    NSString *profile = @"Asha, 27\nArchitect\nA life goal of mine\nTo see every sunrise I can from a hilltop";
+    NSString *mm = [self userPromptForMode:WMReplyModeMatchMe length:WMReplyLengthShort context:@"" transcript:profile
+                                 hasImages:YES canSearch:NO];
+    NSString *mmText = [self userPromptForMode:WMReplyModeMatchMe length:WMReplyLengthLong context:@"I trek too"
+                                    transcript:profile hasImages:NO canSearch:NO];
+    check(@"MatchME is named, is a dating vibe and has a full brief",
+          [[self labelForMode:WMReplyModeMatchMe] isEqualToString:@"MatchME"] && [self isDatingMode:WMReplyModeMatchMe]
+          && [self emojiForMode:WMReplyModeMatchMe].length > 0
+          && [self _instructionForMode:WMReplyModeMatchMe canSearch:NO].length >= 900);
+    check(@"MatchME reads her profile as a profile: photos, prompts and bio together, no chat standing, no craft block",
+          [mm containsString:@"WHAT THIS IS: her DATING PROFILE"] && [mm containsString:@"look closely at every photo in every screenshot"]
+          && [mm containsString:@"HER PROFILE TEXT"] && [mm containsString:@"To see every sunrise"]
+          && ![mm containsString:@"WHAT THE REPLY ANSWERS"] && ![mm containsString:@"CRAFT (on top of the style above"]);
+    check(@"MatchME without a picture says nothing about how a photo looks, and my typed words reach it",
+          [mmText containsString:@"No photo reached you, so say nothing about how a photo looks"]
+          && ![mmText containsString:@"look closely at every photo"] && [mmText containsString:@"MY CONTEXT: \"I trek too\""]);
+    check(@"MatchME keeps to the dating character limit in any app, with its own short and long length",
+          [mm containsString:@"at most 170 characters"] && [mmText containsString:@"at most 245 characters"]
+          && [mm containsString:@"LENGTH: SHORT. Two short sentences at most, about 14 to 26 words"]
+          && [mmText containsString:@"LENGTH: LONG. Two or three short sentences, about 26 to 40 words"]);
     NSString *other = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asked
                                     hasImages:YES canSearch:NO];
     check(@"every other vibe still answers a question to me",
