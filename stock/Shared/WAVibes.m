@@ -9,7 +9,7 @@
 // ── copied from WPSheet.m: begin ──
 static WMReplyMode const kWPDatingModes[] = {
     WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeMatchMe, WMReplyModeStoryReply, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeAskTheSame,
-    WMReplyModeGameOn,     WMReplyModeJustMe,      WMReplyModeFeelSpecial, WMReplyModeRealTalk, WMReplyModeThinkingOfYou,
+    WMReplyModeGameOn,     WMReplyModeJustMe,      WMReplyModeFeelSpecial, WMReplyModeShesPissedOff, WMReplyModeRealTalk, WMReplyModeThinkingOfYou,
     WMReplyModeReviver,    WMReplyModeUndead,      WMReplyModePhoneConvo,
     WMReplyModePlanDate,   WMReplyModeCantTurnDown, WMReplyModeRainCheck, WMReplyModeAfterTheDate, WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
     WMReplyModeHilarify,   WMReplyModeAlphaPower,  WMReplyModeFlirty,   WMReplyModeHotInHere, WMReplyModeSensual,

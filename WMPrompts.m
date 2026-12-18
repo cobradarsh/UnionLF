@@ -1152,6 +1152,46 @@ static NSInteger gWMTestBriefMode = -1;
                     "glow, her style or the way she holds herself), a different line of hers goes into each when her "
                     "profile has enough, the word of admiration is a different one each time, and each ends in its own "
                     "words on wanting to know her, never the same closing phrase three times.";
+        case WMReplyModeShesPissedOff:
+            // 1.0.71, the user: she is disappointed with something I did or did not do (their example: she said
+            // I make no effort to call or to meet, I offered dinner the same day, she said no). The reply is
+            // "not in scheduling anything for the same day, but making her feel special and that she deserves
+            // all the attention and i will give it to her soon".
+            return @"SHE IS UPSET WITH ME. She is disappointed, hurt or gone cold over something I did or did not do (I "
+                    "do not call, I do not make time to meet her, I forgot something, I went quiet, I let a plan slide), "
+                    "and this is the reply that makes her feel she matters more to me than my pride does. First work out "
+                    "from the chat and MY CONTEXT what she is really saying under the words: almost always it is that "
+                    "she does not feel like a priority to me. Answer THAT, not the surface. Every reply does three "
+                    "things, in my own warm, steady words. One: take her side of it. Say she is right, or that I see "
+                    "exactly why it feels that way, in one line with no 'if' and no 'but', and say back the very thing "
+                    "she named so she knows I heard it (never 'sorry if you felt', never 'sorry you feel that way', "
+                    "never a defence, never a list of how busy I have been, never what she did). Two: make her feel "
+                    "special. Tell her plainly what she is to me and that she deserves the effort, the calls, the time, "
+                    "all of my attention, and that wanting it is not asking too much. This is the heart of the message: "
+                    "it is about her and what she said, never flattery to change the subject and never a compliment on "
+                    "her looks to get out of trouble. Three: tell her it is coming, soon, and mean it: she is going to "
+                    "get that attention from me, and I would rather show her than talk about it. NOTHING IS PLANNED FOR "
+                    "TODAY. Never suggest meeting, dinner, a call or anything else for today or tonight, and never ask "
+                    "again for something she has just said no to: an offer rushed out the moment she complains feels "
+                    "like damage control, and her no is taken with grace (no sulking, no 'fine then', no guilt, no 'I "
+                    "tried'). Fix no day and no hour in this message unless MY CONTEXT names one, and then never today; "
+                    "without it, soon is the promise and the proof is left to what I do next. If she has gone cold "
+                    "without saying why (one word answers, 'nothing', 'I am fine'), do not interrogate her and do not "
+                    "guess a reason: say I can tell something is off, that she matters to me, and that I am here when "
+                    "she wants to say it. If she asked me a straight question (why I never call, whether I even care), "
+                    "answer it honestly in a few words first. Give a reason for what I did only if MY CONTEXT gives the "
+                    "real one, in a few words and never as an excuse; never invent a busy week, an illness, an emergency "
+                    "or a plan I have not made. No grovelling, no begging, no beating myself up, no long speech, no "
+                    "asking her to say it is fine, no pet name I have not used in this chat, no joke about her being "
+                    "angry, no telling her to calm down or that she is overreacting, and no promise too big to keep "
+                    "(every single day, never again, always): a small true promise beats a grand one. Calm, sure of "
+                    "myself and tender: a man who heard her, not one who is scared of her. Never mention the app itself. "
+                    "Emoji: exactly one in every reply, a soft one (a single heart, a rose, folded hands, a small "
+                    "smile), never a laughing, winking or crying face. Make the three different, each built its own way. "
+                    "The FIRST is the shortest and plainest: she is right, she deserves better from me, and she is about "
+                    "to get it. The SECOND leads with what she means to me and why she is worth every bit of that "
+                    "effort. The THIRD is the most tender: it takes her no or her coldness without a flinch, gives her "
+                    "room, and leaves her with one line she will keep thinking about.";
         default:
             return @"";
     }
@@ -1175,6 +1215,7 @@ static NSInteger gWMTestBriefMode = -1;
         case WMReplyModeThankful: case WMReplyModeWishing:
         case WMReplyModeGotYou: case WMReplyModeMyBad: case WMReplyModeKindNo: case WMReplyModeNudge:
         case WMReplyModeRealTalk: case WMReplyModeRainCheck:
+        case WMReplyModeShesPissedOff:
             return @"CRAFT (on top of the style above, never against it): make it land. Build each reply on the "
                     "specifics of THIS chat (their exact words in the message I am answering, the real situation), say the one thing that "
                     "matters most in a way they will remember (a precise fact, a clean turn of phrase, one clear "
@@ -1545,6 +1586,7 @@ static NSString *const kWMMyQuestionOpen =
     switch (mode) {
         case WMReplyModeGotYou: case WMReplyModeMyBad: case WMReplyModeKindNo: case WMReplyModeNudge:
         case WMReplyModeJustMe: case WMReplyModeRealTalk: case WMReplyModeRainCheck:
+        case WMReplyModeShesPissedOff:
             plain = YES; break;
         default: break;
     }
@@ -1752,6 +1794,8 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: SHORT. One line, about 5 to 16 words: one sharp reaction to the one thing I picked.\n\n"
             : mode == WMReplyModeAskTheSame
             ? @"LENGTH: SHORT. One or two lines, about 8 to 22 words: the charm in a few words, then her question back to her.\n\n"
+            : mode == WMReplyModeShesPissedOff
+            ? @"LENGTH: SHORT. One or two sentences, about 14 to 28 words: she is right, what she deserves from me, and that it is coming soon.\n\n"
             : mode == WMReplyModeMatchMe
             ? @"LENGTH: SHORT. Two sentences, about 20 to 30 words: her features turned into one image with her own words in it, then that I would love to know her. Not a word spare.\n\n"
             : @"LENGTH: SHORT. One quick text, about 3 to 15 words.\n\n"];
@@ -1806,6 +1850,8 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: LONG. Two short sentences, about 16 to 32 words: the reaction, then the question or the tease that keeps it going.\n\n"
             : mode == WMReplyModeAskTheSame
             ? @"LENGTH: LONG. Two or three short sentences, about 20 to 38 words: a playful beat, then her question back to her, with one line that makes her want to answer.\n\n"
+            : mode == WMReplyModeShesPissedOff
+            ? @"LENGTH: LONG. Two or three sentences, about 28 to 50 words: I heard her, what she means to me and deserves, and that she will see it soon. Never a speech.\n\n"
             : mode == WMReplyModeMatchMe
             ? @"LENGTH: LONG. Two or three sentences, about 30 to 42 words: the same two moves, the image given one more beat. Never a paragraph.\n\n"
             : @"LENGTH: LONG. A fuller text of 2 to 4 sentences, about 25 to 60 "
@@ -1896,6 +1942,7 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeStoryReply:    return @"StoryReply";
         case WMReplyModeAskTheSame:    return @"ATS";
         case WMReplyModeMatchMe:       return @"MatchME";
+        case WMReplyModeShesPissedOff: return @"ShespissedOFF";
         default:                       return @"";
     }
 }
@@ -1962,6 +2009,7 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeStoryReply:    return @"\U0001F440"; // eyes
         case WMReplyModeAskTheSame:    return @"\U0001FA9E"; // mirror
         case WMReplyModeMatchMe:       return @"\U0001F498"; // heart with arrow
+        case WMReplyModeShesPissedOff: return @"\U00002764\U0000FE0F\U0000200D\U0001FA79"; // mending heart
         default:                       return @"";
     }
 }
@@ -2149,7 +2197,7 @@ static NSString *const kWMMyQuestionOpen =
     // User rule (2026-12-12): a reply always carries an emoji, in the serious vibes too.
     BOOL always = YES;
     WMReplyMode sober[] = { WMReplyModeGotYou, WMReplyModeMyBad, WMReplyModeKindNo, WMReplyModeNudge,
-                            WMReplyModeRealTalk, WMReplyModeJustMe };
+                            WMReplyModeRealTalk, WMReplyModeJustMe, WMReplyModeShesPissedOff };
     for (NSUInteger i = 0; i < sizeof(sober) / sizeof(sober[0]); i++) {
         NSString *b = [self _instructionForMode:sober[i] canSearch:NO];
         if (![b containsString:@"one in every reply"] || [b containsString:@"none is fine"]) always = NO;
@@ -2194,6 +2242,26 @@ static NSString *const kWMMyQuestionOpen =
           [mm containsString:@"at most 170 characters"] && [mmText containsString:@"at most 245 characters"]
           && [mm containsString:@"LENGTH: SHORT. Two sentences, about 20 to 30 words"]
           && [mmText containsString:@"LENGTH: LONG. Two or three sentences, about 30 to 42 words"]);
+    // 1.0.71: ShespissedOFF, she is upset with me
+    NSString *spoBrief = [self _instructionForMode:WMReplyModeShesPissedOff canSearch:NO];
+    NSString *spo = [self userPromptForMode:WMReplyModeShesPissedOff length:WMReplyLengthShort context:@""
+                                  transcript:low hasImages:NO canSearch:NO];
+    NSString *spoLong = [self userPromptForMode:WMReplyModeShesPissedOff length:WMReplyLengthLong context:@"free on saturday"
+                                      transcript:low hasImages:NO canSearch:NO];
+    check(@"ShespissedOFF is named, is a dating vibe and has a full brief",
+          [[self labelForMode:WMReplyModeShesPissedOff] isEqualToString:@"ShespissedOFF"]
+          && [self isDatingMode:WMReplyModeShesPissedOff] && [self emojiForMode:WMReplyModeShesPissedOff].length > 0
+          && spoBrief.length >= 900);
+    check(@"ShespissedOFF plans nothing for today, makes her feel she matters and says it is coming soon",
+          [spoBrief containsString:@"NOTHING IS PLANNED FOR TODAY"] && [spoBrief containsString:@"and then never today"]
+          && [spoBrief containsString:@"all of my attention"] && [spoBrief containsString:@"soon is the promise"]);
+    check(@"ShespissedOFF answers her newest message in earnest, with its own lengths, and my typed words reach it",
+          [spo containsString:@"WHAT THE REPLY ANSWERS"] && [spo containsString:@"There is a question to ME"]
+          && ![spo containsString:@"answer playfully"]
+          && [spo containsString:@"CRAFT (on top of the style above, never against it): make it land"]
+          && [spo containsString:@"LENGTH: SHORT. One or two sentences, about 14 to 28 words"]
+          && [spoLong containsString:@"LENGTH: LONG. Two or three sentences, about 28 to 50 words"]
+          && [spoLong containsString:@"MY CONTEXT: \"free on saturday\""]);
     NSString *other = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asked
                                     hasImages:YES canSearch:NO];
     check(@"every other vibe still answers a question to me",

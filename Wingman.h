@@ -78,6 +78,7 @@ typedef NS_ENUM(NSInteger, WMReplyMode) {
     WMReplyModeStoryReply,   // StoryReply: my reaction to her story, her status or a picture she sent
     WMReplyModeAskTheSame,   // ATS: her own question handed back to her with a hint of charm
     WMReplyModeMatchMe,      // MatchME: her whole profile read (photos, prompts, bio), one deep line on her beauty
+    WMReplyModeShesPissedOff,// ShespissedOFF: she is upset with me; she is made to feel she matters, nothing planned today
     WMReplyModeCount
 };
 

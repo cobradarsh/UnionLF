@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Made-up chats drawn as phone screenshots, for the on-phone checks (`ocrfile` and `gen` in WPSelfTest.m).
 
-    python tools/make_test_chats.py <out dir> [--set reader|vibes|frames] [--keyboards <dir>]
+    python tools/make_test_chats.py <out dir> [--set reader|vibes|frames|upset] [--keyboards <dir>]
 
 Every picture is 1290 x 2796 (an iPhone Pro Max screen) in the look of WhatsApp, Hinge, Instagram or iMessage,
 with or without the keyboard up. Beside the pictures go
@@ -458,6 +458,22 @@ def vibe_set():
             ("b_i_spoke_last", "whatsapp", FILLER + TAILS["mine_last"], None, "", False)]
 
 
+def upset_set():
+    """Made-up chats for ShespissedOFF: she has said what is wrong and turned down a same-day plan; she has gone
+    cold without saying why; and she asks me a straight question."""
+    said_no = [("me", "Hey, you have been quiet since yesterday. Is everything okay?"),
+               ("them", "Honestly? You make no effort. You never call and we hardly ever meet"),
+               ("me", "You are right. Can I take you out for dinner tonight?"),
+               ("them", "No")]
+    cold = [("me", "How was your day?"), ("them", "Fine"), ("me", "Just fine? What happened?"), ("them", "Nothing")]
+    asked = [("me", "Sorry, yesterday got away from me"),
+             ("them", "It always does. You said you would call and you did not"),
+             ("them", "Do you even want this?")]
+    return [("u1_said_no", "whatsapp", FILLER + said_no, None, "", False),
+            ("u2_gone_cold", "whatsapp", FILLER + cold, None, "", False),
+            ("u3_asks_me", "hinge", FILLER + asked, None, "", False)]
+
+
 # One long chat, for captures of more than one screen. Most of its bubbles run over two or three lines, so that
 # the top of a screen usually cuts into one.
 LONG = [
@@ -560,7 +576,7 @@ def main():
         make_frames(out)
         return
     expected, tops = {}, []
-    for name, style, msgs, kb, draft, box_inside in (vibe_set() if which == "vibes" else reader_set()):
+    for name, style, msgs, kb, draft, box_inside in (vibe_set() if which == "vibes" else upset_set() if which == "upset" else reader_set()):
         img, shown, kb_top, box_top = render(style, "Maya", msgs, kb=kb, draft=draft,
                                              words=DRAFT_WORDS if draft else ("I", "The", "I'm"))
         img.save(os.path.join(out, name + ".png"))

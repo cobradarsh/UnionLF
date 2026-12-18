@@ -26,6 +26,8 @@
       ocrset <names>    the named pictures of test/ read as ONE capture, in that order (the order "taken"):
                which way round the screens were read, the transcript, what the prompt is told, to log/ocrset.txt
       gen <vibe name>[ | <typed in the context box>[ | <part of one picture's name>]]
+               A fourth part takes options: "long" (the Longer length) and "brief" (test/brief.txt is used as
+               this vibe's brief for this run, so a wording can be tried on the made-up chats without a build).
                a REAL generation, with the provider, key and model set in Wingman, for each image in
                .../WingmanPlus/test/ (made-up chats put there for the check). It spends API credit, so it is
                only run when the owner has said so. The replies go to log/gen.txt, never into the log:
@@ -444,6 +446,16 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
     NSString *vibe = [parts[0] stringByTrimmingCharactersInSet:spaces];
     NSString *typed = parts.count > 1 ? [parts[1] stringByTrimmingCharactersInSet:spaces] : @"";
     NSString *only = parts.count > 2 ? [parts[2] stringByTrimmingCharactersInSet:spaces] : @"";
+    // a fourth part, options: "long" (the Longer length), "brief" (test/brief.txt as this vibe's brief for this run)
+    NSArray<NSString *> *opts = parts.count > 3
+        ? [[parts[3] lowercaseString] componentsSeparatedByCharactersInSet:spaces] : @[];
+    BOOL longer = [opts containsObject:@"long"];
+    NSString *testBrief = nil;
+    if ([opts containsObject:@"brief"]) {
+        testBrief = [[NSString stringWithContentsOfFile:[kWPTestDir stringByAppendingPathComponent:@"test/brief.txt"]
+                                               encoding:NSUTF8StringEncoding error:nil] stringByTrimmingCharactersInSet:spaces];
+        if (testBrief.length < 200) { [self _log:@"gen: test/brief.txt is missing or too short"]; return; }
+    }
     NSString *(^plain)(NSString *) = ^NSString *(NSString *t) {
         return [[t lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@""];
     };
@@ -474,8 +486,10 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
             CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
             [WMOCR transcriptFromFrames:@[img] fast:(provider != WMAPIProviderDeepSeek)
                              completion:^(NSString *t, NSInteger count) {
+                [WMPrompts setTestBrief:testBrief forMode:mode];
                 [[WMAPIClient shared] generateRepliesWithProvider:provider frames:@[img] transcript:t ?: @""
-                                                          context:typed mode:mode length:WMReplyLengthShort
+                                                          context:typed mode:mode
+                                                           length:longer ? WMReplyLengthLong : WMReplyLengthShort
                                                        completion:^(NSArray<NSString *> *replies, NSError *err) {
                     got = replies;
                     why = err.localizedDescription;
@@ -484,7 +498,9 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
             }];
             dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(150 * NSEC_PER_SEC)));
             if (got.count) answered++;
-            [report appendFormat:@"=== %@ | %@ | %.0f s%@\n%@\n\n", label, name, CFAbsoluteTimeGetCurrent() - t0,
+            [WMPrompts setTestBrief:nil forMode:mode];
+            [report appendFormat:@"=== %@ | %@ | %@%@ | %.0f s%@\n%@\n\n", label, name, longer ? @"long" : @"short",
+             testBrief ? @" | test brief" : @"", CFAbsoluteTimeGetCurrent() - t0,
              typed.length ? [@" | typed: " stringByAppendingString:typed] : @"",
              got.count ? [got componentsJoinedByString:@"\n"]
                        : [@"(no replies) " stringByAppendingString:why ?: @"timed out"]];

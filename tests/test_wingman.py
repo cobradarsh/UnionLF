@@ -482,7 +482,7 @@ check("the new dating vibes sit in the dating block and the general ones before 
 _new_dating = ("WMReplyModeJustMe", "WMReplyModeAfterTheDate", "WMReplyModeRealTalk", "WMReplyModeThinkingOfYou",
                "WMReplyModeGameOn", "WMReplyModeRainCheck", "WMReplyModeStoryReply")
 _new_general = ("WMReplyModeGotYou", "WMReplyModeMyBad", "WMReplyModeKindNo", "WMReplyModeNudge")
-check("there are 60 vibes", len(_all), 60)
+check("there are 61 vibes", len(_all), 61)
 check("seven of the eleven new vibes sit in the dating block, four general ones before it",
       ([_all.index(m) >= _first_dating for m in _new_dating], [_all.index(m) < _first_dating for m in _new_general]),
       ([True] * 7, [True] * 4))
@@ -601,6 +601,30 @@ check("genlive (a live test, only on the owner's word) runs in a dating app only
       ("if ([WMApps kindForBundleID:front] != WMAppKindDating || cover) {" in _read("WPSelfTest.m"),
        "static NSArray<NSData *> *gLiveFrames;" in _read("WPSelfTest.m"),
        "if (gWMTestBrief && gWMTestBriefMode == (NSInteger)mode) return gWMTestBrief;" in _prompts), (True, True, True))
+# 1.0.71: ShespissedOFF, the user's vibe for when she is upset with me (nothing planned for the same day)
+_spo = _brief("WMReplyModeShesPissedOff")
+check("ShespissedOFF is a dating vibe with a full brief: an emoji in every reply, three takes, no dash, nothing invented",
+      (_all.index("WMReplyModeShesPissedOff") >= _first_dating, len(_spo) >= 900, "exactly one in every reply" in _spo,
+       "Make the three" in _spo, bool(re.search(r"[-–—]", _spo)), "never invent" in _spo,
+       any(x in _spo for x in _may_skip)), (True, True, True, True, False, True, False))
+check("ShespissedOFF plans nothing for the same day, makes her feel special and says the attention is coming soon",
+      [w for w in ("NOTHING IS PLANNED FOR TODAY", "Never suggest meeting, dinner, a call or anything else for today or tonight",
+                   "never ask again for something she has just said no to", "and then never today", "make her feel special",
+                   "all of my attention", "soon is the promise", "no promise too big to keep",
+                   "do not interrogate her and do not guess a reason") if w not in _spo], [])
+check("ShespissedOFF has its own short and long length, the serious craft, and a question to me gets a plain answer",
+      (_short("WMReplyModeShesPissedOff"), _long("WMReplyModeShesPissedOff"),
+       len(re.findall(r'case WMReplyModeRealTalk: case WMReplyModeRainCheck:\n\s*case WMReplyModeShesPissedOff:\n\s*return @"CRAFT', _craft_all)),
+       len(re.findall(r"case WMReplyModeRainCheck:\n\s*case WMReplyModeShesPissedOff:\n\s*plain = YES; break;", _target))),
+      (1, 1, 1, 1))
+check("ShespissedOFF is named as the user wrote it, sits beside MakeHerFeelSpecial, and its box asks what upset her",
+      ('case WMReplyModeShesPissedOff: return @"ShespissedOFF";' in _prompts,
+       "WMReplyModeFeelSpecial, WMReplyModeShesPissedOff, WMReplyModeRealTalk," in _sheet,
+       'case WMReplyModeShesPissedOff: return @"What upset her, what I can promise…";' in _hint,
+       "WMReplyModeRealTalk, WMReplyModeJustMe, WMReplyModeShesPissedOff };" in _prompts), (True, True, True, True))
+check("gen (made-up chats) can try the Longer length and a brief from test/brief.txt without a build",
+      ("length:longer ? WMReplyLengthLong : WMReplyLengthShort" in _read("WPSelfTest.m"),
+       _read("WPSelfTest.m").count("[WMPrompts setTestBrief:testBrief forMode:mode];")), (True, 2))
 check("MatchME has its own short and long length", (_short("WMReplyModeMatchMe"), _long("WMReplyModeMatchMe")), (1, 1))
 check("MatchME is read as a profile (with Icebreaker and Photo Opener), gets no craft block and no chat standing",
       ("if (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe) {" in _user,
