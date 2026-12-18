@@ -27,7 +27,8 @@
                which way round the screens were read, the transcript, what the prompt is told, to log/ocrset.txt
       gen <vibe name>[ | <typed in the context box>[ | <part of one picture's name>]]
                A fourth part takes options: "long" (the Longer length), "hour=7", "count=5" (that many replies
-               are asked for, as the sheet does; without it, three) and "brief" (test/brief.txt is used as
+               are asked for, as the sheet does; without it, three), "like", "shorter" or "bolder" (a second
+               round on the made-up reply in test/refine.txt) and "brief" (test/brief.txt is used as
                this vibe's brief for this run, so a wording can be tried on the made-up chats without a build).
                a REAL generation, with the provider, key and model set in Wingman, for each image in
                .../WingmanPlus/test/ (made-up chats put there for the check). It spends API credit, so it is
@@ -53,11 +54,14 @@
       sheetdo <step>   one step on that sheet: info (sizes, rows of vibes and how many end at the right edge, the
                order, the look), vibe <name> (what a tap on that chip does), top (the back-to-top button),
                bottom, scroll <points>, long, short, look, order (those two pages), back, refresh, close,
-               behind <bright|dark|app> (a made-up bright or dark screen behind the glass, or the app again)
+               behind <bright|dark|app> (a made-up bright or dark screen behind the glass, or the app again),
+               all (unfold or fold the vibes under the favourites), cancel (the Cancel beside the status line),
+               card <n> copy|open|like|shorter|bolder (a tap on the n-th card, or its ways to refine it)
       sheetshot <name>   the sheet as it is on the screen, with a strip of what is behind it, half size, as
                log/<name>.jpg; Settings only, so nothing of a chat can be in it. Delete it after checking.
       set <key> <number>   one of the sheet's look settings (plusPalette, plusGlass, plusGlassBlur,
-               plusGlassClear, plusGlassSystem, plusTapWrites, plusReplyCount, plusVibeOrder), so each look can
+               plusGlassClear, plusGlassSystem, plusTapWrites, plusReplyCount, plusVibeOrder, plusGlassAuto,
+               plusStayOpen, plusFavourites), so each look can
                be tried without touching the phone; put the owner's own values back afterwards; Settings only   */
 
 #import "WPlus.h"
@@ -477,6 +481,14 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
     for (NSString *o in opts) if ([o hasPrefix:@"hour="]) hour = [[o substringFromIndex:5] integerValue];
     NSInteger count = 0;                    // "count=5": how many replies are asked for (0: the three of old)
     for (NSString *o in opts) if ([o hasPrefix:@"count="]) count = [[o substringFromIndex:6] integerValue];
+    WMRefine refineHow = [opts containsObject:@"shorter"] ? WMRefineShorter : [opts containsObject:@"bolder"] ? WMRefineBolder
+                       : [opts containsObject:@"like"] ? WMRefineLike : WMRefineNone;
+    NSString *refineText = nil;             // a second round on a made-up reply, as the sheet's Refine does it
+    if (refineHow != WMRefineNone) {
+        refineText = [[NSString stringWithContentsOfFile:[kWPTestDir stringByAppendingPathComponent:@"test/refine.txt"]
+                                                encoding:NSUTF8StringEncoding error:nil] stringByTrimmingCharactersInSet:spaces];
+        if (refineText.length < 10) { [self _log:@"gen: test/refine.txt is missing or too short"]; return; }
+    }
     NSString *testBrief = nil;
     if ([opts containsObject:@"brief"]) {
         testBrief = [[NSString stringWithContentsOfFile:[kWPTestDir stringByAppendingPathComponent:@"test/brief.txt"]
@@ -516,6 +528,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
                 [WMPrompts setTestBrief:testBrief forMode:mode];
                 [WMPrompts setTestHour:hour];
                 [WMPrompts setReplyCount:count];
+                [WMPrompts setRefine:refineText how:refineHow];
                 [[WMAPIClient shared] generateRepliesWithProvider:provider frames:@[img] transcript:t ?: @""
                                                           context:typed mode:mode
                                                            length:longer ? WMReplyLengthLong : WMReplyLengthShort
@@ -524,6 +537,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
                     why = err.localizedDescription;
                     dispatch_semaphore_signal(done);
                 }];
+                [WMPrompts setRefine:nil how:WMRefineNone];      // the prompt was put together inside that call
             }];
             dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(150 * NSEC_PER_SEC)));
             if (got.count) answered++;
@@ -531,9 +545,11 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
             [WMPrompts setTestHour:-1];
             [WMPrompts setReplyCount:0];
             [report appendFormat:@"=== %@ | %@ | %@%@ | %.0f s%@\n%@\n\n", label, name, longer ? @"long" : @"short",
-             [NSString stringWithFormat:@"%@%@%@", testBrief ? @" | test brief" : @"",
+             [NSString stringWithFormat:@"%@%@%@%@", testBrief ? @" | test brief" : @"",
               hour >= 0 ? [NSString stringWithFormat:@" | told it is %ld:30", (long)hour] : @"",
-              count > 0 ? [NSString stringWithFormat:@" | %ld asked for, %lu came", (long)count, (unsigned long)got.count] : @""],
+              count > 0 ? [NSString stringWithFormat:@" | %ld asked for, %lu came", (long)count, (unsigned long)got.count] : @"",
+              refineHow == WMRefineShorter ? @" | second round, shorter" : refineHow == WMRefineBolder ? @" | second round, bolder"
+              : refineHow == WMRefineLike ? @" | second round, more like it" : @""],
              CFAbsoluteTimeGetCurrent() - t0,
              typed.length ? [@" | typed: " stringByAppendingString:typed] : @"",
              got.count ? [got componentsJoinedByString:@"\n"]
@@ -775,7 +791,8 @@ static NSArray<NSData *> *gLiveFrames;      // the last live capture, shrunk JPE
     for (NSString *a in [args componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]])
         if (a.length) [parts addObject:a];
     NSArray<NSString *> *known = @[ @"plusPalette", @"plusGlass", @"plusGlassBlur", @"plusGlassClear", @"plusGlassSystem",
-                                    @"plusTapWrites", @"plusReplyCount", @"plusVibeOrder" ];
+                                    @"plusTapWrites", @"plusReplyCount", @"plusVibeOrder", @"plusGlassAuto", @"plusStayOpen",
+                                    @"plusFavourites" ];
     if (parts.count != 2 || ![known containsObject:parts[0]]) {
         [self _log:[@"set: needs one of these and a number: " stringByAppendingString:[known componentsJoinedByString:@", "]]];
         return;

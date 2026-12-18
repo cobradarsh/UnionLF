@@ -1,8 +1,8 @@
 /*  WPStyle.m — how the reply sheet looks, and the order its vibes are shown in.
 
-    Colours: Classic (the purple Wingman look, light or dark with the phone) or one of eight dark palettes the
-    owner picked. Every palette is six colours, dark to accent; the sheet takes its background, chips, borders,
-    second-line text, text and accent from them.
+    Colours: Classic (the purple Wingman look, light or dark with the phone), one of eight dark palettes the
+    owner picked, or one worked out from the SnowBoard icon theme in use. Every palette is six colours, dark to
+    accent; the sheet takes its background, chips, borders, second-line text, text and accent from them.
     Glass: the sheet's background can be a pane of glass over the app, the way iOS 26 and 27 draw their sheets:
     what is behind is blurred and tinted with the palette's own dark colour, with a bright rim along the top.
     How strong the blur is and how see-through the pane is are settings. The blur is a backdrop layer with our
@@ -36,15 +36,25 @@ static const WPPalette kWPPalettes[] = {
     { "Teal Rust",    { 0x0A0F14, 0x0F3D3E, 0x2E6F73, 0x7FB3B8, 0xEADCC8, 0xC6601F }, 0x7FB3B8, 0xC6601F, 0xFFFFFF, 0x7FB3B8 },
     { "Emerald Gold", { 0x0B0F0D, 0x1F2A1F, 0x3E5A3F, 0x8CA98C, 0xD9C7A3, 0xB08D57 }, 0x8CA98C, 0xB08D57, 0x0B0F0D, 0xB08D57 },
 };
-static NSInteger const kWPPaletteCount = sizeof(kWPPalettes) / sizeof(kWPPalettes[0]);
+// One more after the fixed ones: the icon theme's own colours (worked out in +reload; Classic stands in when
+// SnowBoard has no icon theme switched on).
+enum {
+    kWPFixedCount = sizeof(kWPPalettes) / sizeof(kWPPalettes[0]),
+    kWPThemeIndex = kWPFixedCount,
+    kWPPaletteCount = kWPFixedCount + 1
+};
+static WPPalette gThemePalette;
+static BOOL gThemeOK;
+static NSString *gThemeTitle;
 
 // How solid chips, cards and the typing box are on a pane of glass (on a plain sheet they are solid).
 static CGFloat const kWPGlassCard  = 0.46;
 static CGFloat const kWPGlassField = 0.40;
 
-static BOOL gLoaded, gGlass, gSystemBlur, gTapWrites;
-static NSInteger gPalette, gReplies, gOrder;
+static BOOL gLoaded, gGlass, gSystemBlur, gTapWrites, gGlassAuto, gStayOpen, gFavourites;
+static NSInteger gPalette, gReplies, gOrder;      // gPalette: the one in use (Classic when the theme one cannot be had)
 static CGFloat gBlur, gClear;
+static CGFloat gBehind = -1;                      // how bright the screen behind the sheet is; below 0 = not known
 
 static UIColor *WPColour(uint32_t rgb, CGFloat alpha) {
     return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0 green:((rgb >> 8) & 0xFF) / 255.0
@@ -64,6 +74,29 @@ static uint32_t WPBlend(uint32_t a, uint32_t b, CGFloat t) {
     return out;
 }
 
+static CGFloat WPLuminance(uint32_t rgb) {
+    CGFloat c[3] = { ((rgb >> 16) & 0xFF) / 255.0, ((rgb >> 8) & 0xFF) / 255.0, (rgb & 0xFF) / 255.0 };
+    for (int i = 0; i < 3; i++) c[i] = c[i] <= 0.04045 ? c[i] / 12.92 : pow((c[i] + 0.055) / 1.055, 2.4);
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+static CGFloat WPContrast(uint32_t a, uint32_t b) {
+    CGFloat x = WPLuminance(a), y = WPLuminance(b);
+    return (MAX(x, y) + 0.05) / (MIN(x, y) + 0.05);
+}
+
+// A dark palette from the one colour that makes an icon theme what it is (Miso Noir's gold, say): a near-black
+// with a breath of that colour for the sheet, deeper shades of it for chips and borders, a warm white for text,
+// the colour itself for the picked chip. A dull key colour is lifted until it reads on the dark sheet.
+static void WPThemePaletteFrom(uint32_t key) {
+    for (int i = 0; i < 12 && WPLuminance(key) < 0.22; i++) key = WPBlend(key, 0xFFFFFF, 0.12);
+    uint32_t bg = WPBlend(0x000000, key, 0.055), card = WPBlend(0x000000, key, 0.15), stroke = WPBlend(0x000000, key, 0.42);
+    uint32_t sub = WPBlend(key, 0xD8D8D8, 0.45), text = WPBlend(0xFFFFFF, key, 0.10);
+    uint32_t link = key;
+    for (int i = 0; i < 12 && WPContrast(link, bg) < 5.0; i++) link = WPBlend(link, 0xFFFFFF, 0.12);
+    gThemePalette = (WPPalette){ "Icon theme", { bg, card, stroke, sub, text, key }, sub, key,
+                                 WPContrast(0x000000, key) >= WPContrast(0xFFFFFF, key) ? bg : 0xFFFFFF, link };
+}
+
 static NSNumber *WPNumber(NSString *key) {
     id v = [[WMSettings shared] plusValueForKey:key];
     return [v isKindOfClass:[NSNumber class]] ? v : nil;
@@ -77,11 +110,20 @@ static void WPSave(NSString *key, id value) {
 + (void)reload {
     gLoaded = YES;
     NSNumber *v;
-    v = WPNumber(@"plusPalette");      gPalette = v ? MAX(0, MIN(kWPPaletteCount - 1, v.integerValue)) : 0;
+    uint32_t key = 0;
+    NSString *themeName = nil;
+    gThemeOK = [WPLook iconThemeKey:&key name:&themeName];
+    gThemeTitle = themeName.length ? [themeName copy] : nil;
+    if (gThemeOK) WPThemePaletteFrom(key);
+    v = WPNumber(@"plusPalette");      gPalette = v ? MAX((NSInteger)0, MIN((NSInteger)kWPPaletteCount - 1, v.integerValue)) : 0;
+    if (gPalette == kWPThemeIndex && !gThemeOK) gPalette = 0;       // the theme was switched off: Classic until it is back
     v = WPNumber(@"plusGlass");        gGlass = v ? v.boolValue : YES;
     v = WPNumber(@"plusGlassBlur");    gBlur = v ? MAX(0.0, MIN(1.0, v.doubleValue)) : 0.6;
     v = WPNumber(@"plusGlassClear");   gClear = v ? MAX(0.0, MIN(1.0, v.doubleValue)) : 0.35;
     v = WPNumber(@"plusGlassSystem");  gSystemBlur = v ? v.boolValue : NO;
+    v = WPNumber(@"plusGlassAuto");    gGlassAuto = v ? v.boolValue : YES;
+    v = WPNumber(@"plusStayOpen");     gStayOpen = v ? v.boolValue : NO;
+    v = WPNumber(@"plusFavourites");   gFavourites = v ? v.boolValue : YES;
     v = WPNumber(@"plusTapWrites");    gTapWrites = v ? v.boolValue : YES;
     v = WPNumber(@"plusReplyCount");   gReplies = (v && v.integerValue == 3) ? 3 : 5;
     v = WPNumber(@"plusVibeOrder");    gOrder = (v && v.integerValue > 0 && v.integerValue < WPVibeOrderCount) ? v.integerValue : 0;
@@ -89,7 +131,12 @@ static void WPSave(NSString *key, id value) {
 
 static const WPPalette *WPNow(void) {
     if (!gLoaded) [WPStyle reload];
-    return &kWPPalettes[gPalette];
+    return gPalette == kWPThemeIndex ? &gThemePalette : &kWPPalettes[gPalette];
+}
+static const WPPalette *WPPaletteAt(NSInteger index) {     // nil: no such palette (or no icon theme to make one from)
+    WPNow();
+    if (index == kWPThemeIndex) return gThemeOK ? &gThemePalette : NULL;
+    return (index >= 0 && index < kWPFixedCount) ? &kWPPalettes[index] : NULL;
 }
 
 #pragma mark - colours
@@ -97,18 +144,22 @@ static const WPPalette *WPNow(void) {
 + (NSInteger)paletteCount { return kWPPaletteCount; }
 + (NSInteger)palette { WPNow(); return gPalette; }
 + (void)setPalette:(NSInteger)index {
-    if (index < 0 || index >= kWPPaletteCount) return;
+    if (!WPPaletteAt(index)) return;
     WPSave(@"plusPalette", @(index));
     [self reload];
 }
+// The icon-theme palette goes by the theme's own name; "" = there is no such palette to offer right now.
 + (NSString *)paletteName:(NSInteger)index {
-    if (index < 0 || index >= kWPPaletteCount) return @"";
-    return [NSString stringWithUTF8String:kWPPalettes[index].name] ?: @"";
+    const WPPalette *p = WPPaletteAt(index);
+    if (!p) return @"";
+    if (index == kWPThemeIndex && gThemeTitle.length) return gThemeTitle;
+    return [NSString stringWithUTF8String:p->name] ?: @"";
 }
 + (NSArray<UIColor *> *)paletteColours:(NSInteger)index {
     NSMutableArray<UIColor *> *out = [NSMutableArray array];
-    if (index < 0 || index >= kWPPaletteCount) return out;
-    for (int i = 0; i < 6; i++) [out addObject:WPColour(kWPPalettes[index].given[i], 1)];
+    const WPPalette *p = WPPaletteAt(index);
+    if (!p) return out;
+    for (int i = 0; i < 6; i++) [out addObject:WPColour(p->given[i], 1)];
     return out;
 }
 // Every palette but Classic is a dark one, whatever the phone is set to.
@@ -159,6 +210,23 @@ static const WPPalette *WPNow(void) {
 + (void)setGlass:(BOOL)on            { WPSave(@"plusGlass", @(on)); [self reload]; }
 + (void)setGlassBlur:(CGFloat)blur   { WPSave(@"plusGlassBlur", @(MAX(0.0, MIN(1.0, blur)))); [self reload]; }
 + (void)setGlassClear:(CGFloat)clear { WPSave(@"plusGlassClear", @(MAX(0.0, MIN(1.0, clear)))); [self reload]; }
++ (BOOL)glassAuto      { WPNow(); return gGlassAuto; }
++ (void)setGlassAuto:(BOOL)on        { WPSave(@"plusGlassAuto", @(on)); [self reload]; }
++ (void)setBehind:(CGFloat)brightness { gBehind = brightness < 0 ? -1 : MIN(1.0, brightness); }
++ (CGFloat)behind { return gBehind; }
+
+// How solid the tint over the blur is. By hand: what the see-through slider says. By itself: as clear as the screen
+// behind allows. The sheet dims that screen to 72 % of itself; light text wants what is under it no brighter than
+// about 30 % grey, dark text (Classic on a light phone) no darker than about 74 %. So a dark chat gets a clear
+// pane, a white profile page a more solid one, and the words read either way.
++ (CGFloat)tintOnLight:(BOOL)light clear:(CGFloat)clear {
+    WPNow();
+    if (!gGlassAuto) return MAX(0.06, MIN(0.96, 1 - clear));
+    CGFloat seen = 0.72 * (gBehind < 0 ? 0.6 : gBehind), need = 0;
+    if (light) { if (seen < 0.74) need = (0.74 - seen) / (1 - seen); }
+    else       { if (seen > 0.30) need = (seen - 0.30) / (seen - 0.08); }
+    return MAX(0.34, MIN(0.90, need + 0.04));
+}
 
 #pragma mark - writing
 
@@ -166,6 +234,8 @@ static const WPPalette *WPNow(void) {
 + (void)setTapWrites:(BOOL)on { WPSave(@"plusTapWrites", @(on)); [self reload]; }
 + (NSInteger)replyCount { WPNow(); return gReplies; }
 + (void)setReplyCount:(NSInteger)count { WPSave(@"plusReplyCount", @(count == 3 ? 3 : 5)); [self reload]; }
++ (BOOL)stayOpen { WPNow(); return gStayOpen; }
++ (void)setStayOpen:(BOOL)on { WPSave(@"plusStayOpen", @(on)); [self reload]; }
 
 #pragma mark - the order of the vibes
 
@@ -240,12 +310,29 @@ static const WPPalette *WPNow(void) {
     return modes;
 }
 
++ (BOOL)favourites { WPNow(); return gFavourites; }
++ (void)setFavourites:(BOOL)on { WPSave(@"plusFavourites", @(on)); [self reload]; }
+
+// Which vibes go on top when the rest is folded away: the first of my own order or of the last used when one of
+// those is the order picked, otherwise the most used (the built-in order breaks ties, so a new install shows
+// the first vibes of the list).
++ (NSArray<NSNumber *> *)favouritesFrom:(NSArray<NSNumber *> *)modes {
+    WPVibeOrder order = [self vibeOrder];
+    if (order != WPVibeOrderCustom && order != WPVibeOrderRecent) order = WPVibeOrderMostUsed;
+    return [self arrange:modes order:order];
+}
+
 + (NSString *)diagnostics {
     WPNow();
-    return [NSString stringWithFormat:@"palette %@; glass %@, blur %d%%, see-through %d%%; a tap on a vibe %@; %ld replies; "
-            @"vibes in order: %@", [self paletteName:gPalette], gGlass ? (gSystemBlur ? @"on (system material)" : @"on") : @"off",
-            (int)lround(gBlur * 100), (int)lround(gClear * 100), gTapWrites ? @"writes" : @"only picks it", (long)gReplies,
-            [self orderName:(WPVibeOrder)gOrder]];
+    return [NSString stringWithFormat:@"palette %@%@; glass %@, blur %d%%, see-through %@; a tap on a vibe %@; %ld replies; "
+            @"vibes in order: %@; favourites on top: %@; after a copy the sheet %@",
+            [self paletteName:gPalette], gThemeOK ? @"" : @" (no icon theme found)",
+            gGlass ? (gSystemBlur ? @"on (system material)" : @"on") : @"off", (int)lround(gBlur * 100),
+            gGlassAuto ? [NSString stringWithFormat:@"by itself (behind: %@)",
+                          gBehind < 0 ? @"not known" : [NSString stringWithFormat:@"%d%% bright", (int)lround(gBehind * 100)]]
+                       : [NSString stringWithFormat:@"%d%%", (int)lround(gClear * 100)],
+            gTapWrites ? @"writes" : @"only picks it", (long)gReplies, [self orderName:(WPVibeOrder)gOrder],
+            gFavourites ? @"yes" : @"no", gStayOpen ? @"stays open" : @"closes"];
 }
 
 @end
@@ -367,7 +454,8 @@ static id WPFilter(NSString *type) {
     _system.hidden = own;
     _system.effect = own ? nil : [UIBlurEffect effectWithStyle:[WPStyle forcesDark] ? UIBlurEffectStyleSystemUltraThinMaterialDark
                                                                                       : UIBlurEffectStyleSystemUltraThinMaterial];
-    CGFloat tint = MAX(0.06, MIN(0.96, 1 - clear));
+    BOOL light = ![WPStyle forcesDark] && self.traitCollection.userInterfaceStyle != UIUserInterfaceStyleDark;
+    CGFloat tint = [WPStyle tintOnLight:light clear:clear];
     _tint.backgroundColor = [base colorWithAlphaComponent:tint];
     _engine = own ? [NSString stringWithFormat:@"own blur, radius %.0f, tint %.2f", (double)radius, (double)tint]
                   : [NSString stringWithFormat:@"system material, tint %.2f", (double)tint];

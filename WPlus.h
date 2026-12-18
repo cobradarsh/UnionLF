@@ -80,6 +80,7 @@
 + (UIColor *)countColor;                         // for the frame count written on the capturing disc
 + (CGFloat)bubbleAlpha;                          // 1 = solid; from the transparency setting
 + (NSString *)themeName;                         // the theme the look was taken from, or nil (classic)
++ (BOOL)iconThemeKey:(uint32_t *)key name:(NSString **)name;   // the icon theme's own colour, whatever the bubble wears
 + (NSString *)diagnostics;                       // one line for the self-test log
 @end
 
@@ -126,11 +127,18 @@ typedef NS_ENUM(NSInteger, WPVibeOrder) {
 + (CGFloat)glassClear;                           // 0 to 1: how see-through the pane is
 + (void)setGlassClear:(CGFloat)clear;
 + (BOOL)glassSystem;                             // use the system's material in place of our own blur
++ (BOOL)glassAuto;                               // the see-through is set by how bright the app behind is
++ (void)setGlassAuto:(BOOL)on;
++ (void)setBehind:(CGFloat)brightness;           // of the screen the sheet lies over, 0 to 1 (below 0: not known)
++ (CGFloat)behind;
++ (CGFloat)tintOnLight:(BOOL)light clear:(CGFloat)clear;   // how solid the pane's tint is, by the settings above
 // writing
 + (BOOL)tapWrites;                               // a tap on a vibe writes the replies at once
 + (void)setTapWrites:(BOOL)on;
 + (NSInteger)replyCount;                         // 5, or 3
 + (void)setReplyCount:(NSInteger)count;
++ (BOOL)stayOpen;                                // the sheet stays up after a reply is copied
++ (void)setStayOpen:(BOOL)on;
 // the order of the vibes
 + (WPVibeOrder)vibeOrder;
 + (void)setVibeOrder:(WPVibeOrder)order;
@@ -139,6 +147,9 @@ typedef NS_ENUM(NSInteger, WPVibeOrder) {
 + (NSInteger)usesOf:(WMReplyMode)mode;
 + (void)setCustomOrder:(NSArray<NSNumber *> *)modes;
 + (NSArray<NSNumber *> *)arrange:(NSArray<NSNumber *> *)modes order:(WPVibeOrder)order;
++ (BOOL)favourites;                              // a few vibes on top, the rest folded away
++ (void)setFavourites:(BOOL)on;
++ (NSArray<NSNumber *> *)favouritesFrom:(NSArray<NSNumber *> *)modes;   // the given vibes, the ones to show on top first
 + (NSString *)diagnostics;                       // one line for the self-test log
 @end
 
@@ -179,8 +190,8 @@ typedef NS_ENUM(NSInteger, WPVibeOrder) {
 // model (a tap on a vibe gets made-up replies), so its layout and its buttons can be tried without spending credit.
 + (void)selfTestOpen;
 // One step on that made-up sheet ("info", "vibe <name>", "top", "bottom", "scroll <points>", "look", "order", "back",
-// "close", "refresh", "long", "short", "behind <bright|dark|app>"); returns one line of what it found. Numbers and
-// names only. A real sheet is left alone.
+// "close", "refresh", "long", "short", "behind <bright|dark|app>", "all", "cancel", "card <n> copy|open|like|shorter|
+// bolder"); returns one line of what it found. Numbers and names only. A real sheet is left alone.
 + (NSString *)selfTestDo:(NSString *)what;
 + (CGRect)selfTestFrame;                         // where the sheet is on the screen (empty: none is up)
 @end

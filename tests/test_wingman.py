@@ -896,7 +896,8 @@ check("ATS with my own answer typed in: every one of the three carries it",
 check("the prompt no longer takes the order of several screenshots on trust",
       "Should they plainly run the other \"\n         \"way" in _prompts, True)
 # ───────────────────────── 1.0.74: five replies, a tap writes, rows that fill the width, order, glass ─────────────────────────
-print("\n1.0.74: five replies, a tap on a vibe writes, rows that fill the width, the order of the vibes, glass")
+print("\n1.0.74 to 1.0.76: five replies, a tap on a vibe writes, rows that fill the width, the order of the vibes, glass, "
+      "favourites, a moment to cancel, Refine, the sheet staying open, an icon-theme palette")
 _api, _style, _plus, _self = _read("WMAPIClient.m"), _read("WPStyle.m"), _read("WPlus.h"), _read("WPSelfTest.m")
 check("how many replies is asked for per call, three unless set; Phone Convo's cards stay three",
       ("+ (void)setReplyCount:(NSInteger)count" in _prompts,
@@ -915,44 +916,100 @@ check("room: three replies as before, five get five thirds, never past 16000",
 check("the tweak asks for five by default (3 or 5), set inside the reading's completion, right before the call",
       ('gReplies = (v && v.integerValue == 3) ? 3 : 5;' in _style,
        len(re.findall(r"\[WMSettings shared\]\.photoStyleExtra = extra;\s*\[WMPrompts setReplyCount:\[WPStyle replyCount\]\];\s*"
-                      r"\[\[WMAPIClient shared\] generateRepliesWithProvider", _sheet))), (True, 1))
+                      r"\[WMPrompts setRefine:picked how:how\];\s*\[\[WMAPIClient shared\] generateRepliesWithProvider", _sheet))), (True, 1))
 
 _chip_tap = _sheet.split("- (void)_chip:(UIButton *)b {")[1].split("\n}")[0]
-_gen = _sheet.split("- (void)_generate {")[1].split("- (void)_showReplies:")[0]
-check("a tap on a vibe writes at once unless switched off; Photo Opener waits for its style",
-      ("if (![WPStyle tapWrites]) return;" in _chip_tap, "[self _generate];" in _chip_tap,
-       _chip_tap.index("WMReplyModePhotoOpener") < _chip_tap.index("[self _generate];"),
-       "if ([WPStyle tapWrites]) [self _generate];" in _sheet.split("- (void)_photoChip:(UIButton *)b {")[1].split("\n}")[0]),
-      (True, True, True, True))
+_gen = _sheet.split("- (void)_writeHeld:(BOOL)held refine:(NSString *)picked how:(WMRefine)how {")[1].split("- (void)_showReplies:")[0]
+_write = "[self _writeHeld:YES refine:nil how:WMRefineNone];"
+check("a tap on a vibe writes (held back for a moment) unless switched off; Photo Opener waits for its style; the Write "
+      "button is not held back",
+      ("if (![WPStyle tapWrites]) return;" in _chip_tap, _write in _chip_tap,
+       _chip_tap.index("WMReplyModePhotoOpener") < _chip_tap.index(_write),
+       ("if ([WPStyle tapWrites]) " + _write) in _sheet.split("- (void)_photoChip:(UIButton *)b {")[1].split("\n}")[0],
+       "- (void)_generate { [self _writeHeld:NO refine:nil how:WMRefineNone]; }" in _sheet),
+      (True, True, True, True, True))
 check("the same thing asked twice is written once; the Write button only shows when a tap does not write",
       ("if ([_inFlight containsObject:ticket])" in _gen, "[_inFlight addObject:ticket];" in _gen,
        "[self->_inFlight removeObject:ticket];" in _gen, "if (!tapWrites) {" in _sheet), (True, True, True, True))
-check("a use is counted for the order of the vibes, never for a self-test",
-      "if (!_demo) [WPStyle noteUsed:mode];" in _gen, True)
-check("the self-test's sheet never reaches a model: made-up replies before any reading or call, and only it is a demo",
-      (_gen.index("if (_demo) {") < _gen.index("[WMOCR readFrames"), _gen.index("if (_demo) {") < _gen.index("generateRepliesWithProvider"),
-       "return;\n    }\n\n    NSArray<UIImage *> *frames = [_frames copy];" in _gen, _sheet.count("sheet.demo = YES;"),
-       _sheet.count(".demo = YES") + _sheet.count("_demo = YES"),
-       "if (!s.demo) return @\"the sheet that is up is a real one" in _sheet), (True, True, True, 1, 1, True))
+_send = _gen.split("void (^send)(NSString *, NSArray<UIImage *> *) = ^")[1].split("void (^afterHold)")[0]
+check("a use is counted for the order of the vibes when the batch is really sent, never for a self-test or a cancelled tap",
+      ("if (!self->_demo) [WPStyle noteUsed:mode];" in _send, _gen.count("noteUsed"),
+       _send.index("if (self->_heldToken != token) return;") < _send.index("noteUsed")), (True, 1, True))
+check("the self-test's sheet never reaches a model: made-up replies before any call, no reading, no clipboard, and only it is a demo",
+      (_send.index("if (self->_demo) {") < _send.index("generateRepliesWithProvider"),
+       "            return;\n        }\n        @try {" in _send,
+       _gen.index("if (_demo) { afterHold(@\"\", nil); return; }") < _gen.index("[WMOCR readFrames"),
+       "if (!_demo) [WPHost copyToClipboard:txt.text];" in _sheet, _sheet.count("copyToClipboard:"),
+       _sheet.count("sheet.demo = YES;"), _sheet.count(".demo = YES") + _sheet.count("_demo = YES"),
+       "if (!s.demo) return @\"the sheet that is up is a real one" in _sheet), (True, True, True, True, 1, 1, 1, True))
+
+# 1.0.76: the moment to take a slip back
+check("after a tap on a vibe nothing is sent for 1.2 s; Cancel, another vibe or closing the sheet takes the batch back",
+      ("static NSTimeInterval const kWPHoldSeconds = 1.2;" in _sheet,
+       "NSTimeInterval left = held ? kWPHoldSeconds - (CFAbsoluteTimeGetCurrent() - tapped) : 0;" in _gen,
+       "- (void)_cancelHeld { [self _dropHeld:@\"Cancelled. Nothing was sent.\"]; }" in _sheet,
+       _chip_tap.strip().startswith("[self _dropHeld:nil];"), "[self _dropHeld:nil];" in _gen.split("NSDictionary *from")[0],
+       len(re.findall(r"- \(void\)_close \{\s*_heldToken = 0;", _sheet)),
+       _send.strip().split("\n")[1].strip().startswith("if (held) {")), (True, True, True, True, True, 1, True))
+def held_run(events, hold=1.2):
+    """events: (time, what) with what a vibe name, 'cancel' or 'close'; returns the vibes sent, in order."""
+    sent, held = [], None
+    for at, what in sorted(events, key=lambda e: e[0]) + [(1e9, None)]:
+        if held and at - held[0] >= hold: sent.append(held[1]); held = None      # its moment passed: sent
+        if what in ("cancel", "close", None): held = None
+        else: held = (at, what)                                                  # a new tap drops the one held back
+    return sent
+check("held back: one tap is sent; a second vibe inside the moment replaces the first; Cancel and closing send nothing",
+      (held_run([(0, "Rizz")]), held_run([(0, "Rizz"), (0.5, "Banter")]), held_run([(0, "Rizz"), (1.5, "Banter")]),
+       held_run([(0, "Rizz"), (0.8, "cancel")]), held_run([(0, "Rizz"), (1.0, "close")]), held_run([(0, "Rizz"), (2.0, "cancel")])),
+      (["Rizz"], ["Banter"], ["Rizz", "Banter"], [], [], ["Rizz"]))
+
+# 1.0.76: a second round on one reply
+check("Refine: three ways under a card, in the vibe and length that reply was written in, never for call cards, not held back",
+      ('NSArray<NSString *> *ways = @[ @"More like this", @"Shorter", @"Bolder" ];' in _sheet,
+       "b.tag = index * 10 + (k + 1);" in _sheet, "WMRefine how = (WMRefine)(b.tag % 10);" in _sheet,
+       "[self _writeHeld:NO refine:picked how:how];" in _sheet,
+       'WMReplyMode mode = from ? (WMReplyMode)[from[@"mode"] integerValue] : _mode;' in _gen,
+       'WMReplyLength length = from ? (WMReplyLength)[from[@"length"] integerValue] : _length;' in _gen,
+       "BOOL open = !note && [_refineOpen isEqualToString:r];" in _sheet,
+       re.findall(r"typedef NS_ENUM\(NSInteger, WMRefine\) \{ (.*?) \};", _header)),
+      (True, True, True, True, True, True, True, ["WMRefineNone = 0, WMRefineLike, WMRefineShorter, WMRefineBolder"]))
+check("the second round is put into the prompt only for the one call it belongs to",
+      (len(re.findall(r"completion:finish\];\s*\} @catch \(id e\) \{.*?\}\s*\[WMPrompts setRefine:nil how:WMRefineNone\];", _send, re.S)),
+       "if (gWMRefine.length && !notes) {" in _prompts, "<<<\\n%@\\n>>>" in _prompts,
+       _self.index("[WMPrompts setRefine:refineText how:refineHow];") < _self.index("[WMPrompts setRefine:nil how:WMRefineNone];")),
+      (1, True, True, True))
+check("MatchME and Rizz hand the fourth and the fifth reply a job, outside their briefs (which still read right for three)",
+      ("The FOURTH is built on a contrast" in _prompts, "The FIFTH lets one true note through" in _prompts,
+       "if (count < 5) return nil;" in _prompts, "FOURTH" in _brief("WMReplyModeMatchMe"), "FOURTH" in _brief("WMReplyModeRizz")),
+      (True, True, True, False, False))
+
+# 1.0.76: keep the sheet open after a copy
+check("after a copy the sheet closes, or stays open when that is set (the card is then marked as copied)",
+      ("if ([WPStyle stayOpen]) {" in _sheet, 'gStayOpen = v ? v.boolValue : NO;' in _style,
+       '[_copiedReply isEqualToString:r] ? @"Copied ✓" : @"Tap to copy"' in _sheet), (True, True, True))
 check("the new self-test commands run with Settings in front only",
       [('if (![self _settingsInFront:@"%s"]) return;' % c) in _self for c in ("sheet", "sheetdo", "sheetshot", "set")], [True] * 4)
 check("'set' only takes the sheet's look settings",
       re.search(r'NSArray<NSString \*> \*known = @\[(.*?)\];', _self, re.S).group(1).replace("\n", " ").split() ==
       ['@"plusPalette",', '@"plusGlass",', '@"plusGlassBlur",', '@"plusGlassClear",', '@"plusGlassSystem",', '@"plusTapWrites",',
-       '@"plusReplyCount",', '@"plusVibeOrder"'], True)
+       '@"plusReplyCount",', '@"plusVibeOrder",', '@"plusGlassAuto",', '@"plusStayOpen",', '@"plusFavourites"'], True)
 
 # rows that fill the width: a mirror of -[WPSheet _fillRows:at:width:rowHeight:counted:]
-def fill_rows(widths, W=430.0, m=20.0, gap=8.0, squeeze=8.0):
+def row_end(widths, i, avail, gap=8.0, squeeze=8.0):       # -[WPSheet _rowEnd:from:avail:used:]
+    j, used, n = i, 0.0, len(widths)
+    while j < n:
+        total = used + (gap if j > i else 0) + min(widths[j], avail)
+        if j > i and total - squeeze * (j - i + 1) > avail: break
+        used, j = total, j + 1
+    return j, used
+def fill_rows(widths, W=430.0, m=20.0, gap=8.0, last_fill=0.7):
     avail, rows, i, n = W - 2 * m, [], 0, len(widths)
     while i < n:
-        j, used = i, 0.0
-        while j < n:
-            total = used + (gap if j > i else 0) + min(widths[j], avail)
-            if j > i and total - squeeze * (j - i + 1) > avail: break
-            used, j = total, j + 1
+        j, used = row_end(widths, i, avail)
         extra = avail - used
         last = (j == n)
-        if extra > 0 and last and used < avail * 0.7: extra = 0
+        if extra > 0 and last and used < avail * last_fill: extra = 0
         each, x, row = extra / (j - i), m, []
         for k in range(i, j):
             w = min(widths[k], avail) + each
@@ -989,11 +1046,91 @@ for _trial in range(300):
 check("rows of chips: order kept, every row but a short last one ends at the right edge, gaps of 8, no chip loses more than 8",
       (sorted(set(_bad)), _full > _rows_seen * 0.8), ([], True))
 _fill = _sheet.split("- (CGFloat)_fillRows:")[1].split("\n}")[0]
-check("the sheet lays its vibe and photo-style chips out that way",
-      ("if (j > i && total - squeeze * (CGFloat)(j - i + 1) > avail) break;" in _fill,
-       "if (extra > 0 && lastRow && used < avail * 0.7) extra = 0;" in _fill,
+_rowend = _sheet.split("- (NSUInteger)_rowEnd:")[1].split("\n}")[0]
+check("the sheet lays its vibe, favourite and photo-style chips out that way",
+      ("if (j > i && total - squeeze * (CGFloat)(j - i + 1) > avail) break;" in _rowend,
+       "NSUInteger j = [self _rowEnd:all from:i avail:avail used:&used];" in _fill,
+       "if (extra > 0 && lastRow && used < avail * lastFill) extra = 0;" in _fill,
        "CGFloat right = (k == j - 1 && extra != 0) ? m + avail : x + w;" in _fill,
-       _sheet.count("[self _fillRows:")), (True, True, True, 2))
+       _sheet.count("[self _fillRows:"), _sheet.count("lastFill:0.7]"), _sheet.count("lastFill:0.5]")), (True, True, True, True, 3, 2, 1))
+
+# 1.0.76: favourites on top, the rest folded away
+def favourites(ranked, widths, W=430.0, most=14, rows=3):        # -[WPSheet _favouriteStrip:width:into:]
+    cand, end = ranked[:most], 0
+    w = [widths[v] for v in cand]
+    for _ in range(rows):
+        if end >= len(w): break
+        end, _used = row_end(w, end, W - 40)
+    return cand[:end]
+_fw = {"v%d" % i: float(70 + (i * 37) % 120) for i in range(62)}
+_fav = favourites(list(_fw), _fw)
+_frows = fill_rows([_fw[v] for v in _fav], last_fill=0.5)
+check("favourites: the first of the ranking, as many as fill three rows, every row ending at the right edge",
+      (_fav == list(_fw)[:len(_fav)], len(_frows), 6 <= len(_fav) <= 14, [e != 0 for _r, e in _frows]), (True, 3, True, [True] * 3))
+check("with few vibes there are fewer rows and never more chips than vibes",
+      (favourites(["a", "b"], {"a": 80.0, "b": 90.0}), len(favourites(list(_fw), _fw, W=320.0)) <= 14), (["a", "b"], True))
+check("which vibes are favourites: my order or the last used when that is the order picked, otherwise the most used",
+      ("if (order != WPVibeOrderCustom && order != WPVibeOrderRecent) order = WPVibeOrderMostUsed;" in _style,
+       "if (!_favRanked) _favRanked = [WPStyle favouritesFrom:WPAllModes()];" in _sheet,
+       "if (made.count == 14) break;" in _sheet, "for (NSInteger row = 0; row < 3 && end < made.count; row++)" in _sheet,
+       "if (!folded || _allOpen) {" in _sheet, 'gFavourites = v ? v.boolValue : YES;' in _style,
+       _sheet.count("_favRanked = nil;") + _sheet.count("s.favRanked = nil;")), (True, True, True, True, True, True, 2))
+
+# 1.0.76: the glass sets its own see-through; a palette from the icon theme
+def tint(behind, light=False, auto=True, clear=0.35):           # +[WPStyle tintOnLight:clear:]
+    if not auto: return max(0.06, min(0.96, 1 - clear))
+    seen, need = 0.72 * (0.6 if behind < 0 else behind), 0.0
+    if light:
+        if seen < 0.74: need = (0.74 - seen) / (1 - seen)
+    elif seen > 0.30: need = (seen - 0.30) / (seen - 0.08)
+    return max(0.34, min(0.90, need + 0.04))
+def under_text(behind, light=False):                            # what lies under the words, 0 black to 1 white
+    a = tint(behind, light)
+    return (1 - a) * 0.72 * behind + a * (1.0 if light else 0.08)
+check("the glass by itself: clear over a dark screen, more solid over a bright one, and never brighter than a mid grey "
+      "under light text (never darker than a light grey under dark text)",
+      (round(tint(0.05), 2), round(tint(1.0), 2), tint(0.3) < tint(0.7) < tint(1.0),
+       all(under_text(b / 20.0) <= 0.31 for b in range(21)), all(under_text(b / 20.0, True) >= 0.70 for b in range(21)),
+       round(tint(0.5, auto=False), 2)), (0.34, 0.7, True, True, True, 0.65))
+check("WPStyle works the tint out that way, from the newest captured screen",
+      ("CGFloat seen = 0.72 * (gBehind < 0 ? 0.6 : gBehind), need = 0;" in _style,
+       "else       { if (seen > 0.30) need = (seen - 0.30) / (seen - 0.08); }" in _style,
+       "return MAX(0.34, MIN(0.90, need + 0.04));" in _style,
+       "- (void)_measureBehind { [WPStyle setBehind:WPBrightness(_frames.lastObject, 0.12)]; }" in _sheet,
+       'gGlassAuto = v ? v.boolValue : YES;' in _style), (True, True, True, True, True))
+def _lum(h):
+    def f(c): c /= 255.0; return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * f(int(h[0:2], 16)) + 0.7152 * f(int(h[2:4], 16)) + 0.0722 * f(int(h[4:6], 16))
+def _contrast(a, b):
+    x, y = sorted((_lum(a), _lum(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+def _hex(v): return "%06X" % v
+def _blend(a, b, t):
+    return sum(int(round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * t)) << s for s in (16, 8, 0))
+def theme_palette(key):                                         # WPThemePaletteFrom
+    for _ in range(12):
+        if _lum(_hex(key)) >= 0.22: break
+        key = _blend(key, 0xFFFFFF, 0.12)
+    bg, card, text = _blend(0, key, 0.055), _blend(0, key, 0.15), _blend(0xFFFFFF, key, 0.10)
+    sub, link = _blend(key, 0xD8D8D8, 0.45), key
+    for _ in range(12):
+        if _contrast(_hex(link), _hex(bg)) >= 5.0: break
+        link = _blend(link, 0xFFFFFF, 0.12)
+    on = bg if _contrast("000000", _hex(key)) >= _contrast("FFFFFF", _hex(key)) else 0xFFFFFF
+    return bg, card, sub, text, key, on, link
+_bad_keys = []
+for _key in (0xD4AF37, 0xC9A227, 0x7C5CFF, 0x202020, 0xFFFFFF, 0x0A84FF, 0xE4572E, 0x3D4337, 0x00FF88, 0x101060):
+    bg, card, sub, text, acc, on, link = [_hex(c) for c in theme_palette(_key)]
+    if (_contrast(text, bg) < 7 or _contrast(text, card) < 6 or _contrast(on, acc) < 3.9 or _contrast(link, bg) < 4.5
+            or _contrast(sub, bg) < 4.5 or _lum(bg) > 0.02): _bad_keys.append(_hex(_key))
+check("a palette worked out from an icon theme's colour reads, whatever that colour is (gold, purple, near black, white…)",
+      _bad_keys, [])
+check("the icon-theme palette comes after the fixed ones, is offered only while a theme is switched on, and Classic stands in otherwise",
+      ("kWPThemeIndex = kWPFixedCount," in _style, "if (gPalette == kWPThemeIndex && !gThemeOK) gPalette = 0;" in _style,
+       "if (index == kWPThemeIndex) return gThemeOK ? &gThemePalette : NULL;" in _style,
+       "if ([WPStyle paletteName:i].length == 0) continue;" in _sheet,
+       "gFound = YES; gThemed = wanted;" in _read("WPLook.m")), (True, True, True, True, True))
+
 
 # the order of the vibes: a mirror of +[WPStyle arrange:order:]
 def arrange(modes, order, stats=None, saved=None):
@@ -1034,12 +1171,6 @@ check("Classic and the eight palettes, each with its six colours as given",
        ("Mocha",        ["1A120E", "3A2418", "6B4A2E", "A88462", "D5C4AE", "4A4A46"]),
        ("Teal Rust",    ["0A0F14", "0F3D3E", "2E6F73", "7FB3B8", "EADCC8", "C6601F"]),
        ("Emerald Gold", ["0B0F0D", "1F2A1F", "3E5A3F", "8CA98C", "D9C7A3", "B08D57"])])
-def _lum(h):
-    def f(c): c /= 255.0; return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-    return 0.2126 * f(int(h[0:2], 16)) + 0.7152 * f(int(h[2:4], 16)) + 0.0722 * f(int(h[4:6], 16))
-def _contrast(a, b):
-    x, y = sorted((_lum(a), _lum(b)), reverse=True)
-    return (x + 0.05) / (y + 0.05)
 _roles = re.findall(r'\{ "[A-Za-z ]+",\s*\{ (0x[0-9A-F]{6}), (0x[0-9A-F]{6}),[^}]*, (0x[0-9A-F]{6}), 0x[0-9A-F]{6} \}, '
                     r'(0x[0-9A-F]{6}), (0x[0-9A-F]{6}), (0x[0-9A-F]{6}), (0x[0-9A-F]{6}) \}', _style)
 check("every palette reads: text on the sheet and on a chip, the word on a picked chip, the accent as text "

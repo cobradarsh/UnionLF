@@ -36,7 +36,7 @@ static WPRGB WPPixel(const uint8_t *p) {
     return (WPRGB){ MIN(1, p[0] / 255.0 / a), MIN(1, p[1] / 255.0 / a), MIN(1, p[2] / 255.0 / a) };
 }
 
-static BOOL gLoaded, gThemed;
+static BOOL gLoaded, gThemed, gFound;    // gFound: an icon theme's colours were read; gThemed: the bubble wears them
 static WPRGB gLine0, gLine1, gFill0, gFill1, gInner0, gInner1, gEdge;   // line: top left to bottom right
 static UIImage *gOwnIcon;                // the theme's own Wingman icon, when it has one
 static NSString *gThemeName, *gNote;
@@ -173,9 +173,9 @@ static UIBezierPath *WPWing(void) {
 @implementation WPLook
 
 + (void)reload {
-    gLoaded = YES; gThemed = NO; gOwnIcon = nil; gThemeName = nil;
+    gLoaded = YES; gThemed = NO; gFound = NO; gOwnIcon = nil; gThemeName = nil;
     gNote = @"classic look (theme matching is off)";
-    if (![WMSettings shared].plusBubbleThemed) return;
+    BOOL wanted = [WMSettings shared].plusBubbleThemed;     // the sheet's icon-theme palette reads the colours either way
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *root = WPRoot();
     NSDictionary *prefs = nil;
@@ -222,9 +222,10 @@ static UIBezierPath *WPWing(void) {
         }
         NSString *kind = nil;
         if (!ref || !WPReadColours(ref, &kind)) continue;
-        gThemed = YES; gOwnIcon = own;
+        gFound = YES; gThemed = wanted; gOwnIcon = wanted ? own : nil;
         gThemeName = [theme.lastPathComponent stringByDeletingPathExtension];
-        gNote = [NSString stringWithFormat:@"theme '%@', colours from %@ (%@): line %@ to %@, fill %@", gThemeName, from,
+        gNote = [NSString stringWithFormat:@"%@theme '%@', colours from %@ (%@): line %@ to %@, fill %@",
+                 wanted ? @"" : @"classic look (theme matching is off); ", gThemeName, from,
                  kind, WPHexText(gLine0), WPHexText(gLine1), WPHexText(gFill0)];
         return;
     }
@@ -283,6 +284,19 @@ static UIBezierPath *WPWing(void) {
 + (NSString *)themeName {
     if (!gLoaded) [self reload];
     return gThemed ? gThemeName : nil;
+}
+
+// The colour that makes the icon theme in use what it is: its line colour, or its fill where that is the brighter
+// of the two. For the reply sheet's icon-theme palette. NO when SnowBoard has no icon theme switched on.
++ (BOOL)iconThemeKey:(uint32_t *)key name:(NSString **)name {
+    if (!gLoaded) [self reload];
+    if (!gFound) return NO;
+    WPRGB line = WPMix(gLine0, gLine1, 0.5);
+    WPRGB pick = WPLum(line) >= WPLum(gFill0) ? line : gFill0;
+    if (key) *key = ((uint32_t)lround(MAX(0, MIN(1, pick.r)) * 255) << 16) | ((uint32_t)lround(MAX(0, MIN(1, pick.g)) * 255) << 8)
+                  | (uint32_t)lround(MAX(0, MIN(1, pick.b)) * 255);
+    if (name) *name = gThemeName;
+    return YES;
 }
 
 + (NSString *)diagnostics {

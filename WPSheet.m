@@ -9,7 +9,7 @@
 #import "WPlus.h"
 #import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.75";
+NSString *const kWPVersion = @"1.0.76";
 
 // ── palette: Classic is the Android Wingman look (purple accent, deep-night sheet / clean light sheet). The other
 // palettes, and how see-through chips and cards are on a pane of glass, are WPStyle's business (WPStyle.m).
@@ -100,6 +100,37 @@ static NSString *WPContextHint(WMReplyMode mode) {
         case WMReplyModeGreetings:     return @"Something about her day (optional)…";
         default:                       return @"Context (optional): the situation, what I want to say…";
     }
+}
+
+// How bright a picture is, 0 to 1, from the given fraction of its height down: half its mean, half where its
+// brightest tenth starts, so a white page with dark writing on it still counts as bright. Below 0: no picture.
+static CGFloat WPBrightness(UIImage *img, CGFloat fromFraction) {
+    enum { BW = 24, BH = 52 };
+    if (!img.CGImage) return -1;
+    uint8_t px[BW * BH * 4];
+    memset(px, 0, sizeof(px));
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(px, BW, BH, 8, BW * 4, cs,
+                                             (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return -1;
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationLow);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, BW, BH), img.CGImage);       // row 0 of px is the top of the picture
+    CGContextRelease(ctx);
+    int first = (int)lround(MAX(0.0, MIN(0.9, fromFraction)) * BH), hist[32] = { 0 }, n = 0;
+    double sum = 0;
+    for (int row = first; row < BH; row++)
+        for (int col = 0; col < BW; col++) {
+            const uint8_t *p = px + (row * BW + col) * 4;
+            double l = (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) / 255.0;
+            sum += l;
+            hist[MIN(31, (int)(l * 32))]++;
+            n++;
+        }
+    if (n == 0) return -1;
+    int seen = 0, bin = 31;
+    for (; bin > 0; bin--) { seen += hist[bin]; if (seen * 10 >= n) break; }
+    return (CGFloat)(0.5 * sum / n + 0.5 * (bin + 0.5) / 32.0);
 }
 
 // The built-in lists as arrays (WPStyle puts them in the order picked in Settings), and a chip's words.
@@ -670,12 +701,14 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 
     // ── colours: Classic and the dark palettes, the one in use ringed
     y = [self _head:@"Colours" at:y];
-    CGFloat tw = 78, th = 102, gap = 10, x = 0;
+    CGFloat tw = 78, th = 102, gap = 10, x = 0, nowX = 0;
     NSInteger now = [WPStyle palette], count = [WPStyle paletteCount];
     UIScrollView *strip = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y, W, th)];
     strip.showsHorizontalScrollIndicator = NO;
     strip.contentInset = UIEdgeInsetsMake(0, m, 0, m);
     for (NSInteger i = 0; i < count; i++) {
+        if ([WPStyle paletteName:i].length == 0) continue;        // no icon theme switched on: nothing to build it from
+        if (i == now) nowX = x;
         UIButton *tile = [UIButton buttonWithType:UIButtonTypeCustom];
         tile.frame = CGRectMake(x, 0, tw, th);
         tile.tag = i;
@@ -701,7 +734,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     }
     strip.contentSize = CGSizeMake(MAX(0, x - gap), th);
     CGFloat farthest = MAX(-m, strip.contentSize.width - W + m);              // the palette in use is in sight
-    CGFloat centred = (CGFloat)now * (tw + gap) - (W - tw) / 2;
+    CGFloat centred = nowX - (W - tw) / 2;
     strip.contentOffset = CGPointMake(MAX(-m, MIN(farthest, centred)), 0);
     [_content addSubview:strip];
     y += th + 16;
@@ -709,14 +742,18 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     // ── the background: a pane of glass over the app, or the plain sheet
     y = [self _head:@"Background" at:y];
     y = [self _switch:@"Glass background" on:[WPStyle glass] action:@selector(_glassChanged:) at:y];
+    y = [self _switch:@"Set the see-through by what is behind" on:[WPStyle glassAuto] action:@selector(_glassAutoChanged:) at:y];
     _blurLabel = [[UILabel alloc] init];
     _blur = [self _slider:[WPStyle glassBlur] label:_blurLabel at:y];
     y += 64;
     _clearLabel = [[UILabel alloc] init];
     _clear = [self _slider:[WPStyle glassClear] label:_clearLabel at:y];
+    _clear.enabled = [WPStyle glass] && ![WPStyle glassAuto];     // by itself: the slider has no say
+    _clear.alpha = _clear.enabled ? 1 : 0.4;
     y += 60;
     [self _glassLabels];
-    y = [self _note:@"The glass shows the app behind the sheet. More blur and less see-through make the words easier to read."
+    y = [self _note:@"The glass shows the app behind the sheet. Left to itself it is clear over a dark screen and more solid "
+                     "over a bright one, so the words always read. With that switch off, the see-through is yours to set."
                  at:y];
 
     // ── writing
@@ -733,12 +770,17 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     [replies addTarget:self action:@selector(_repliesChanged:) forControlEvents:UIControlEventValueChanged];
     [_content addSubview:replies];
     y += 44;
-    y = [self _note:@"With the switch off a tap only picks the vibe, and a Write button under the vibes does the rest. "
+    y = [self _switch:@"Keep the sheet open after I copy a reply" on:[WPStyle stayOpen] action:@selector(_stayOpenChanged:) at:y];
+    y = [self _note:@"After a tap on a vibe nothing is sent for a moment: Cancel beside the status line takes a slip back. "
+                     "With the first switch off a tap only picks the vibe, and a Write button under the vibes does the rest. "
                      "Phone Convo always writes three cards."
                  at:y];
 
     // ── the order of the vibes
     y = [self _head:@"Vibes" at:y];
+    y = [self _switch:@"Favourites on top, the rest folded away" on:[WPStyle favourites] action:@selector(_favouritesChanged:) at:y];
+    y = [self _note:@"The favourites are the vibes I write in most; with My order or Recently used picked, the first of that order."
+                 at:y];
     UIButton *order = [UIButton buttonWithType:UIButtonTypeSystem];
     order.frame = CGRectMake(m, y, W - 2 * m, 40);
     order.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
@@ -755,7 +797,8 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 
 - (void)_glassLabels {
     _blurLabel.text = [NSString stringWithFormat:@"Blur  %d%%", (int)lround(_blur.value * 100)];
-    _clearLabel.text = [NSString stringWithFormat:@"See-through  %d%%", (int)lround(_clear.value * 100)];
+    _clearLabel.text = [WPStyle glassAuto] ? @"See-through  set by itself"
+                                           : [NSString stringWithFormat:@"See-through  %d%%", (int)lround(_clear.value * 100)];
 }
 - (void)_glassMoved {                                // shown while the finger moves, saved when it lifts
     [self _glassLabels];
@@ -767,6 +810,9 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     [_glass refresh];
 }
 - (void)_glassChanged:(UISwitch *)sw { [WPStyle setGlass:sw.on]; [self _build]; }
+- (void)_glassAutoChanged:(UISwitch *)sw { [WPStyle setGlassAuto:sw.on]; [self _build]; }
+- (void)_stayOpenChanged:(UISwitch *)sw { [WPStyle setStayOpen:sw.on]; }
+- (void)_favouritesChanged:(UISwitch *)sw { [WPStyle setFavourites:sw.on]; }
 - (void)_tapWritesChanged:(UISwitch *)sw { [WPStyle setTapWrites:sw.on]; }
 - (void)_repliesChanged:(UISegmentedControl *)seg { [WPStyle setReplyCount:seg.selectedSegmentIndex == 0 ? 3 : 5]; }
 - (void)_pickPalette:(UIButton *)tile { [WPStyle setPalette:tile.tag]; [self _build]; }
@@ -911,7 +957,16 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 @property (nonatomic) NSInteger pending;                               // generations in flight
 @property (nonatomic, copy)   NSString *busyText;                      // what the status line says while they are
 @property (nonatomic, strong) NSMutableSet<NSString *> *inFlight;      // what is being written now: a second tap on it is ignored
-@property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *replyVibe;   // a reply -> the vibe it was written in
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *replyMeta;   // a reply -> what it was written with
+@property (nonatomic, copy)   NSArray<NSString *> *shownReplies;       // the cards on the sheet, top to bottom
+@property (nonatomic, copy)   NSString *refineOpen;                    // the reply whose three ways are on show
+@property (nonatomic, copy)   NSString *copiedReply;                   // marked as copied (when the sheet stays open)
+@property (nonatomic) NSInteger holdCount, heldToken;                  // the batch held back after a tap (0: none)
+@property (nonatomic, copy)   NSString *heldTicket;
+@property (nonatomic, strong) UIButton *cancelBtn;                     // beside the status line while a batch is held back
+@property (nonatomic) BOOL allOpen;                                    // the vibes under the favourites are unfolded
+@property (nonatomic, strong) NSArray<NSNumber *> *favRanked;          // every vibe, the favourites first; once per showing
+@property (nonatomic) NSInteger favShown;
 @property (nonatomic, strong) NSArray<NSDictionary *> *vibeSections;   // the vibes as shown, worked out once per showing
 @property (nonatomic) NSInteger chipRows, chipRowsFull;                // rows of vibe chips, and how many end at the right edge
 @property (nonatomic) BOOL demo;                                       // self-test: made-up replies, nothing sent to a model
@@ -925,14 +980,20 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         _allReplies = [NSMutableArray array];
         _noteReplies = [NSMutableSet set];
         _inFlight = [NSMutableSet set];
-        _replyVibe = [NSMutableDictionary dictionary];
+        _replyMeta = [NSMutableDictionary dictionary];
         _mode = WMReplyModeIcebreaker;
         _length = WMReplyLengthShort;
         _photoStyle = 0;   // Combination
     }
     return self;
 }
-- (void)appendImage:(UIImage *)shot { if (shot) [_frames addObject:shot]; }
+- (void)appendImage:(UIImage *)shot {
+    if (!shot) return;
+    [_frames addObject:shot];
+    [self _measureBehind];
+}
+// The newest captured screen is what lies behind the sheet: how bright it is sets how solid the glass has to be.
+- (void)_measureBehind { [WPStyle setBehind:WPBrightness(_frames.lastObject, 0.12)]; }
 
 - (void)presentGlobally {
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:self];
@@ -944,7 +1005,9 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     gWPWindow.frame = [UIScreen mainScreen].bounds;
     gWPWindow.windowLevel = 100001;                 // above everything (its keyboard relies on that); setCovered: hides it under a cover
     gWPWindow.rootViewController = nav;
+    [WPLook reload];                                 // the icon theme may have been changed since the last sheet
     [WPStyle reload];
+    [self _measureBehind];
     WPApplyDark();
     gWPCoverHid = gWPCovered;                        // opened behind the lock screen: appears when that has gone
     if (!gWPCovered) {
@@ -1024,6 +1087,8 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 }
 
 - (void)_close {
+    _heldToken = 0;                                  // a batch still held back is never sent from a closed sheet
+    _heldTicket = nil;
     [_hostTimer invalidate];
     _hostTimer = nil;
     [gWPWindow endEditing:YES];
@@ -1095,6 +1160,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     [[WMSettings shared] reload];
     [WPStyle reload];
     _vibeSections = nil;
+    _favRanked = nil;
     [self _rebuild];
 }
 
@@ -1132,6 +1198,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 - (void)_look  { [self.navigationController pushViewController:[WPLookVC new] animated:YES]; }
 - (void)_order { [self.navigationController pushViewController:[WPVibeOrderVC new] animated:YES]; }
 - (void)_toTop { [_scroll setContentOffset:CGPointZero animated:YES]; }
+- (void)_toggleAll { _allOpen = !_allOpen; [self _rebuild]; }     // unfold or fold the vibes under the favourites
 
 - (void)scrollViewDidScroll:(UIScrollView *)sv {
     if (sv != _scroll) return;                       // the box to type in is a scroll view too
@@ -1303,10 +1370,31 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     // ── vibes: every one visible at once (no horizontal scrolling), in rows that fill the width, in the order
     // picked in Settings (the button beside the first heading opens that page)
     NSMutableArray *chips = [NSMutableArray array];
-    BOOL firstSection = YES;
-    for (NSDictionary *section in [self _sections]) {
-        y = [self _chipSection:section[@"title"] modes:section[@"modes"] orderButton:firstSection at:y width:W into:chips];
+    BOOL folded = [WPStyle favourites], firstSection = YES;
+    _favShown = 0;
+    if (folded) {
+        // 62 vibes are 22 rows, and the replies landed a long way under them. The few that get used stay on top;
+        // one row unfolds the rest (Look switches this off).
+        y = [self _favouriteStrip:y width:W into:chips];
         firstSection = NO;
+        BOOL pickedShown = NO;                       // a vibe picked from the full list may not be among the favourites
+        for (UIButton *b in chips) if (b.tag == _mode) pickedShown = YES;
+        NSString *foldTitle = _allOpen ? @"Fold the other vibes away  ▴"
+            : [NSString stringWithFormat:@"All %ld vibes  ▾%@", (long)(kWPDatingCount + kWPGeneralCount),
+               pickedShown ? @"" : [NSString stringWithFormat:@"   ·   %@ is picked", [WMPrompts labelForMode:_mode]]];
+        UIButton *fold = [self _makeChip:foldTitle size:14];
+        [self _styleChip:fold selected:NO];
+        [fold setTitleColor:WP_LINK forState:UIControlStateNormal];
+        fold.frame = CGRectMake(m, y, W - 2*m, 36);
+        [fold addTarget:self action:@selector(_toggleAll) forControlEvents:UIControlEventTouchUpInside];
+        [_scroll addSubview:fold];
+        y += 36 + 14;
+    }
+    if (!folded || _allOpen) {
+        for (NSDictionary *section in [self _sections]) {
+            y = [self _chipSection:section[@"title"] modes:section[@"modes"] orderButton:firstSection at:y width:W into:chips];
+            firstSection = NO;
+        }
     }
     _chips = chips;
 
@@ -1326,7 +1414,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
             [pchips addObject:b];
         }
         _photoChips = pchips;
-        y = [self _fillRows:pchips at:y width:W rowHeight:rowH2 counted:NO] + 14;
+        y = [self _fillRows:pchips at:y width:W rowHeight:rowH2 counted:NO lastFill:0.7] + 14;
     }
 
     // ── generate: a tap on a vibe writes straight away; with that switched off in Settings, this button does
@@ -1359,6 +1447,13 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     _status.text = _pending > 0 ? (_busyText ?: @"Writing replies…")
                                 : [NSString stringWithFormat:@"%@ · Wingman Plus %@", providerName, kWPVersion];
     [_scroll addSubview:_status];
+    // While a batch is held back after a tap on a vibe: one tap here and nothing is sent.
+    _cancelBtn = [self _makeChip:@"✕  Cancel" size:13];
+    [self _styleChip:_cancelBtn selected:NO];
+    _cancelBtn.frame = CGRectMake(W - m - _cancelBtn.bounds.size.width, y + 1, _cancelBtn.bounds.size.width, 32);
+    _cancelBtn.layer.cornerRadius = 16;
+    [_cancelBtn addTarget:self action:@selector(_cancelHeld) forControlEvents:UIControlEventTouchUpInside];
+    [_scroll addSubview:_cancelBtn];
     [self _showBusy];
     y += 38;
 
@@ -1402,58 +1497,95 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 - (void)_pickShort { _length = WMReplyLengthShort; [self _styleLength]; }
 - (void)_pickLong  { _length = WMReplyLengthLong;  [self _styleLength]; }
 
-// One labelled grid of vibe chips, in rows that fill the width. Returns the y below it. The first heading has the
-// order in use beside it, and a tap on that opens the order page.
+// "Order: … ›" at the right of the first vibe heading: the order in use, and a tap opens the order page.
+- (void)_orderButtonAt:(CGFloat)y width:(CGFloat)W {
+    UIButton *o = [UIButton buttonWithType:UIButtonTypeCustom];
+    [o setTitle:[NSString stringWithFormat:@"Order: %@ ›", [WPStyle orderName:[WPStyle vibeOrder]]]
+       forState:UIControlStateNormal];
+    [o setTitleColor:WP_LINK forState:UIControlStateNormal];
+    o.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    o.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
+    [o sizeToFit];
+    CGFloat ow = ceil(o.bounds.size.width) + 16;
+    o.frame = CGRectMake(W - 20 - ow, y - 10, ow, 36);       // centred on the heading's line, 36 high for the finger
+    [o addTarget:self action:@selector(_order) forControlEvents:UIControlEventTouchUpInside];
+    [_scroll addSubview:o];
+}
+
+// One vibe's chip, not yet on the sheet.
+- (UIButton *)_vibeChip:(WMReplyMode)md {
+    UIButton *b = [self _makeChip:WPVibeTitle(md) size:14];
+    b.tag = md;
+    [b addTarget:self action:@selector(_chip:) forControlEvents:UIControlEventTouchUpInside];
+    [self _styleChip:b selected:(md == _mode)];
+    return b;
+}
+
+// One labelled grid of vibe chips, in rows that fill the width. Returns the y below it.
 - (CGFloat)_chipSection:(NSString *)title modes:(NSArray<NSNumber *> *)modes orderButton:(BOOL)orderButton
                      at:(CGFloat)y width:(CGFloat)W into:(NSMutableArray *)chips {
-    if (orderButton) {
-        UIButton *o = [UIButton buttonWithType:UIButtonTypeCustom];
-        [o setTitle:[NSString stringWithFormat:@"Order: %@ ›", [WPStyle orderName:[WPStyle vibeOrder]]]
-           forState:UIControlStateNormal];
-        [o setTitleColor:WP_LINK forState:UIControlStateNormal];
-        o.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-        o.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
-        [o sizeToFit];
-        CGFloat ow = ceil(o.bounds.size.width) + 16;
-        o.frame = CGRectMake(W - 20 - ow, y - 10, ow, 36);       // centred on the heading's line, 36 high for the finger
-        [o addTarget:self action:@selector(_order) forControlEvents:UIControlEventTouchUpInside];
-        [_scroll addSubview:o];
-    }
+    if (orderButton) [self _orderButtonAt:y width:W];
     y = [self _sectionLabel:title at:y width:W];
     NSMutableArray<UIButton *> *mine = [NSMutableArray array];
     for (NSNumber *n in modes) {
-        WMReplyMode md = (WMReplyMode)n.integerValue;
-        UIButton *b = [self _makeChip:WPVibeTitle(md) size:14];
-        b.tag = md;
-        [b addTarget:self action:@selector(_chip:) forControlEvents:UIControlEventTouchUpInside];
-        [self _styleChip:b selected:(md == _mode)];
+        UIButton *b = [self _vibeChip:(WMReplyMode)n.integerValue];
         [_scroll addSubview:b];
         [mine addObject:b];
     }
     [chips addObjectsFromArray:mine];
-    return [self _fillRows:mine at:y width:W rowHeight:36 counted:YES] + 14;
+    return [self _fillRows:mine at:y width:W rowHeight:36 counted:YES lastFill:0.7] + 14;
 }
 
-// Chips in rows that fill the width. A row takes as many chips as fit (each may give up a few points of its padding
-// to let one more in), and what is left over is shared out among them, so every row ends at the right edge. Up to
-// 1.0.73 each chip kept its own width and a row ended wherever it happened to: a ragged right edge, with up to a
-// third of a row empty. A last row that is mostly empty keeps its chips as they are. Returns the y under the rows.
-- (CGFloat)_fillRows:(NSArray<UIButton *> *)all at:(CGFloat)y width:(CGFloat)W rowHeight:(CGFloat)rowH counted:(BOOL)counted {
-    CGFloat m = 20, gap = 8, avail = W - 2 * m, squeeze = 8;
+// The vibes kept on top while the rest is folded away: the first of the ranking (WPStyle favouritesFrom:), as
+// many as fill three rows.
+- (CGFloat)_favouriteStrip:(CGFloat)y width:(CGFloat)W into:(NSMutableArray *)chips {
+    [self _orderButtonAt:y width:W];
+    y = [self _sectionLabel:@"Favourites" at:y width:W];
+    if (!_favRanked) _favRanked = [WPStyle favouritesFrom:WPAllModes()];    // once per showing: no chip moves under the finger
+    NSMutableArray<UIButton *> *made = [NSMutableArray array];
+    for (NSNumber *n in _favRanked) {
+        if (made.count == 14) break;
+        [made addObject:[self _vibeChip:(WMReplyMode)n.integerValue]];
+    }
+    NSUInteger end = 0;
+    for (NSInteger row = 0; row < 3 && end < made.count; row++) end = [self _rowEnd:made from:end avail:W - 40 used:NULL];
+    NSArray<UIButton *> *mine = [made subarrayWithRange:NSMakeRange(0, end)];
+    for (UIButton *b in mine) [_scroll addSubview:b];
+    [chips addObjectsFromArray:mine];
+    _favShown = (NSInteger)mine.count;
+    return [self _fillRows:mine at:y width:W rowHeight:36 counted:YES lastFill:0.5] + 12;
+}
+
+// Where the row that starts at chip i ends (one past its last chip), and the width its chips and gaps take. A row
+// takes as many chips as fit; each may give up a few points of its padding to let one more in.
+- (NSUInteger)_rowEnd:(NSArray<UIButton *> *)all from:(NSUInteger)i avail:(CGFloat)avail used:(CGFloat *)usedOut {
+    CGFloat gap = 8, squeeze = 8, used = 0;
+    NSUInteger j = i, n = all.count;
+    while (j < n) {
+        CGFloat total = used + (j > i ? gap : 0) + MIN(all[j].bounds.size.width, avail);
+        if (j > i && total - squeeze * (CGFloat)(j - i + 1) > avail) break;
+        used = total;
+        j++;
+    }
+    if (usedOut) *usedOut = used;
+    return j;
+}
+
+// Chips in rows that fill the width: what a row has left over is shared out among its chips, so every row ends at
+// the right edge. Up to 1.0.73 each chip kept its own width and a row ended wherever it happened to: a ragged
+// right edge, with up to a third of a row empty. A last row filled to less than lastFill of the width keeps its
+// chips as they are. Returns the y under the rows.
+- (CGFloat)_fillRows:(NSArray<UIButton *> *)all at:(CGFloat)y width:(CGFloat)W rowHeight:(CGFloat)rowH
+             counted:(BOOL)counted lastFill:(CGFloat)lastFill {
+    CGFloat m = 20, gap = 8, avail = W - 2 * m;
     NSUInteger n = all.count, i = 0;
     if (n == 0 || avail < 40) return y;
     while (i < n) {
-        NSUInteger j = i;
         CGFloat used = 0;                                         // the chips' own widths and the gaps between them
-        while (j < n) {
-            CGFloat total = used + (j > i ? gap : 0) + MIN(all[j].bounds.size.width, avail);
-            if (j > i && total - squeeze * (CGFloat)(j - i + 1) > avail) break;
-            used = total;
-            j++;
-        }
+        NSUInteger j = [self _rowEnd:all from:i avail:avail used:&used];
         CGFloat extra = avail - used;                             // shared out equally (given up, when negative)
         BOOL lastRow = (j == n);
-        if (extra > 0 && lastRow && used < avail * 0.7) extra = 0;
+        if (extra > 0 && lastRow && used < avail * lastFill) extra = 0;
         CGFloat each = extra / (CGFloat)(j - i), x = m;
         for (NSUInteger k = i; k < j; k++) {
             CGFloat w = MIN(all[k].bounds.size.width, avail) + each;
@@ -1547,15 +1679,17 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 
 // The wheel beside the status line turns while replies are being written.
 - (void)_showBusy {
-    BOOL busy = _pending > 0;
+    BOOL busy = _pending > 0, held = _heldToken != 0;
     if (busy) [_spinner startAnimating]; else [_spinner stopAnimating];
-    CGFloat x = busy ? 48 : 20;
-    _status.frame = CGRectMake(x, _status.frame.origin.y, MAX(0, self.view.bounds.size.width - x - 20), _status.frame.size.height);
+    _cancelBtn.hidden = !held;
+    CGFloat x = busy ? 48 : 20, right = held ? CGRectGetMinX(_cancelBtn.frame) - 8 : self.view.bounds.size.width - 20;
+    _status.frame = CGRectMake(x, _status.frame.origin.y, MAX(0, right - x), _status.frame.size.height);
 }
 
 // A tap on a vibe picks it and, unless that is switched off in Settings, writes the replies at once (up to 1.0.73
 // it only picked the vibe, and "Write 3 replies" under all the vibes had to be found and tapped).
 - (void)_chip:(UIButton *)b {
+    [self _dropHeld:nil];            // a tap on another vibe while one is still held back: that one was the slip
     _mode = (WMReplyMode)b.tag;
     [self _rebuild];                 // re-render so the Photo Opener sub-menu shows/hides
     if (![WPStyle tapWrites]) return;
@@ -1565,20 +1699,40 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         [self _revealStatus];
         return;
     }
-    [self _generate];
+    [self _writeHeld:YES refine:nil how:WMRefineNone];
 }
 - (void)_photoChip:(UIButton *)b {
     _photoStyle = b.tag;
     for (UIButton *c in _photoChips) [self _styleChip:c selected:(c.tag == _photoStyle)];
-    if ([WPStyle tapWrites]) [self _generate];
+    if ([WPStyle tapWrites]) [self _writeHeld:YES refine:nil how:WMRefineNone];
 }
 - (void)_len:(UISegmentedControl *)s { _length = s.selectedSegmentIndex == 1 ? WMReplyLengthLong : WMReplyLengthShort; }
 
 #pragma mark - generate
 
-// Writes one batch of replies in the vibe that is picked. Several batches may be on their way at once (a tap on
-// another vibe while one is written); the same thing asked twice is written once.
-- (void)_generate {
+// After a tap on a vibe nothing is sent for this long: time to take a slip of the finger back, for free.
+static NSTimeInterval const kWPHoldSeconds = 1.2;
+
+- (void)_generate { [self _writeHeld:NO refine:nil how:WMRefineNone]; }      // the Write button: no slip to catch
+
+// Drops the batch that is still being held back. Nothing of it has been sent.
+- (void)_dropHeld:(NSString *)say {
+    if (_heldToken == 0) return;
+    if (_heldTicket) [_inFlight removeObject:_heldTicket];
+    _heldTicket = nil;
+    _heldToken = 0;
+    _pending = MAX(0, _pending - 1);
+    if (_pending == 0) { _genBtn.enabled = YES; _genBtn.alpha = 1; }
+    if (say.length) { _status.textColor = WP_SUBTEXT; _status.text = say; }
+    [self _showBusy];
+}
+- (void)_cancelHeld { [self _dropHeld:@"Cancelled. Nothing was sent."]; }
+
+// Writes one batch of replies. From a tap on a vibe it is held back for a moment first (Cancel, or a tap on
+// another vibe, takes it back before anything is sent). With a picked reply it is a second round on that reply,
+// in the vibe and the length that reply was written in. Several batches may be on their way at once; the same
+// thing asked twice is written once.
+- (void)_writeHeld:(BOOL)held refine:(NSString *)picked how:(WMRefine)how {
     WMSettings *s = [WMSettings shared];
     if (!_demo && [s keyForProvider:s.provider].length == 0) {
         _status.textColor = WP_ERROR;
@@ -1587,30 +1741,38 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         return;
     }
     [self.view endEditing:YES];
-    WMReplyMode mode = _mode;                        // chips stay tappable while this batch is written
-    WMReplyLength length = _length;
+    [self _dropHeld:nil];                            // a tap while another batch is still held back: that one was the slip
+    NSDictionary *from = picked.length ? _replyMeta[picked] : nil;
+    if (!from) { picked = nil; how = WMRefineNone; }
+    WMReplyMode mode = from ? (WMReplyMode)[from[@"mode"] integerValue] : _mode;   // chips stay tappable meanwhile
+    WMReplyLength length = from ? (WMReplyLength)[from[@"length"] integerValue] : _length;
     NSString *context = [_contextText copy] ?: @"";
     // the photo sub-style only applies to Photo Opener (cleared otherwise)
     NSString *extra = (mode == WMReplyModePhotoOpener) ? WPPhotoStyleBrief(_photoStyle) : nil;
-    NSString *ticket = [NSString stringWithFormat:@"%ld|%ld|%ld|%@", (long)mode, (long)length,
-                        (long)(extra ? _photoStyle : -1), context];
+    NSString *ticket = [NSString stringWithFormat:@"%ld|%ld|%ld|%@|%ld|%lu", (long)mode, (long)length,
+                        (long)(extra ? _photoStyle : -1), context, (long)how, (unsigned long)picked.hash];
     if ([_inFlight containsObject:ticket]) {         // a second tap on what is already being written
         [self _revealStatus];
         return;
     }
     [_inFlight addObject:ticket];
     _pending++;
+    NSInteger token = 0;
+    if (held) { token = ++_holdCount; _heldToken = token; _heldTicket = ticket; }
     _genBtn.enabled = NO; _genBtn.alpha = 0.5;
-    _busyText = @"Reading the screen…";
+    NSString *label = [WMPrompts labelForMode:mode];
+    _busyText = held ? [NSString stringWithFormat:@"%@ picked. Writing in a moment…", label] : @"Reading the screen…";
     _status.textColor = WP_SUBTEXT;
     _status.text = _busyText;
     [self _showBusy];
-    [self _revealStatus];
-    if (!_demo) [WPStyle noteUsed:mode];             // counted for "Most used" and "Recently used"
+    if (picked) [self _revealResults]; else [self _revealStatus];
     [WMPrompts setReplyCount:[WPStyle replyCount]];
 
-    NSString *label = [WMPrompts labelForMode:mode];
     BOOL notes = [WMPrompts isTalkingPointsMode:mode];
+    NSString *tag = how == WMRefineShorter ? @"shorter" : how == WMRefineBolder ? @"bolder"
+                  : how == WMRefineLike ? @"more like it" : @"";
+    CFAbsoluteTime tapped = CFAbsoluteTimeGetCurrent();
+    NSArray<UIImage *> *frames = [_frames copy];
     void (^finish)(NSArray<NSString *> *, NSError *) = ^(NSArray<NSString *> *replies, NSError *err) {
         [self->_inFlight removeObject:ticket];
         self->_pending = MAX(0, self->_pending - 1);
@@ -1622,7 +1784,8 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
             return;
         }
         if (notes) [self->_noteReplies addObjectsFromArray:replies];
-        for (NSString *r in replies) self->_replyVibe[r] = label;
+        for (NSString *r in replies)                 // what each was written with: the line under it, a second round on it
+            self->_replyMeta[r] = @{ @"mode": @(mode), @"length": @(length), @"label": label, @"tag": tag };
         self->_status.textColor = WP_SUBTEXT;
         // Dating apps: Short at most 170 characters, Long at most 245. Say so if a reply still runs over.
         NSInteger cap = (!notes && [WMApps currentKind] == WMAppKindDating)
@@ -1633,7 +1796,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
             : over ? [NSString stringWithFormat:@"Tap a reply to copy it. %@ over %ld characters.",
                       over == 1 ? @"One reply is" : [NSString stringWithFormat:@"%lu replies are", (unsigned long)over],
                       (long)cap]
-            : @"Tap a reply to copy it.";
+            : @"Tap a reply to copy it. Refine takes one further.";
         self->_status.text = self->_pending > 0 ? [said stringByAppendingString:@" More are being written…"] : said;
         if (!self->_allReplies) self->_allReplies = [NSMutableArray array];
         // newest batch on top, older replies kept below
@@ -1644,25 +1807,14 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         [self _revealResults];
     };
 
-    if (_demo) {                                     // self-test: the sheet's own part of the way, nothing sent
-        NSInteger n = [WMPrompts replyCountForMode:mode];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            NSMutableArray<NSString *> *made = [NSMutableArray array];
-            for (NSInteger i = 1; i <= n; i++)
-                [made addObject:[NSString stringWithFormat:@"Made-up reply %ld of %ld in %@ (%@), batch %lu. %@",
-                                 (long)i, (long)n, label, length == WMReplyLengthShort ? @"short" : @"longer",
-                                 (unsigned long)(self->_allReplies.count / (NSUInteger)MAX(n, 1) + 1),
-                                 i % 2 ? @"Nothing was sent to a model for this one." : @"It only shows how a card sits on the sheet when a reply runs to a second or a third line."]];
-            finish(made, nil);
-        });
-        return;
-    }
-
-    NSArray<UIImage *> *frames = [_frames copy];
-    // Claude / Kimi see the frames themselves, so the OCR text is only a ME/THEM hint there: use Vision's
-    // fast recognizer (several times quicker on a multi-screen capture). DeepSeek is text-only: accurate.
-    BOOL fastOCR = (s.provider != WMAPIProviderDeepSeek) && frames.count > 0;
-    [WMOCR readFrames:frames fast:fastOCR completion:^(NSString *transcript, NSInteger count, NSArray<UIImage *> *ordered) {
+    // The request itself, once the screen is read and the moment for taking a slip back is over. Main queue.
+    void (^send)(NSString *, NSArray<UIImage *> *) = ^(NSString *transcript, NSArray<UIImage *> *ordered) {
+        if (held) {
+            if (self->_heldToken != token) return;   // taken back meanwhile: all of it was cleared away then
+            self->_heldToken = 0;
+            self->_heldTicket = nil;
+        }
+        if (!self->_demo) [WPStyle noteUsed:mode];   // counted for "Most used" and "Recently used"; never a self-test
         NSString *busy = @"Writing replies…";
         if (s.provider == WMAPIProviderClaude && notes) busy = @"Checking what's on near you…";
         else if (s.provider == WMAPIProviderClaude && mode == WMReplyModeHilarify) busy = @"Finding fresh local material…";
@@ -1696,13 +1848,31 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         else if (mode == WMReplyModeMatchMe) busy = @"Reading her whole profile…";
         else if (mode == WMReplyModeShesPissedOff) busy = @"Making it up to her…";
         else if (mode == WMReplyModeGreetings) busy = @"Checking the time…";
+        if (how != WMRefineNone) busy = @"Taking that one further…";
         self->_busyText = busy;
         if (self->_pending > 0) { self->_status.textColor = WP_SUBTEXT; self->_status.text = busy; }
+        [self _showBusy];
+        if (self->_demo) {                           // self-test: made-up replies, nothing is sent anywhere
+            NSInteger n = [WMPrompts replyCountForMode:mode];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                NSMutableArray<NSString *> *made = [NSMutableArray array];
+                NSUInteger batch = self->_allReplies.count / (NSUInteger)MAX(n, 1) + 1;
+                for (NSInteger i = 1; i <= n; i++)
+                    [made addObject:[NSString stringWithFormat:@"Made-up reply %ld of %ld in %@ (%@%@%@), batch %lu. %@",
+                                     (long)i, (long)n, label, length == WMReplyLengthShort ? @"short" : @"longer",
+                                     tag.length ? @", " : @"", tag, (unsigned long)batch,
+                                     i % 2 ? @"Nothing was sent to a model for this one."
+                                           : @"It only shows how a card sits on the sheet when a reply runs to a second or a third line."]];
+                finish(made, nil);
+            });
+            return;
+        }
         @try {
-            // Both are read while the prompt is put together, inside this call: set here, not when the tap came,
-            // so a second batch started meanwhile cannot change them under this one.
+            // All three are read while the prompt is put together, inside this call: set here, not when the tap
+            // came, so a second batch started meanwhile cannot change them under this one.
             [WMSettings shared].photoStyleExtra = extra;
             [WMPrompts setReplyCount:[WPStyle replyCount]];
+            [WMPrompts setRefine:picked how:how];
             [[WMAPIClient shared] generateRepliesWithProvider:s.provider
                                                        frames:ordered ?: frames     // oldest screen first
                                                    transcript:transcript ?: @""
@@ -1714,24 +1884,47 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
             finish(nil, [NSError errorWithDomain:@"Wingman" code:2
                                         userInfo:@{ NSLocalizedDescriptionKey: @"Something went wrong generating. Try again." }]);
         }
+        [WMPrompts setRefine:nil how:WMRefineNone];
+    };
+    void (^afterHold)(NSString *, NSArray<UIImage *> *) = ^(NSString *transcript, NSArray<UIImage *> *ordered) {
+        NSTimeInterval left = held ? kWPHoldSeconds - (CFAbsoluteTimeGetCurrent() - tapped) : 0;
+        if (left <= 0) { send(transcript, ordered); return; }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(left * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            send(transcript, ordered);
+        });
+    };
+
+    if (_demo) { afterHold(@"", nil); return; }      // self-test: nothing is read and nothing is sent
+    // Claude / Kimi see the frames themselves, so the OCR text is only a ME/THEM hint there: use Vision's
+    // fast recognizer (several times quicker on a multi-screen capture). DeepSeek is text-only: accurate.
+    BOOL fastOCR = (s.provider != WMAPIProviderDeepSeek) && frames.count > 0;
+    [WMOCR readFrames:frames fast:fastOCR completion:^(NSString *transcript, NSInteger count, NSArray<UIImage *> *ordered) {
+        afterHold(transcript, ordered);              // the reading runs during the wait, so the wait costs next to nothing
     }];
 }
 
 - (void)_showReplies:(NSArray<NSString *> *)replies {
     for (UIView *v in _results.subviews) [v removeFromSuperview];
+    _shownReplies = [replies copy];
     CGFloat W = self.view.bounds.size.width, m = 20, y = 0;
-    for (NSString *r in replies) {
+    NSInteger index = 0;
+    for (NSString *r in _shownReplies) {
+        NSDictionary *meta = _replyMeta[r];
+        BOOL note = [_noteReplies containsObject:r];              // call cards: nothing to refine
+        BOOL open = !note && [_refineOpen isEqualToString:r];
         CGFloat tw = W - 2*m - 28;
         CGRect box = [r boundingRectWithSize:CGSizeMake(tw, CGFLOAT_MAX)
                                      options:NSStringDrawingUsesLineFragmentOrigin
                                   attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:15]} context:nil];
-        CGFloat textH = ceil(box.size.height), h = 12 + textH + 8 + 16 + 14;   // pad, text, gap, hint, pad
+        // pad, text, gap, the line under it, (the three ways to take it further), pad
+        CGFloat textH = ceil(box.size.height), lineY = 12 + textH + 8, h = lineY + 16 + (open ? 10 + 32 : 0) + 14;
         UIButton *card = [UIButton buttonWithType:UIButtonTypeCustom];
         card.frame = CGRectMake(m, y, W-2*m, h);
+        card.tag = index;
         card.backgroundColor = WP_CARD;
         card.layer.cornerRadius = 16;
         card.layer.borderWidth = 1;
-        card.layer.borderColor = WP_STROKE.CGColor;
+        card.layer.borderColor = (open ? WP_LINK : WP_STROKE).CGColor;
         [card addTarget:self action:@selector(_copyCard:) forControlEvents:UIControlEventTouchUpInside];
 
         UILabel *txt = [[UILabel alloc] initWithFrame:CGRectMake(14, 12, tw, textH)];
@@ -1740,33 +1933,93 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         [card addSubview:txt];
 
         // which vibe wrote it: with five to a batch and several batches on the sheet, the cards need telling apart
-        NSString *vibe = _replyVibe[r];
-        UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(14, h - 14 - 16, tw, 16)];
-        hint.text = vibe.length ? [NSString stringWithFormat:@"Tap to copy  ·  %@", vibe] : @"Tap to copy";
+        NSString *vibe = meta[@"label"], *tag = meta[@"tag"];
+        NSMutableString *line = [NSMutableString stringWithString:[_copiedReply isEqualToString:r] ? @"Copied ✓" : @"Tap to copy"];
+        if (vibe.length) [line appendFormat:@"  ·  %@", vibe];
+        if (tag.length) [line appendFormat:@"  ·  %@", tag];
+        UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(14, lineY, tw - (note ? 0 : 84), 16)];
+        hint.text = line;
         hint.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
         hint.textColor = WP_LINK; hint.userInteractionEnabled = NO;
+        hint.adjustsFontSizeToFitWidth = YES; hint.minimumScaleFactor = 0.8;
         [card addSubview:hint];
+
+        if (!note) {
+            // A second round on this reply: "Refine" (or a long press on the card) shows the three ways.
+            UIButton *refine = [UIButton buttonWithType:UIButtonTypeCustom];
+            [refine setTitle:(open ? @"Refine ▴" : @"Refine ▾") forState:UIControlStateNormal];
+            [refine setTitleColor:WP_LINK forState:UIControlStateNormal];
+            refine.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+            refine.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
+            refine.frame = CGRectMake(card.bounds.size.width - 14 - 84, lineY - 12, 84, 40);
+            refine.tag = index;
+            [refine addTarget:self action:@selector(_refineToggle:) forControlEvents:UIControlEventTouchUpInside];
+            [card addSubview:refine];
+            [card addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self
+                                                                                    action:@selector(_refineHold:)]];
+        }
+        if (open) {
+            NSArray<NSString *> *ways = @[ @"More like this", @"Shorter", @"Bolder" ];   // WMRefineLike, Shorter, Bolder
+            CGFloat x = 14;
+            for (NSInteger k = 0; k < (NSInteger)ways.count; k++) {
+                UIButton *b = [self _makeChip:ways[(NSUInteger)k] size:13];
+                [self _styleChip:b selected:NO];
+                b.frame = CGRectMake(x, lineY + 16 + 10, b.bounds.size.width, 32);
+                b.layer.cornerRadius = 16;
+                b.tag = index * 10 + (k + 1);
+                [b addTarget:self action:@selector(_refineTap:) forControlEvents:UIControlEventTouchUpInside];
+                [card addSubview:b];
+                x += b.bounds.size.width + 8;
+            }
+        }
 
         [_results addSubview:card];
         y += h + 10;
+        index++;
     }
     _results.frame = CGRectMake(0, _results.frame.origin.y, W, y);
     _scroll.contentSize = CGSizeMake(W, _results.frame.origin.y + y + 8);
     [self _layoutSheet:YES];
 }
 
+// Opens the three ways under a card, or shuts them if that card's are open.
+- (void)_refineOpenAt:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)_shownReplies.count) return;
+    NSString *r = _shownReplies[(NSUInteger)index];
+    _refineOpen = [_refineOpen isEqualToString:r] ? nil : r;
+    [self _showReplies:_allReplies];
+}
+- (void)_refineToggle:(UIButton *)b { [self _refineOpenAt:b.tag]; }
+- (void)_refineHold:(UILongPressGestureRecognizer *)g {
+    if (g.state == UIGestureRecognizerStateBegan) [self _refineOpenAt:g.view.tag];
+}
+- (void)_refineTap:(UIButton *)b {
+    NSInteger index = b.tag / 10;
+    WMRefine how = (WMRefine)(b.tag % 10);
+    if (index < 0 || index >= (NSInteger)_shownReplies.count) return;
+    NSString *picked = _shownReplies[(NSUInteger)index];
+    _refineOpen = nil;
+    [self _showReplies:_allReplies];
+    [self _writeHeld:NO refine:picked how:how];      // two deliberate taps led here: nothing to hold back
+}
+
 - (void)_copyCard:(UIButton *)card {
     UILabel *txt = nil;
     for (UIView *v in card.subviews) if ([v isKindOfClass:[UILabel class]] && ((UILabel *)v).numberOfLines == 0) { txt = (UILabel *)v; break; }
     if (!txt.text.length) return;
-    [WPHost copyToClipboard:txt.text];
+    if (!_demo) [WPHost copyToClipboard:txt.text];   // the self-test's made-up replies never reach the clipboard
     [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+    _status.textColor = WP_OK;
     if ([_noteReplies containsObject:txt.text]) {   // call notes, not a text: stay open so every card can be copied
-        _status.textColor = WP_OK;
         _status.text = @"Copied. Paste it into Notes before the call.";
         return;
     }
-    _status.textColor = WP_OK;
+    if ([WPStyle stayOpen]) {                        // set in Look: compare, copy another, refine one
+        _copiedReply = txt.text;
+        _status.text = @"Copied. The sheet stays open: ✕ closes it.";
+        [self _showReplies:_allReplies];
+        return;
+    }
     _status.text = @"Copied — paste it in the app.";
     // auto-close so the user lands straight back on the dating app to paste
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
@@ -1829,6 +2082,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     if ([verb isEqualToString:@"refresh"]) {
         [WPStyle reload];
         s.vibeSections = nil;
+        s.favRanked = nil;
         if (nav.topViewController == s) [s _rebuild];
         else [nav.topViewController viewWillAppear:NO];           // the look page builds itself there
         return [@"rebuilt: " stringByAppendingString:[WPStyle diagnostics]];
@@ -1837,7 +2091,11 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         static NSInteger const kBehindTag = 0x57504244;
         [[nav.view viewWithTag:kBehindTag] removeFromSuperview];
         BOOL bright = [arg isEqualToString:@"bright"], dark = [arg isEqualToString:@"dark"];
-        if (!bright && !dark) return @"behind: the app itself";
+        if (!bright && !dark) {
+            [s _measureBehind];
+            [s _rebuild];
+            return @"behind: the app itself";
+        }
         CGSize size = nav.view.bounds.size;
         if (size.width < 1 || size.height < 1) return @"behind: no room";
         UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:size];
@@ -1859,7 +2117,49 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         behind.image = made;
         behind.tag = kBehindTag;
         [nav.view insertSubview:behind atIndex:0];
-        return [NSString stringWithFormat:@"behind: a made-up %@ screen", bright ? @"bright" : @"dark"];
+        [WPStyle setBehind:WPBrightness(made, 0.12)];             // as the sheet measures the screen it was opened over
+        [s _rebuild];
+        return [NSString stringWithFormat:@"behind: a made-up %@ screen, %.0f%% bright", bright ? @"bright" : @"dark",
+                (double)([WPStyle behind] * 100)];
+    }
+    if ([verb isEqualToString:@"all"]) {              // the row that unfolds and folds the vibes under the favourites
+        if (![WPStyle favourites]) return @"favourites are off: every vibe is on show";
+        [s _toggleAll];
+        return s.allOpen ? @"the other vibes are unfolded" : @"the other vibes are folded away";
+    }
+    if ([verb isEqualToString:@"cancel"]) {
+        if (s.cancelBtn.hidden || s.heldToken == 0) return @"nothing is held back";
+        [s.cancelBtn sendActionsForControlEvents:UIControlEventTouchUpInside];
+        return [NSString stringWithFormat:@"Cancel was pressed: %ld being written, status line: %@", (long)s.pending, s.status.text ?: @""];
+    }
+    if ([verb isEqualToString:@"card"]) {             // card <n> copy | open | like | shorter | bolder (n from the top, 1 first)
+        NSArray<NSString *> *bits = [arg componentsSeparatedByString:@" "];
+        NSInteger n = bits.firstObject.integerValue;
+        NSString *act = bits.count > 1 ? bits[1] : @"";
+        if (n < 1 || n > (NSInteger)s.shownReplies.count) return @"no card with that number";
+        UIButton *card = nil;
+        for (UIView *v in s.results.subviews) if ([v isKindOfClass:[UIButton class]] && v.tag == n - 1) card = (UIButton *)v;
+        if (!card) return @"no card with that number";
+        if ([act isEqualToString:@"copy"]) {
+            [card sendActionsForControlEvents:UIControlEventTouchUpInside];
+            return [NSString stringWithFormat:@"card %ld tapped: window %@, status line: %@", (long)n, [WPSheet windowState], s.status.text ?: @""];
+        }
+        if ([act isEqualToString:@"open"]) {
+            [s _refineOpenAt:n - 1];
+            return [NSString stringWithFormat:@"card %ld: its three ways are %@", (long)n, s.refineOpen ? @"on show" : @"put away"];
+        }
+        NSInteger how = [act isEqualToString:@"like"] ? WMRefineLike : [act isEqualToString:@"shorter"] ? WMRefineShorter
+                      : [act isEqualToString:@"bolder"] ? WMRefineBolder : WMRefineNone;
+        if (how == WMRefineNone) return @"card <n> copy | open | like | shorter | bolder";
+        if (![s.refineOpen isEqualToString:s.shownReplies[(NSUInteger)(n - 1)]]) [s _refineOpenAt:n - 1];
+        for (UIView *v in s.results.subviews) if ([v isKindOfClass:[UIButton class]] && v.tag == n - 1) card = (UIButton *)v;
+        UIButton *way = nil;
+        for (UIView *v in card.subviews) if ([v isKindOfClass:[UIButton class]] && v.tag == (n - 1) * 10 + how && how != 0
+                                             && ((UIButton *)v).currentTitle.length && ![((UIButton *)v).currentTitle hasPrefix:@"Refine"])
+            way = (UIButton *)v;
+        if (!way) return @"that card has no such button";
+        [way sendActionsForControlEvents:UIControlEventTouchUpInside];
+        return [NSString stringWithFormat:@"card %ld, %@ pressed: %ld being written", (long)n, way.currentTitle, (long)s.pending];
     }
     if ([verb isEqualToString:@"long"])  { [s _pickLong];  return @"length: longer"; }
     if ([verb isEqualToString:@"short"]) { [s _pickShort]; return @"length: short"; }
@@ -1897,17 +2197,19 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         return [NSString stringWithFormat:@"sheet %.0f x %.0f at y %.0f of a %.0f x %.0f screen, window %@; content %.0f tall, "
                 @"scrolled %.0f of %.0f; %lu vibes in %ld rows, %ld of them end at the right edge; first: %@; picked %@; "
                 @"%lu replies shown, %ld being written; write button %@; top button %@ at %.0f,%.0f; background: %@; %@; "
-                @"status line: %@",
+                @"status line: %@; favourites %ld on top, the rest %@; held back: %@",
                 (double)f.size.width, (double)f.size.height, (double)f.origin.y, (double)screen.width, (double)screen.height,
                 [WPSheet windowState], (double)sc.contentSize.height, (double)sc.contentOffset.y, (double)maxOff,
                 (unsigned long)s.chips.count, (long)s.chipRows, (long)s.chipRowsFull, [first componentsJoinedByString:@", "],
                 [WMPrompts labelForMode:s.mode], (unsigned long)s.allReplies.count, (long)s.pending,
                 s.genBtn ? @"shown" : @"not shown", s.topBtn.alpha > 0.5 ? @"showing" : @"hidden",
                 (double)CGRectGetMidX(s.topBtn.frame), (double)(f.origin.y + CGRectGetMidY(s.topBtn.frame)),
-                s.glass.engine, [WPStyle diagnostics], s.status.text ?: @""];
+                s.glass.engine, [WPStyle diagnostics], s.status.text ?: @"", (long)s.favShown,
+                ![WPStyle favourites] ? @"on show (favourites off)" : s.allOpen ? @"unfolded" : @"folded away",
+                s.heldToken ? @"one batch" : @"nothing"];
     }
     return @"unknown step (info, vibe <name>, top, bottom, scroll <points>, long, short, look, order, back, refresh, "
-            "behind <bright|dark|app>, close)";
+            "behind <bright|dark|app>, all, cancel, card <n> copy|open|like|shorter|bolder, close)";
 }
 
 @end

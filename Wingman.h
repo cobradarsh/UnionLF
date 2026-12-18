@@ -103,6 +103,7 @@ typedef NS_ENUM(NSInteger, WMAppKind) {
     WMAppKindManual        // picked by you in Settings (e.g. Hopr)
 };
 
+typedef NS_ENUM(NSInteger, WMRefine) { WMRefineNone = 0, WMRefineLike, WMRefineShorter, WMRefineBolder };
 static NSInteger const kWMRepliesPerCall = 3;       // unless +[WMPrompts setReplyCount:] says another number
 
 // (Left out of the stock app's keyboard: an app extension has no UIApplication.)
@@ -284,4 +285,7 @@ static NSInteger const kWMQuickReplyCount = 5;
 + (void)setReplyCount:(NSInteger)count;             // 1 to 6; anything else puts kWMRepliesPerCall back
 + (NSInteger)replyCount;
 + (NSInteger)replyCountForMode:(WMReplyMode)mode;
+// A second round on one reply the user picked: more like it, a shorter telling, a bolder telling. Set right before
+// the prompt is put together and cleared right after; nil or WMRefineNone = an ordinary first round.
++ (void)setRefine:(NSString *)reply how:(WMRefine)how;
 @end

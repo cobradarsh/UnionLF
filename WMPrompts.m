@@ -135,6 +135,8 @@ static NSInteger gWMTestBriefMode = -1;
 
 static NSInteger gWMTestHour = -1;      // self-test only: the hour the prompt is told, in place of the clock
 static NSInteger gWMReplyCount = 0;     // replies per generation; 0 = kWMRepliesPerCall
+static NSString *gWMRefine;             // a second round: the reply the user picked from the first
+static WMRefine gWMRefineHow = WMRefineNone;
 
 // three, four, five: the number of replies as the prompt says it
 static NSString *WMCountWord(NSInteger n) {
@@ -156,6 +158,43 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
 
 + (void)setTestHour:(NSInteger)hour {
     gWMTestHour = (hour >= 0 && hour <= 23) ? hour : -1;
+}
+
++ (void)setRefine:(NSString *)reply how:(WMRefine)how {
+    NSString *r = [reply stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    BOOL on = r.length > 0 && how > WMRefineNone && how <= WMRefineBolder;
+    gWMRefine = on ? [r copy] : nil;
+    gWMRefineHow = on ? how : WMRefineNone;
+}
+
+// More than three replies asked for: the vibes whose three replies each have a job of their own give the fourth and
+// the fifth one too (what worked for the first three on the small models: a numbered job for each reply; 'make them
+// different' was ignored). The other vibes get the general line in userPromptForMode. Only said when five or more
+// are written, so the brief itself still reads right for three.
++ (NSString *)_extraRepliesForMode:(WMReplyMode)mode count:(NSInteger)count {
+    if (count < 5) return nil;
+    switch (mode) {
+        case WMReplyModeMatchMe:
+            return @"For this STYLE the fourth and the fifth have jobs of their own, as the first three do. The FOURTH "
+                    "is built on a contrast: two things about her that pull in different directions (something soft in "
+                    "how she looks against something bold she wrote, or the other way round), and what the two together "
+                    "make of her. The FIFTH starts from the smallest true thing in her photos, a detail most men would "
+                    "never notice, and treats it as the thing that gives her away; one more feature of hers stands "
+                    "beside it. Both keep everything the STYLE asks of every reply: her features said precisely, one "
+                    "fresh image, the word of admiration said outright, something she wrote carried in the close, the "
+                    "character limit. Neither starts from a feature the first three started from while her photos show "
+                    "others, and across the five the word of admiration, the line of hers and the emoji are never the "
+                    "same twice.";
+        case WMReplyModeRizz:
+            return @"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of the "
+                    "five: one line of at most ten words, a kind of premise none of the first three used, the surprise "
+                    "in its last words. The FIFTH lets one true note through: still playful and still ending on a hook, "
+                    "yet it says in plain words one thing I really like about what she said or how she comes across, so "
+                    "she can tell there is a man behind the game. No two of the five use the same kind of premise or "
+                    "start the same way, and meeting up is suggested in at most one of the five.";
+        default:
+            return nil;
+    }
 }
 
 + (void)setReplyCount:(NSInteger)count { gWMReplyCount = (count >= 1 && count <= 6) ? count : 0; }
@@ -1965,16 +2004,38 @@ static NSString *const kWMMyQuestionOpen =
                      "only ~~~ as described above.", (long)count, notes ? @"cards" : @"replies"];
     // Every brief is written for three replies, and many hand each of the three its own job. More than three asked
     // for: the first three are those, and the others are held to the same rules, each built its own way.
-    if (count > 3)
+    if (count > 3) {
         [p appendFormat:@" The STYLE and the notes above speak of three replies, and where they hand out a FIRST, a "
                          "SECOND and a THIRD those are replies 1 to 3. Replies 4 to %ld keep every rule above in full "
                          "and are as good as the first three, never leftovers: each is built a new way, with its own "
                          "opening, its own angle and its own words, and no reply says another one again.", (long)count];
+        NSString *own = [self _extraRepliesForMode:mode count:count];
+        if (own.length) { [p appendString:@" "]; [p appendString:own]; }
+    }
     // 'Make the three different' was being met by answering three different messages.
     if (target.length && [self _answersOneMessage:mode])
         [p appendFormat:@" In a chat, all %@ answer the same message, the one named under WHAT THE REPLY "
                          "ANSWERS: %@ different ways of answering it, never replies to %@ different "
                          "messages.", word, word, word];
+    // A second round: the user picked one reply of the first round and wants it taken further. The reply is put in
+    // as data between two marker lines; it was written by the model for this very screen.
+    if (gWMRefine.length && !notes) {
+        NSString *how = gWMRefineHow == WMRefineShorter
+            ? @"Write the new replies as SHORTER tellings of it: the same idea and the same tone in clearly fewer "
+               "words. The longest of them is no longer than about two thirds of it and the shortest about half, "
+               "nothing padded and nothing explained."
+            : gWMRefineHow == WMRefineBolder
+            ? @"Write the new replies as BOLDER tellings of it: the same idea with more nerve, more direct, more "
+               "playful daring and no hedging, still inside every limit the STYLE sets (where the STYLE forbids "
+               "something, bolder never means that)."
+            : @"Write the new replies in the SAME SPIRIT as it: the same idea, the same tone and the same kind of "
+               "move, each one worded and built afresh, so I get more of what I liked in it.";
+        [p appendFormat:@"\n\nSECOND ROUND, AND THIS COMES FIRST. You already wrote replies for this screen, and I "
+                         "picked this one of them:\n<<<\n%@\n>>>\n%@ Everything above still holds (the STYLE, the "
+                         "message being answered, the limits), with one exception: where the STYLE hands each reply a "
+                         "job of its own, that is set aside for this round, and every new reply follows the one I "
+                         "picked. No new reply repeats it or another new one word for word.", gWMRefine, how];
+    }
     return [p copy];
 }
 
@@ -2445,6 +2506,43 @@ static NSString *const kWMMyQuestionOpen =
           && fiveFor == 5 && cardsFor == 3 && [cards containsString:@"Write exactly 3 different cards"]
           && ![cards containsString:@"Replies 4 to"]
           && [[self systemPromptWithSoundLikeMe:@""] containsString:@"as many replies as the end of my message asks for"]);
+    // 1.0.76: the fourth and the fifth of MatchME and Rizz have jobs of their own; a second round on a picked reply
+    gWMReplyCount = 5;
+    NSString *match5 = [self userPromptForMode:WMReplyModeMatchMe length:WMReplyLengthShort context:@"" transcript:@""
+                                     hasImages:YES canSearch:NO];
+    NSString *banter5 = [self userPromptForMode:WMReplyModeBanter length:WMReplyLengthShort context:@"" transcript:chat
+                                      hasImages:NO canSearch:NO];
+    gWMReplyCount = 0;
+    NSString *match3 = [self userPromptForMode:WMReplyModeMatchMe length:WMReplyLengthShort context:@"" transcript:@""
+                                     hasImages:YES canSearch:NO];
+    check(@"MatchME and Rizz give the fourth and the fifth reply a job of their own, only when five are written",
+          [match5 containsString:@"The FOURTH is built on a contrast"] && [match5 containsString:@"The FIFTH starts from the smallest true thing"]
+          && [five containsString:@"The FOURTH is the shortest of the five"] && [five containsString:@"The FIFTH lets one true note through"]
+          && ![match3 containsString:@"The FOURTH"] && ![three containsString:@"The FOURTH"] && ![banter5 containsString:@"The FOURTH"]
+          && [banter5 containsString:@"Replies 4 to 5 keep every rule above in full"]);
+    NSString *pickedReply = @"A made-up reply picked for the check 😏";
+    [self setRefine:pickedReply how:WMRefineBolder];
+    NSString *bolder = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:chat
+                                     hasImages:NO canSearch:NO];
+    [self setRefine:pickedReply how:WMRefineShorter];
+    NSString *shorter = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:chat
+                                      hasImages:NO canSearch:NO];
+    [self setRefine:pickedReply how:WMRefineLike];
+    NSString *alike = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:chat
+                                    hasImages:NO canSearch:NO];
+    NSString *callCards = [self userPromptForMode:WMReplyModePhoneConvo length:WMReplyLengthShort context:@"" transcript:chat
+                                        hasImages:NO canSearch:NO];
+    [self setRefine:@"   " how:WMRefineBolder];
+    BOOL blankIsOff = gWMRefine == nil && gWMRefineHow == WMRefineNone;
+    [self setRefine:nil how:WMRefineNone];
+    NSString *marked = [NSString stringWithFormat:@"<<<\n%@\n>>>", pickedReply];
+    check(@"a second round carries the picked reply and how to take it further, ends the prompt, and is off otherwise",
+          [bolder containsString:marked] && [bolder containsString:@"BOLDER tellings of it"]
+          && [shorter containsString:marked] && [shorter containsString:@"SHORTER tellings of it"]
+          && [alike containsString:marked] && [alike containsString:@"in the SAME SPIRIT as it"]
+          && [bolder hasSuffix:@"No new reply repeats it or another new one word for word."]
+          && ![three containsString:@"SECOND ROUND"] && ![callCards containsString:@"SECOND ROUND"] && blankIsOff
+          && gWMRefine == nil);
     gWMReplyCount = askedFor;
 
     [o insertString:[NSString stringWithFormat:@"vibes: %ld in all, %ld named, %ld with a brief, %ld told what to "
