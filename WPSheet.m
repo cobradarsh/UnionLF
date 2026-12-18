@@ -1741,7 +1741,7 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
         return;
     }
     [self.view endEditing:YES];
-    [self _dropHeld:nil];                            // a tap while another batch is still held back: that one was the slip
+    if (held) [self _dropHeld:nil];                  // a second tap on a vibe while one is held back: the first was the slip
     NSDictionary *from = picked.length ? _replyMeta[picked] : nil;
     if (!from) { picked = nil; how = WMRefineNone; }
     WMReplyMode mode = from ? (WMReplyMode)[from[@"mode"] integerValue] : _mode;   // chips stay tappable meanwhile
