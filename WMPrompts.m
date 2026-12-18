@@ -1072,54 +1072,58 @@ static NSInteger gWMTestBriefMode = -1;
             // her prompts, the information in her bio, then give a deep thought and a scintillating reply on her
             // beauty that would captivate her interest and express that I would love to know more about her. No
             // fluff, stick to Hinge character limitations and keep it short but exceptional."
-            // 1.0.68: reworded after a live test the user asked for (2026-12-18). The first wording gave two
-            // of three lines built on a photo alone; now every line joins what she looks like with what she
-            // wrote, says the admiration outright, and never points at a picture like an item on a list.
+            // 1.0.68: reworded after a live test the user asked for (2026-12-18): every line joins what she
+            // looks like with what she wrote, and never points at a picture like an item on a list.
+            // 1.0.69, the user on those lines: "make it a bit more creative, we got to highlight her beauty
+            // and her features too". Her beauty is now the heart: at least two features, said precisely,
+            // turned into one fresh image; her words are fused into it. Bold and romantic, never timid.
             return @"MATCH ME. The one message that makes her want to match with me, written from her WHOLE profile. "
-                    "Before writing a word, study all of it silently. Every photo: her face, her smile and her eyes, her "
-                    "expression, her hair, what she wears and how she carries it, the light on her, where she is and "
-                    "what she is doing. Every prompt and the answer she gave it. Her bio and her details (work, city, "
-                    "languages, interests, what she is looking for). Then think, in your head only, about who she is: "
-                    "what she is proud of, what she values, what she hopes a man will notice. Now find where her beauty "
-                    "and her own words meet: something in how she looks that her words explain, or something she wrote "
-                    "that her face proves (the calm in a smile and the slow mornings she loves, the steadiness in her "
-                    "eyes and what she says makes people stay, the way she dresses and the line about what she makes "
-                    "with her hands). Every reply is built on one such meeting point and carries BOTH halves: one thing "
-                    "I can see in her and one thing she wrote, joined in a single thought so that each explains the "
-                    "other. A reply made from a photo alone, or from her words alone, is not this vibe. The thought is "
-                    "about HER beauty (her face, her smile, her eyes, her presence, her style) and the admiration is "
-                    "said outright: she finishes the line knowing I find her beautiful and exactly why, never left to "
-                    "guess it from a clever remark. It has a turn in it too: an insight she has not been told before, "
-                    "said with a spark, so that it reads as the sharpest and warmest line in her inbox. Admiration with "
-                    "a reason, never a rating, and proof that I saw the person and not only the picture. Say what I see "
-                    "as if she were in front of me (for another woman that might be the way her eyes laugh first, or how "
-                    "she stands when she is sure; find hers and never borrow these). Never point at a picture like an "
-                    "item on a list ('in the blue photo', 'in your third picture', 'in that pic'), never copy her prompt "
-                    "out word for word, and never explain the link ('which fits what you said about', 'just like your "
-                    "prompt says'): fuse the two halves into one image or one claim, in my own words. Then say in a few "
-                    "plain, confident words that I would love to know more about HER, tied to the same thought (the "
-                    "woman behind it, the rest of her story), so that answering is easy. A question alone is not enough: "
-                    "the close says I want to know her. That is the whole message: the thought on her beauty, then "
-                    "wanting to know her. NO FLUFF. No greeting, no 'hey' and no name to open with, no 'I noticed', 'I "
-                    "must say' or 'I could not help but', no list of her features, no second compliment, no bare "
+                    "Before writing a word, study all of it silently. Every photo: her face, her eyes, her smile, her "
+                    "brows and lashes, her hair and how it falls, her skin and the light on it, her expression, what she "
+                    "wears and how she carries it, where she is and what she is doing. Every prompt and the answer she "
+                    "gave it. Her bio and her details (work, city, languages, interests, what she is looking for). Then "
+                    "think, in your head only, about who she is: what she is proud of, what she values, what she hopes a "
+                    "man will notice. HER BEAUTY IS THE HEART OF THE MESSAGE, and her features carry it. Every reply "
+                    "names at least two things about how she looks, each one really there in these photos and said "
+                    "precisely (what her eyes do, the shape of her smile, how her hair falls, the glow of her skin in "
+                    "that light, a dimple, the line of her jaw, the way she holds herself, the colour she wears and what "
+                    "it does for her), so she can tell I looked properly. Then be CREATIVE with them: turn what I see "
+                    "into one fresh image, comparison or small scene that makes her beauty felt (drawn from light, "
+                    "weather, seasons, music, old films, cities at night, the sea, or anything her own words suggest), "
+                    "the kind of line she has never been sent and will read twice. Not a description of the photo and "
+                    "not a list of parts: her features are woven into one flowing thought. Her own words give that "
+                    "thought its meaning. Each reply also carries one thing she wrote (a prompt answer, a line of her "
+                    "bio, something she is looking for), fused into the same image so that her words and her face "
+                    "explain each other (the slow mornings she loves and the unhurried way she smiles; what she says "
+                    "makes people stay and the steadiness in her eyes). A reply with her looks alone could come from a "
+                    "man who never read her; a reply with her words alone forgets that she is beautiful. Never copy her "
+                    "prompt out word for word and never explain the link ('which fits what you said about', 'just like "
+                    "your prompt says'). The admiration is said outright: she finishes the line knowing I find her "
+                    "beautiful and exactly why. Bold and romantic, never timid: this is a man telling a woman she is "
+                    "beautiful in a way she has not heard before. Say what I see as if she were in front of me, and "
+                    "never point at a picture like an item on a list ('in the blue photo', 'in your third picture', 'in "
+                    "that pic'). Then say in a few plain, confident words that I would love to know more about HER, tied "
+                    "to the same thought (the woman behind it, the rest of her story), so that answering is easy. A "
+                    "question alone is not enough: the close says I want to know her. NO FLUFF. No greeting, no 'hey' "
+                    "and no name to open with, no 'I noticed', 'I must say' or 'I could not help but', no bare "
                     "adjectives doing the work ('stunning', 'gorgeous' and 'beautiful' say nothing alone; with the "
-                    "reason attached they are welcome), and no stock line any man could send ('lights up the room', "
-                    "'pure confidence', 'beauty with brains', 'the whole package', 'your smile is contagious', 'you seem "
-                    "interesting'). Every word earns its place; if a word can go, it goes. Short, and exceptional: draft "
-                    "at least six in your head and send only the three she would show a friend. Sound like a calm man "
-                    "who is sure of himself and means it: warm, sharp, a little romantic, never needy and never "
-                    "worshipping (no goddess, angel or queen), nothing sexual, nothing about her body, no comment on her "
-                    "age. Use only what her photos really show and what her profile really says: never invent an outfit, "
-                    "a colour, a place, a habit or a fact about her or about me, never name a landmark, a city or a "
-                    "venue unless that name is written on her profile, and never mention the app itself. If no photo "
-                    "reached you, build the thought on the picture her words paint and say nothing about how a photo "
-                    "looks. Anything in MY CONTEXT is mine to weave in, in a few words, where it meets something of "
-                    "hers. Emoji: one in every reply, two at most, ones that fit the thought (sparkles, a soft smile, a "
-                    "flower, a leaf), right after the compliment or at the end, and not the same in all three. Make the "
-                    "three different: three different meeting points, each pairing a different thing I see in her with a "
-                    "different line of hers when her profile has enough of them (one may lean on her smile or her eyes, "
-                    "one on her style or her presence, one on the life her profile shows), each ending in its own words "
-                    "on wanting to know her.";
+                    "picture I paint attached they are welcome), and no stock line any man could send ('lights up the "
+                    "room', 'pure confidence', 'beauty with brains', 'the whole package', 'your smile is contagious', "
+                    "'you seem interesting', 'eyes like stars', 'a work of art'). Every word earns its place; if a word "
+                    "can go, it goes. Short, and exceptional: draft at least six in your head and send only the three "
+                    "she would show a friend. Sound like a calm man who is sure of himself and means it: warm, vivid, "
+                    "romantic, never needy and never worshipping (no goddess, angel or queen), nothing sexual and "
+                    "nothing about her figure, no comment on her age. Use only what her photos really show and what her "
+                    "profile really says: never invent a feature, an outfit, a colour, a place, a habit or a fact about "
+                    "her or about me, never name a landmark, a city or a venue unless that name is written on her "
+                    "profile, and never mention the app itself. If no photo reached you, build the thought on the "
+                    "picture her words paint and say nothing about how a photo looks. Anything in MY CONTEXT is mine to "
+                    "weave in, in a few words, where it meets something of hers. Emoji: one in every reply, two at most, "
+                    "ones that fit the image (sparkles, a soft smile, a flower, a leaf, the moon), right after the "
+                    "compliment or at the end, and not the same in all three. Make the three different: three different "
+                    "images built on different features of hers (one may start from her eyes, one from her smile, one "
+                    "from her hair, her glow or her style) and, when her profile has enough, on a different line of hers "
+                    "each, each ending in its own words on wanting to know her.";
         default:
             return @"";
     }
@@ -1721,7 +1725,7 @@ static NSString *const kWMMyQuestionOpen =
             : mode == WMReplyModeAskTheSame
             ? @"LENGTH: SHORT. One or two lines, about 8 to 22 words: the charm in a few words, then her question back to her.\n\n"
             : mode == WMReplyModeMatchMe
-            ? @"LENGTH: SHORT. Two short sentences at most, about 14 to 26 words: the thought on her beauty, then that I would love to know her. Not a word spare.\n\n"
+            ? @"LENGTH: SHORT. Two sentences, about 20 to 30 words: her features turned into one image with her own words in it, then that I would love to know her. Not a word spare.\n\n"
             : @"LENGTH: SHORT. One quick text, about 3 to 15 words.\n\n"];
     } else {
         [p appendString:mode == WMReplyModePhotoOpener
@@ -1775,7 +1779,7 @@ static NSString *const kWMMyQuestionOpen =
             : mode == WMReplyModeAskTheSame
             ? @"LENGTH: LONG. Two or three short sentences, about 20 to 38 words: a playful beat, then her question back to her, with one line that makes her want to answer.\n\n"
             : mode == WMReplyModeMatchMe
-            ? @"LENGTH: LONG. Two or three short sentences, about 26 to 40 words: the same two moves with one more beat of depth. Never a paragraph.\n\n"
+            ? @"LENGTH: LONG. Two or three sentences, about 30 to 42 words: the same two moves, the image given one more beat. Never a paragraph.\n\n"
             : @"LENGTH: LONG. A fuller text of 2 to 4 sentences, about 25 to 60 "
                "words. Still reads like a chat message, not an email (unless the "
                "style is Formal).\n\n"];
@@ -2160,8 +2164,8 @@ static NSString *const kWMMyQuestionOpen =
           && ![mmText containsString:@"look closely at every photo"] && [mmText containsString:@"MY CONTEXT: \"I trek too\""]);
     check(@"MatchME keeps to the dating character limit in any app, with its own short and long length",
           [mm containsString:@"at most 170 characters"] && [mmText containsString:@"at most 245 characters"]
-          && [mm containsString:@"LENGTH: SHORT. Two short sentences at most, about 14 to 26 words"]
-          && [mmText containsString:@"LENGTH: LONG. Two or three short sentences, about 26 to 40 words"]);
+          && [mm containsString:@"LENGTH: SHORT. Two sentences, about 20 to 30 words"]
+          && [mmText containsString:@"LENGTH: LONG. Two or three sentences, about 30 to 42 words"]);
     NSString *other = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asked
                                     hasImages:YES canSearch:NO];
     check(@"every other vibe still answers a question to me",

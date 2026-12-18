@@ -575,10 +575,18 @@ check("MatchME's brief names what the user asked for: every photo, every prompt,
                    "Short, and exceptional") if w not in _mm], [])
 # 1.0.68, after the live test: every line joins a photo with her words, the admiration is said, no catalogue of pictures
 check("MatchME: both halves in every reply, admiration said outright, an emoji in every reply, no pointing at pictures",
-      [w for w in ("carries BOTH halves", "A reply made from a photo alone, or from her words alone, is not this vibe",
+      [w for w in ("Each reply also carries one thing she wrote", "a reply with her words alone forgets that she is beautiful",
                    "the admiration is said outright", "one in every reply, two at most",
                    "never point at a picture like an item on a list", "never explain the link",
                    "A question alone is not enough") if w.lower() not in _mm.lower()], [])
+# 1.0.69, the user: "more creative, highlight her beauty and her features too"
+check("MatchME: her beauty is the heart, at least two features said precisely, turned into one fresh image; never her figure",
+      [w for w in ("HER BEAUTY IS THE HEART OF THE MESSAGE", "names at least two things about how she looks",
+                   "be CREATIVE with them", "one fresh image, comparison or small scene", "Bold and romantic, never timid",
+                   "nothing about her figure", "never invent a feature") if w not in _mm], [])
+check("MatchME's lengths leave room for that: 20 to 30 words short, 30 to 42 long",
+      ("LENGTH: SHORT. Two sentences, about 20 to 30 words" in _user, "LENGTH: LONG. Two or three sentences, about 30 to 42 words" in _user),
+      (True, True))
 check("genlive (a live test, only on the owner's word) runs in a dating app only and keeps its screens in memory",
       ("if ([WMApps kindForBundleID:front] != WMAppKindDating || cover) {" in _read("WPSelfTest.m"),
        "static NSArray<NSData *> *gLiveFrames;" in _read("WPSelfTest.m"),
