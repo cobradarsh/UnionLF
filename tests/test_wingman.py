@@ -632,12 +632,19 @@ check("Greetings is a dating vibe with a full brief: emoji rule, three takes, no
        bool(re.search(r"[-–—]", _gr)), "never invent" in _gr, any(x in _gr for x in _may_skip),
        "RIGHT NOW ON MY PHONE above" in _gr), (True, True, True, True, False, True, False, True))
 check("Greetings: what the user asked each greeting to carry, and small",
-      [w for w in ("MORNING: a good morning text", "lets her know I miss her without ever saying so", "I enjoy our conversations",
+      [w for w in ("MORNING: a good morning text", "that I miss her, shown and never said", "I enjoy our conversations",
                    "a genuinely good human being", "a bright and happy day",
-                   "AFTERNOON: it asks how her day is going", "that she is on my mind",
+                   "a real question about how her day is going, with a question mark", "that she is on my mind",
                    "EVENING: a good evening text", "NIGHT: a good night text", "she is a special person",
                    "real rest and a good sleep", "KEEP IT SMALL",
                    "Never wish her a good morning at night or a good night in the morning") if w not in _gr], [])
+# 1.0.73, after the paid test on made-up chats
+check("Greetings: every one of the three carries each part for its hour, and it is written the way a man texts",
+      [w for w in ("every one of the three carries each thing listed for it", "the words good night",
+                   "no question at all, so she can put the phone down", "but never by leaving a part out",
+                   "written the way a man texts, with contractions") if w not in _gr], [])
+check("ShespissedOFF is written the way a man texts and hands the model no phrase about my pride",
+      ("Write it the way a man texts, with contractions" in _spo, "pride" in _spo), (True, False))
 check("Greetings has its own small lengths, no craft block, a fresh start and no single message to answer",
       (_short("WMReplyModeGreetings"), _long("WMReplyModeGreetings"),
        _craft_all.index("case WMReplyModeGreetings:") < _craft_all.index("return nil;"),
