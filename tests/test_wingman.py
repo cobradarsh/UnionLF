@@ -571,8 +571,18 @@ check("MatchME is a dating vibe with a full brief: emoji rule, three takes, no d
        bool(re.search(r"[-–—]", _mm)), bool(re.search(r"never invent", _mm)), any(x in _mm for x in _may_skip)),
       (True, True, True, True, False, True, False))
 check("MatchME's brief names what the user asked for: every photo, every prompt, her bio, her beauty, knowing her, no fluff",
-      [w for w in ("Every photo", "Every prompt", "Her bio", "her beauty", "love to know more about her", "NO FLUFF",
+      [w for w in ("Every photo", "Every prompt", "Her bio", "her beauty", "love to know more about HER", "NO FLUFF",
                    "Short, and exceptional") if w not in _mm], [])
+# 1.0.68, after the live test: every line joins a photo with her words, the admiration is said, no catalogue of pictures
+check("MatchME: both halves in every reply, admiration said outright, an emoji in every reply, no pointing at pictures",
+      [w for w in ("carries BOTH halves", "A reply made from a photo alone, or from her words alone, is not this vibe",
+                   "the admiration is said outright", "one in every reply, two at most",
+                   "never point at a picture like an item on a list", "never explain the link",
+                   "A question alone is not enough") if w.lower() not in _mm.lower()], [])
+check("genlive (a live test, only on the owner's word) runs in a dating app only and keeps its screens in memory",
+      ("if ([WMApps kindForBundleID:front] != WMAppKindDating || cover) {" in _read("WPSelfTest.m"),
+       "static NSArray<NSData *> *gLiveFrames;" in _read("WPSelfTest.m"),
+       "if (gWMTestBrief && gWMTestBriefMode == (NSInteger)mode) return gWMTestBrief;" in _prompts), (True, True, True))
 check("MatchME has its own short and long length", (_short("WMReplyModeMatchMe"), _long("WMReplyModeMatchMe")), (1, 1))
 check("MatchME is read as a profile (with Icebreaker and Photo Opener), gets no craft block and no chat standing",
       ("if (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe) {" in _user,
