@@ -908,8 +908,19 @@ check("the request names the count, and holds replies past the third to the same
       ('@"Write exactly %ld different %@' in _prompts, "Replies 4 to %ld keep every rule above in full" in _prompts,
        "Output EXACTLY as many replies as the end of my message asks for" in _prompts), (True, True, True))
 check("the answer is cut at the count asked for, and more replies get more room (up to 16000 tokens)",
-      ("if ((NSInteger)clean.count == [WMPrompts replyCount]) break;" in _api,
-       "MIN(16000, MAX(tokens, tokens * n / kWMRepliesPerCall))" in _api), (True, True))
+      ("NSInteger want = [WMPrompts replyCountForMode:mode];" in _api,
+       "if ((NSInteger)replies.count > want) replies = [replies subarrayWithRange:NSMakeRange(0, (NSUInteger)want)];" in _api,
+       _api.count("completion:cut];"), "[WMPrompts replyCount]" in _api,
+       "MIN(16000, MAX(tokens, tokens * n / kWMRepliesPerCall))" in _api), (True, True, 3, False, True))
+check("the paid self-test's count option reaches the prompt (the reader's own count no longer hides it)",
+      ("completion:^(NSString *t, NSInteger linesRead) {" in _self,
+       len(re.findall(r"NSInteger count\)", _self.split("+ (void)_gen:(NSString *)request {")[1].split("\n}\n")[0]))), (True, 0))
+check("a second round gives each new reply a numbered job and, for Shorter, a length worked out from the picked reply",
+      ("NSInteger was = (NSInteger)gWMRefine.length, most = MAX((NSInteger)40, was * 2 / 3 / 5 * 5);" in _prompts,
+       [max(40, n * 2 // 3 // 5 * 5) for n in (39, 90, 163, 245)],
+       all(w in _prompts for w in ("I want that reply SHORTER.", "I want that reply BOLDER.", "I want MORE LIKE that one.",
+                                   "are switched off for", "this round, and the jobs just given take their place."))),
+      (True, [40, 60, 105, 160], True))
 def room_for(tokens, n, base=3): return min(16000, max(tokens, tokens * n // base)) if n > base else tokens
 check("room: three replies as before, five get five thirds, never past 16000",
       (room_for(4000, 3), room_for(3000, 5), room_for(8000, 5), room_for(12000, 5)), (4000, 5000, 13333, 16000))

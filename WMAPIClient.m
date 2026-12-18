@@ -132,12 +132,19 @@ static NSString *WMNoDashes(NSString *s) {
                          completion:(void(^)(NSArray<NSString *> *, NSError *))done {
     WMSettings *s = [WMSettings shared];
     [s reload];
+    // How many were asked for is read now, with the prompt: the answer comes back later, when another call (or a
+    // self-test) may have set another number.
+    NSInteger want = [WMPrompts replyCountForMode:mode];
+    void (^cut)(NSArray<NSString *> *, NSError *) = ^(NSArray<NSString *> *replies, NSError *err) {
+        if ((NSInteger)replies.count > want) replies = [replies subarrayWithRange:NSMakeRange(0, (NSUInteger)want)];
+        if (done) done(replies, err);
+    };
     if (provider == WMAPIProviderDeepSeek)
-        [self _deepseekTranscript:transcript context:context mode:mode length:length settings:s completion:done];
+        [self _deepseekTranscript:transcript context:context mode:mode length:length settings:s completion:cut];
     else if (provider == WMAPIProviderKimi)
-        [self _kimiFrames:frames transcript:transcript context:context mode:mode length:length settings:s completion:done];
+        [self _kimiFrames:frames transcript:transcript context:context mode:mode length:length settings:s completion:cut];
     else
-        [self _claudeFrames:frames transcript:transcript context:context mode:mode length:length settings:s completion:done];
+        [self _claudeFrames:frames transcript:transcript context:context mode:mode length:length settings:s completion:cut];
 }
 
 // More than three replies asked for (Wingman Plus writes five): room in proportion, never past what every model
@@ -593,7 +600,7 @@ static NSArray<NSString *> *WPExtractQuotedStrings(NSString *s) {
     for (NSString *r in out) {
         NSString *t = [self _humanize:r];
         if (t.length) [clean addObject:t];
-        if ((NSInteger)clean.count == [WMPrompts replyCount]) break;
+        if ((NSInteger)clean.count == kWMRepliesMost) break;       // the count asked for cuts it, where the call was made
     }
     return clean;
 }

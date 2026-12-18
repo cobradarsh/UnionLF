@@ -524,10 +524,10 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
             __block NSString *why = nil;
             CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
             [WMOCR transcriptFromFrames:@[img] fast:(provider != WMAPIProviderDeepSeek)
-                             completion:^(NSString *t, NSInteger count) {
+                             completion:^(NSString *t, NSInteger linesRead) {
                 [WMPrompts setTestBrief:testBrief forMode:mode];
                 [WMPrompts setTestHour:hour];
-                [WMPrompts setReplyCount:count];
+                [WMPrompts setReplyCount:count];     // the option (up to 1.0.76 the reader's own count, of the same name, hid it)
                 [WMPrompts setRefine:refineText how:refineHow];
                 [[WMAPIClient shared] generateRepliesWithProvider:provider frames:@[img] transcript:t ?: @""
                                                           context:typed mode:mode

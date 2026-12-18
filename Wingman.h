@@ -105,6 +105,7 @@ typedef NS_ENUM(NSInteger, WMAppKind) {
 
 typedef NS_ENUM(NSInteger, WMRefine) { WMRefineNone = 0, WMRefineLike, WMRefineShorter, WMRefineBolder };
 static NSInteger const kWMRepliesPerCall = 3;       // unless +[WMPrompts setReplyCount:] says another number
+static NSInteger const kWMRepliesMost = 6;          // the most that can be asked for
 
 // (Left out of the stock app's keyboard: an app extension has no UIApplication.)
 #ifndef WM_APP_EXTENSION
@@ -282,7 +283,7 @@ static NSInteger const kWMQuickReplyCount = 5;
 + (void)setTestHour:(NSInteger)hour;
 // How many replies one generation writes: kWMRepliesPerCall unless set (Wingman Plus asks for five). Phone Convo's
 // call cards stay at kWMRepliesPerCall whatever is set.
-+ (void)setReplyCount:(NSInteger)count;             // 1 to 6; anything else puts kWMRepliesPerCall back
++ (void)setReplyCount:(NSInteger)count;             // 1 to kWMRepliesMost; anything else puts kWMRepliesPerCall back
 + (NSInteger)replyCount;
 + (NSInteger)replyCountForMode:(WMReplyMode)mode;
 // A second round on one reply the user picked: more like it, a shorter telling, a bolder telling. Set right before

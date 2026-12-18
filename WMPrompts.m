@@ -197,7 +197,7 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
     }
 }
 
-+ (void)setReplyCount:(NSInteger)count { gWMReplyCount = (count >= 1 && count <= 6) ? count : 0; }
++ (void)setReplyCount:(NSInteger)count { gWMReplyCount = (count >= 1 && count <= kWMRepliesMost) ? count : 0; }
 + (NSInteger)replyCount { return gWMReplyCount > 0 ? gWMReplyCount : kWMRepliesPerCall; }
 + (NSInteger)replyCountForMode:(WMReplyMode)mode {
     return [self isTalkingPointsMode:mode] ? kWMRepliesPerCall : [self replyCount];     // the call cards stay three
@@ -2018,23 +2018,36 @@ static NSString *const kWMMyQuestionOpen =
                          "ANSWERS: %@ different ways of answering it, never replies to %@ different "
                          "messages.", word, word, word];
     // A second round: the user picked one reply of the first round and wants it taken further. The reply is put in
-    // as data between two marker lines; it was written by the model for this very screen.
+    // as data between two marker lines; it was written by the model for this very screen. Each new reply gets a
+    // numbered job, as the vibes do: told only to keep 'the same idea', the small models kept the subject and
+    // wrote three unrelated replies (paid run, 2026-12-18).
     if (gWMRefine.length && !notes) {
+        NSInteger was = (NSInteger)gWMRefine.length, most = MAX((NSInteger)40, was * 2 / 3 / 5 * 5);
         NSString *how = gWMRefineHow == WMRefineShorter
-            ? @"Write the new replies as SHORTER tellings of it: the same idea and the same tone in clearly fewer "
-               "words. The longest of them is no longer than about two thirds of it and the shortest about half, "
-               "nothing padded and nothing explained."
+            ? [NSString stringWithFormat:@"I want that reply SHORTER. Every new reply is that same reply cut down: the "
+               "same move and the same tone, nothing new brought in. It is %ld characters long. The FIRST keeps its "
+               "best line almost as it stands and drops the rest. The SECOND says the whole of it in about half the "
+               "words. The THIRD is the shortest that still lands: one short line. Any further reply is one more cut "
+               "of it, unlike the others. No new reply is longer than %ld characters.", (long)was, (long)most]
             : gWMRefineHow == WMRefineBolder
-            ? @"Write the new replies as BOLDER tellings of it: the same idea with more nerve, more direct, more "
-               "playful daring and no hedging, still inside every limit the STYLE sets (where the STYLE forbids "
-               "something, bolder never means that)."
-            : @"Write the new replies in the SAME SPIRIT as it: the same idea, the same tone and the same kind of "
-               "move, each one worded and built afresh, so I get more of what I liked in it.";
+            ? @"I want that reply BOLDER. Every new reply is that same reply said with more nerve: the same move pushed "
+               "further, never another idea. The FIRST drops every softener and says it as a plain, sure statement. "
+               "The SECOND raises what it offers or teases by one clear step. The THIRD is the most daring telling of "
+               "it a self-assured man would still send. Any further reply is one more bold telling, unlike the others. "
+               "In a playful STYLE bolder means more daring, in a serious one more open and more plainly said; it "
+               "never means crude, needy or pushy, and where the STYLE forbids something, bolder never means that."
+            : @"I want MORE LIKE that one. Every new reply is that same reply told afresh: it makes the same move (the "
+               "same claim, tease, offer or feeling the picked one turns on) and keeps its tone and its length, so "
+               "that anyone could tell which reply it grew out of; only the wording and the order change. The FIRST "
+               "keeps how the picked reply opens and finds a new way to end it. The SECOND keeps how it ends and finds "
+               "a new way into it. The THIRD says the whole of it in other words. Any further reply tells it once "
+               "more, unlike the others.";
         [p appendFormat:@"\n\nSECOND ROUND, AND THIS COMES FIRST. You already wrote replies for this screen, and I "
-                         "picked this one of them:\n<<<\n%@\n>>>\n%@ Everything above still holds (the STYLE, the "
-                         "message being answered, the limits), with one exception: where the STYLE hands each reply a "
-                         "job of its own, that is set aside for this round, and every new reply follows the one I "
-                         "picked. No new reply repeats it or another new one word for word.", gWMRefine, how];
+                         "picked this one of them:\n<<<\n%@\n>>>\n%@ Everything above still holds (the message being "
+                         "answered, the facts, the limits, the rules for emoji and punctuation), with one exception: "
+                         "the jobs the STYLE hands to its first, second, third and later reply are switched off for "
+                         "this round, and the jobs just given take their place. No new reply repeats the picked one or "
+                         "another new one word for word.", gWMRefine, how];
     }
     return [p copy];
 }
@@ -2537,10 +2550,11 @@ static NSString *const kWMMyQuestionOpen =
     [self setRefine:nil how:WMRefineNone];
     NSString *marked = [NSString stringWithFormat:@"<<<\n%@\n>>>", pickedReply];
     check(@"a second round carries the picked reply and how to take it further, ends the prompt, and is off otherwise",
-          [bolder containsString:marked] && [bolder containsString:@"BOLDER tellings of it"]
-          && [shorter containsString:marked] && [shorter containsString:@"SHORTER tellings of it"]
-          && [alike containsString:marked] && [alike containsString:@"in the SAME SPIRIT as it"]
-          && [bolder hasSuffix:@"No new reply repeats it or another new one word for word."]
+          [bolder containsString:marked] && [bolder containsString:@"I want that reply BOLDER"]
+          && [shorter containsString:marked] && [shorter containsString:@"I want that reply SHORTER"]
+          && [shorter containsString:@"It is 39 characters long"] && [shorter containsString:@"No new reply is longer than 40 characters"]
+          && [alike containsString:marked] && [alike containsString:@"I want MORE LIKE that one"]
+          && [bolder hasSuffix:@"No new reply repeats the picked one or another new one word for word."]
           && ![three containsString:@"SECOND ROUND"] && ![callCards containsString:@"SECOND ROUND"] && blankIsOff
           && gWMRefine == nil);
     gWMReplyCount = askedFor;
