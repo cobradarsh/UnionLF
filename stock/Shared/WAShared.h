@@ -13,7 +13,7 @@
 #import <Photos/Photos.h>
 #import "WACapture.h"
 
-#define WA_VERSION @"1.0.10"      // keep in step with MARKETING_VERSION in project.yml
+#define WA_VERSION @"1.0.11"      // keep in step with MARKETING_VERSION in project.yml
 
 // ── colours: the palette of the Wingman Plus sheet ──
 UIColor *WAHex(uint32_t rgb);

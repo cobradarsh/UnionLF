@@ -587,6 +587,16 @@ check("MatchME: her beauty is the heart, at least two features said precisely, t
 check("MatchME's lengths leave room for that: 20 to 30 words short, 30 to 42 long",
       ("LENGTH: SHORT. Two sentences, about 20 to 30 words" in _user, "LENGTH: LONG. Two or three sentences, about 30 to 42 words" in _user),
       (True, True))
+# 1.0.70, after the second live test: the lines read like photo captions and shared one shape
+check("MatchME: she comes first, one open word of admiration, each reply built its own way, the limit beats the brief",
+      [w for w in ("SHE comes first", "What she wears is never the subject by itself", "do not describe, TRANSFORM",
+                   "every reply holds one word of open admiration", "never a caption that only lists what a picture holds",
+                   "The FIRST says what one feature of hers DOES", "The SECOND is the one comparison", "The THIRD puts her",
+                   "No feature of hers is used in two replies", "the natural home for her words is the close",
+                   "it never hands her own prompt back as a question", "Never a compliment with a sting in it",
+                   "The character limit below beats everything in this brief") if w not in _mm], [])
+check("MatchME's brief holds no phrase taken from a real profile",
+      [w for w in ("slow mornings", "makes people stay", "makes you stay") if w in _mm], [])
 check("genlive (a live test, only on the owner's word) runs in a dating app only and keeps its screens in memory",
       ("if ([WMApps kindForBundleID:front] != WMAppKindDating || cover) {" in _read("WPSelfTest.m"),
        "static NSArray<NSData *> *gLiveFrames;" in _read("WPSelfTest.m"),
