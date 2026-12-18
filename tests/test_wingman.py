@@ -482,7 +482,7 @@ check("the new dating vibes sit in the dating block and the general ones before 
 _new_dating = ("WMReplyModeJustMe", "WMReplyModeAfterTheDate", "WMReplyModeRealTalk", "WMReplyModeThinkingOfYou",
                "WMReplyModeGameOn", "WMReplyModeRainCheck", "WMReplyModeStoryReply")
 _new_general = ("WMReplyModeGotYou", "WMReplyModeMyBad", "WMReplyModeKindNo", "WMReplyModeNudge")
-check("there are 61 vibes", len(_all), 61)
+check("there are 62 vibes", len(_all), 62)
 check("seven of the eleven new vibes sit in the dating block, four general ones before it",
       ([_all.index(m) >= _first_dating for m in _new_dating], [_all.index(m) < _first_dating for m in _new_general]),
       ([True] * 7, [True] * 4))
@@ -525,8 +525,8 @@ check("the clock: morning from 5, afternoon from 12, evening from 17, night from
 check("... and WMPrompts.m reads it with the same hours",
       re.findall(r'hour >= (\d+) && hour < (\d+)\) return @"(\w+)"', _prompts),
       [("5", "12", "morning"), ("12", "17", "afternoon"), ("17", "21", "evening")])
-check("Thinking Of You and Rain Check are the vibes told the time",
-      "if (mode == WMReplyModeThinkingOfYou || mode == WMReplyModeRainCheck)\n        [p appendFormat:@\"RIGHT NOW ON MY PHONE: %@" in _user, True)
+check("Thinking Of You, Rain Check and Greetings are the vibes told the time",
+      "if (mode == WMReplyModeThinkingOfYou || mode == WMReplyModeRainCheck || mode == WMReplyModeGreetings)\n        [p appendFormat:@\"RIGHT NOW ON MY PHONE: %@" in _user, True)
 check("the briefs that lean on the clock name it the way the prompt does",
       [m for m in ("WMReplyModeThinkingOfYou", "WMReplyModeRainCheck") if "RIGHT NOW ON MY PHONE above" not in _briefs[m]], [])
 _ha = _sheet.index("static NSString *WPContextHint")
@@ -625,6 +625,31 @@ check("ShespissedOFF is named as the user wrote it, sits beside MakeHerFeelSpeci
 check("gen (made-up chats) can try the Longer length and a brief from test/brief.txt without a build",
       ("length:longer ? WMReplyLengthLong : WMReplyLengthShort" in _read("WPSelfTest.m"),
        _read("WPSelfTest.m").count("[WMPrompts setTestBrief:testBrief forMode:mode];")), (True, 2))
+# 1.0.72: Greetings, the user's vibe: a small greeting that goes by the time of day
+_gr = _brief("WMReplyModeGreetings")
+check("Greetings is a dating vibe with a full brief: emoji rule, three takes, no dash, nothing invented, goes by the clock",
+      (_all.index("WMReplyModeGreetings") >= _first_dating, len(_gr) >= 900, "Emoji:" in _gr, "Make the three" in _gr,
+       bool(re.search(r"[-–—]", _gr)), "never invent" in _gr, any(x in _gr for x in _may_skip),
+       "RIGHT NOW ON MY PHONE above" in _gr), (True, True, True, True, False, True, False, True))
+check("Greetings: what the user asked each greeting to carry, and small",
+      [w for w in ("MORNING: a good morning text", "lets her know I miss her without ever saying so", "I enjoy our conversations",
+                   "a genuinely good human being", "a bright and happy day",
+                   "AFTERNOON: it asks how her day is going", "that she is on my mind",
+                   "EVENING: a good evening text", "NIGHT: a good night text", "she is a special person",
+                   "real rest and a good sleep", "KEEP IT SMALL",
+                   "Never wish her a good morning at night or a good night in the morning") if w not in _gr], [])
+check("Greetings has its own small lengths, no craft block, a fresh start and no single message to answer",
+      (_short("WMReplyModeGreetings"), _long("WMReplyModeGreetings"),
+       _craft_all.index("case WMReplyModeGreetings:") < _craft_all.index("return nil;"),
+       len(re.findall(r"mode == WMReplyModeGreetings\) \{\s*use = WMStandingUseFresh;", _target)),
+       "case WMReplyModeThinkingOfYou: case WMReplyModeStoryReply: case WMReplyModeGreetings:\n" in _prompts),
+      (1, 1, True, 1, True))
+check("Greetings is named, sits after ThinkingOfYou on the sheet, and the self-test can set the hour it is told",
+      ('case WMReplyModeGreetings:     return @"Greetings";' in _prompts,
+       "WMReplyModeThinkingOfYou, WMReplyModeGreetings," in _sheet,
+       'case WMReplyModeGreetings:     return @"Something about her day (optional)…";' in _hint,
+       "if (gWMTestHour >= 0)" in _prompts, "[WMPrompts setTestHour:hour];" in _read("WPSelfTest.m"),
+       "[WMPrompts setTestHour:-1];" in _read("WPSelfTest.m")), (True, True, True, True, True, True))
 check("MatchME has its own short and long length", (_short("WMReplyModeMatchMe"), _long("WMReplyModeMatchMe")), (1, 1))
 check("MatchME is read as a profile (with Icebreaker and Photo Opener), gets no craft block and no chat standing",
       ("if (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe) {" in _user,

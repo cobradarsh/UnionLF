@@ -9,7 +9,7 @@
 #import "WPlus.h"
 #import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.71";
+NSString *const kWPVersion = @"1.0.72";
 
 // ── palette: the Android Wingman look (purple accent, deep-night sheet / clean light sheet)
 static UIColor *WPHex(uint32_t rgb) {
@@ -36,7 +36,7 @@ static CGFloat const kWPSheetTopPad = 14;
 // general vibe. A chip's tag is the WMReplyMode value itself.
 static WMReplyMode const kWPDatingModes[] = {
     WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeMatchMe, WMReplyModeStoryReply, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeAskTheSame,
-    WMReplyModeGameOn,     WMReplyModeJustMe,      WMReplyModeFeelSpecial, WMReplyModeShesPissedOff, WMReplyModeRealTalk, WMReplyModeThinkingOfYou,
+    WMReplyModeGameOn,     WMReplyModeJustMe,      WMReplyModeFeelSpecial, WMReplyModeShesPissedOff, WMReplyModeRealTalk, WMReplyModeThinkingOfYou, WMReplyModeGreetings,
     WMReplyModeReviver,    WMReplyModeUndead,      WMReplyModePhoneConvo,
     WMReplyModePlanDate,   WMReplyModeCantTurnDown, WMReplyModeRainCheck, WMReplyModeAfterTheDate, WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
     WMReplyModeHilarify,   WMReplyModeAlphaPower,  WMReplyModeFlirty,   WMReplyModeHotInHere, WMReplyModeSensual,
@@ -99,6 +99,7 @@ static NSString *WPContextHint(WMReplyMode mode) {
         case WMReplyModeAskTheSame:    return @"My own answer (optional)…";
         case WMReplyModeMatchMe:       return @"Something about me (optional)…";
         case WMReplyModeShesPissedOff: return @"What upset her, what I can promise…";
+        case WMReplyModeGreetings:     return @"Something about her day (optional)…";
         default:                       return @"Context (optional): the situation, what I want to say…";
     }
 }
@@ -1077,6 +1078,7 @@ static void WPShowAfterCover(void) {
         else if (mode == WMReplyModeAskTheSame) busy = @"Turning the question round…";
         else if (mode == WMReplyModeMatchMe) busy = @"Reading her whole profile…";
         else if (mode == WMReplyModeShesPissedOff) busy = @"Making it up to her…";
+        else if (mode == WMReplyModeGreetings) busy = @"Checking the time…";
         self->_status.text = busy;
         @try {
             [[WMAPIClient shared] generateRepliesWithProvider:s.provider

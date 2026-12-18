@@ -79,6 +79,7 @@ typedef NS_ENUM(NSInteger, WMReplyMode) {
     WMReplyModeAskTheSame,   // ATS: her own question handed back to her with a hint of charm
     WMReplyModeMatchMe,      // MatchME: her whole profile read (photos, prompts, bio), one deep line on her beauty
     WMReplyModeShesPissedOff,// ShespissedOFF: she is upset with me; she is made to feel she matters, nothing planned today
+    WMReplyModeGreetings,    // Greetings: the small greeting that fits the hour (morning, afternoon, evening, night)
     WMReplyModeCount
 };
 
@@ -276,4 +277,6 @@ static NSInteger const kWMQuickReplyCount = 5;
 + (NSString *)selfCheck;    // one line per check, each starting ok or FAIL; made-up samples only
 // Test only: another brief for one vibe, tried without a new build (the tweak's `genlive`). nil puts the real one back.
 + (void)setTestBrief:(NSString *)brief forMode:(WMReplyMode)mode;
+// Self-test only: the hour (0 to 23) the prompt is told in place of the clock, so each greeting can be tried; -1 = the clock.
++ (void)setTestHour:(NSInteger)hour;
 @end

@@ -132,6 +132,12 @@
 static NSString *gWMTestBrief;
 static NSInteger gWMTestBriefMode = -1;
 
+static NSInteger gWMTestHour = -1;      // self-test only: the hour the prompt is told, in place of the clock
+
++ (void)setTestHour:(NSInteger)hour {
+    gWMTestHour = (hour >= 0 && hour <= 23) ? hour : -1;
+}
+
 + (void)setTestBrief:(NSString *)brief forMode:(WMReplyMode)mode {
     gWMTestBrief = brief.length ? [brief copy] : nil;
     gWMTestBriefMode = brief.length ? (NSInteger)mode : -1;
@@ -1192,6 +1198,36 @@ static NSInteger gWMTestBriefMode = -1;
                     "to get it. The SECOND leads with what she means to me and why she is worth every bit of that "
                     "effort. The THIRD is the most tender: it takes her no or her coldness without a flinch, gives her "
                     "room, and leaves her with one line she will keep thinking about.";
+        case WMReplyModeGreetings:
+            // 1.0.72, the user: a greeting by the time of day. Morning: I miss her (not said directly), I enjoy
+            // our conversations, she is a good human being, a bright and happy day. Afternoon: how her day is
+            // going, she is on my mind. Night: she is a special person, good rest and sleep. "Stick to small
+            // messages." The evening greeting is mine: they named three parts of the day and the clock has four.
+            return @"GREETINGS. A small greeting that fits the hour, and the hour decides everything. RIGHT NOW ON MY "
+                    "PHONE above gives the time, with the part of the day in brackets: write only the greeting for that "
+                    "part of the day. MORNING: a good morning text. It lets her know I miss her without ever saying so "
+                    "(never 'I miss you' or 'missing you': show it, in what the morning lacks without her or in what I "
+                    "woke up thinking of), says I enjoy our conversations, tells her she is a genuinely good human "
+                    "being, and wishes her a bright and happy day. AFTERNOON: it asks how her day is going and tells "
+                    "her, as something meant for her alone, that she is on my mind. No good morning and no good night in "
+                    "it. EVENING: a good evening text. It asks how her day turned out, tells her she has been on my "
+                    "mind, and hopes her evening is a kind one. NIGHT: a good night text. It tells her she is a special "
+                    "person and wishes her real rest and a good sleep. It asks nothing of her, so she can put the phone "
+                    "down. Never wish her a good morning at night or a good night in the morning. The lists above are "
+                    "what the message carries, never its wording: say those things in fresh words of my own each time, "
+                    "woven into one easy thought instead of ticked off one by one. KEEP IT SMALL: a short text she reads "
+                    "in one glance and smiles at, never a paragraph and never a poem. Warm and sincere, a man who "
+                    "thought of her and said so simply: no clinging, no counting the hours, no 'why did you not text', "
+                    "no 'I could not sleep', no declaration of love unless the chat is already there, no pet name unless "
+                    "the chat already uses it, and nothing sexual. It is a fresh touch, not the next line of the "
+                    "conversation: it answers no old message and it works even if we have not spoken today. If the chat "
+                    "or MY CONTEXT shows something she has on today or had today, one of the three may name it in a few "
+                    "words; never invent an event, a plan or something she said. Use her name only if it is on the "
+                    "screen. Never mention the app itself. Emoji: one or two that fit the hour (a sun or a flower in the "
+                    "morning, a small smile in the afternoon, a moon or a star at night), never a row of hearts. Make "
+                    "the three different, each built its own way. The FIRST is the simplest and warmest. The SECOND "
+                    "leans on our conversations and what they do to my day. The THIRD is about her and the person she "
+                    "is.";
         default:
             return @"";
     }
@@ -1209,6 +1245,7 @@ static NSInteger gWMTestBriefMode = -1;
         case WMReplyModeThinkingOfYou:   // a good night text must not have to earn an answer
         case WMReplyModeAskTheSame:      // its one move is fixed: her question, handed back. No 'detail most men miss'
         case WMReplyModeMatchMe:         // carries its own bar ('draft six, send the three she would show a friend')
+        case WMReplyModeGreetings:       // a small greeting; like a good night text it must not have to earn an answer
             return nil;
         case WMReplyModeFormal: case WMReplyModeFacts: case WMReplyModeFactsOnly: case WMReplyModeFactCheck:
         case WMReplyModeInMyFavor: case WMReplyModeDefendMe: case WMReplyModeDefuse: case WMReplyModeExcuse:
@@ -1552,6 +1589,14 @@ static NSString *const kWMMyQuestionOpen =
           "thread worth bringing up (something they have on today, something they were waiting for or worried "
           "about, a joke we share). On a profile there is no chat to draw on: write my first message in this "
           "style.\n"];
+    } else if (mode == WMReplyModeGreetings) {
+        use = WMStandingUseFresh;
+        [t appendString:
+         @"WHAT THE REPLY ANSWERS: nothing. This is a greeting for this hour of the day, a fresh touch and not the "
+          "next line of an earlier conversation. A good night, a goodbye or a closing line from earlier is finished: "
+          "never answer it now. If a real question of theirs is still unanswered, answer it inside the greeting in a "
+          "few words. Otherwise the chat is read only to know how close we are and what she has on. On a profile "
+          "there is no chat: write the greeting as my first message.\n"];
     } else if (mode == WMReplyModeStoryReply) {
         [t appendString:
          @"WHAT THE REPLY ANSWERS: what they posted or sent, the picture or clip on the screen. On a story or "
@@ -1601,7 +1646,7 @@ static NSString *const kWMMyQuestionOpen =
 + (BOOL)_answersOneMessage:(WMReplyMode)mode {
     switch (mode) {
         case WMReplyModeUndead: case WMReplyModeReviver: case WMReplyModeAfterTheDate:
-        case WMReplyModeThinkingOfYou: case WMReplyModeStoryReply:
+        case WMReplyModeThinkingOfYou: case WMReplyModeStoryReply: case WMReplyModeGreetings:
         case WMReplyModePhoneConvo: case WMReplyModeHilarify:
             return NO;
         default:
@@ -1619,6 +1664,8 @@ static NSString *const kWMMyQuestionOpen =
 // "Friday 11 December 2026, 7:42 AM (morning)", by the phone's own clock and time zone.
 + (NSString *)_nowLine {
     NSDate *now = [NSDate date];
+    if (gWMTestHour >= 0)
+        now = [[NSCalendar currentCalendar] dateBySettingHour:gWMTestHour minute:30 second:0 ofDate:now options:0] ?: now;
     NSDateFormatter *df = [NSDateFormatter new];
     df.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     df.dateFormat = @"EEEE d MMMM yyyy, h:mm a";
@@ -1720,8 +1767,8 @@ static NSString *const kWMMyQuestionOpen =
                                          [NSTimeZone localTimeZone].name];
         [p appendFormat:@"TODAY: %@\nWHERE I LIVE: %@\n\n", [df stringFromDate:[NSDate date]], where];
     }
-    // Which greeting fits (Thinking Of You) and which day is still ahead (Rain Check) depend on the clock.
-    if (mode == WMReplyModeThinkingOfYou || mode == WMReplyModeRainCheck)
+    // Which greeting fits (Thinking Of You, Greetings) and which day is still ahead (Rain Check) depend on the clock.
+    if (mode == WMReplyModeThinkingOfYou || mode == WMReplyModeRainCheck || mode == WMReplyModeGreetings)
         [p appendFormat:@"RIGHT NOW ON MY PHONE: %@\n\n", [self _nowLine]];
 
     [p appendFormat:@"STYLE: %@\n\n", [self _instructionForMode:mode canSearch:canSearch]];
@@ -1794,6 +1841,8 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: SHORT. One line, about 5 to 16 words: one sharp reaction to the one thing I picked.\n\n"
             : mode == WMReplyModeAskTheSame
             ? @"LENGTH: SHORT. One or two lines, about 8 to 22 words: the charm in a few words, then her question back to her.\n\n"
+            : mode == WMReplyModeGreetings
+            ? @"LENGTH: SHORT. One or two short sentences, about 14 to 28 words: the greeting for this hour and what it carries, nothing more.\n\n"
             : mode == WMReplyModeShesPissedOff
             ? @"LENGTH: SHORT. One or two sentences, about 14 to 28 words: she is right, what she deserves from me, and that it is coming soon.\n\n"
             : mode == WMReplyModeMatchMe
@@ -1850,6 +1899,8 @@ static NSString *const kWMMyQuestionOpen =
             ? @"LENGTH: LONG. Two short sentences, about 16 to 32 words: the reaction, then the question or the tease that keeps it going.\n\n"
             : mode == WMReplyModeAskTheSame
             ? @"LENGTH: LONG. Two or three short sentences, about 20 to 38 words: a playful beat, then her question back to her, with one line that makes her want to answer.\n\n"
+            : mode == WMReplyModeGreetings
+            ? @"LENGTH: LONG. Two or three short sentences, about 24 to 40 words: the same greeting with one more warm beat. Still a small text.\n\n"
             : mode == WMReplyModeShesPissedOff
             ? @"LENGTH: LONG. Two or three sentences, about 28 to 50 words: I heard her, what she means to me and deserves, and that she will see it soon. Never a speech.\n\n"
             : mode == WMReplyModeMatchMe
@@ -1943,6 +1994,7 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeAskTheSame:    return @"ATS";
         case WMReplyModeMatchMe:       return @"MatchME";
         case WMReplyModeShesPissedOff: return @"ShespissedOFF";
+        case WMReplyModeGreetings:     return @"Greetings";
         default:                       return @"";
     }
 }
@@ -2010,6 +2062,7 @@ static NSString *const kWMMyQuestionOpen =
         case WMReplyModeAskTheSame:    return @"\U0001FA9E"; // mirror
         case WMReplyModeMatchMe:       return @"\U0001F498"; // heart with arrow
         case WMReplyModeShesPissedOff: return @"\U00002764\U0000FE0F\U0000200D\U0001FA79"; // mending heart
+        case WMReplyModeGreetings:     return @"\U0001F44B"; // waving hand
         default:                       return @"";
     }
 }
@@ -2262,6 +2315,33 @@ static NSString *const kWMMyQuestionOpen =
           && [spo containsString:@"LENGTH: SHORT. One or two sentences, about 14 to 28 words"]
           && [spoLong containsString:@"LENGTH: LONG. Two or three sentences, about 28 to 50 words"]
           && [spoLong containsString:@"MY CONTEXT: \"free on saturday\""]);
+    // 1.0.72: Greetings, the small greeting that fits the hour
+    NSString *greetBrief = [self _instructionForMode:WMReplyModeGreetings canSearch:NO];
+    NSString *greet = [self userPromptForMode:WMReplyModeGreetings length:WMReplyLengthShort context:@""
+                                   transcript:@"ME: sleep well\nTHEM: good night" hasImages:NO canSearch:NO];
+    NSString *greetLong = [self userPromptForMode:WMReplyModeGreetings length:WMReplyLengthLong context:@"her exam is today"
+                                       transcript:@"ME: sleep well\nTHEM: good night" hasImages:NO canSearch:NO];
+    check(@"Greetings is named, is a dating vibe and has a full brief",
+          [[self labelForMode:WMReplyModeGreetings] isEqualToString:@"Greetings"] && [self isDatingMode:WMReplyModeGreetings]
+          && [self emojiForMode:WMReplyModeGreetings].length > 0 && greetBrief.length >= 900);
+    check(@"Greetings has a greeting for each part of the day and stays small",
+          [greetBrief containsString:@"MORNING:"] && [greetBrief containsString:@"AFTERNOON:"]
+          && [greetBrief containsString:@"EVENING:"] && [greetBrief containsString:@"NIGHT:"]
+          && [greetBrief containsString:@"KEEP IT SMALL"] && [greetBrief containsString:@"RIGHT NOW ON MY PHONE above"]);
+    check(@"Greetings is told the time, answers no old message, has no craft block and its own lengths",
+          [greet containsString:@"RIGHT NOW ON MY PHONE: "] && [greet containsString:@"WHAT THE REPLY ANSWERS: nothing"]
+          && ![greet containsString:@"That is what my reply answers"] && ![greet containsString:@"all three answer the same message"]
+          && ![greet containsString:@"CRAFT (on top of the style above"]
+          && [greet containsString:@"LENGTH: SHORT. One or two short sentences, about 14 to 28 words"]
+          && [greetLong containsString:@"LENGTH: LONG. Two or three short sentences, about 24 to 40 words"]
+          && [greetLong containsString:@"MY CONTEXT: \"her exam is today\""]);
+    [self setTestHour:7];
+    NSString *atSeven = [self _nowLine];
+    [self setTestHour:22];
+    NSString *atTen = [self _nowLine];
+    [self setTestHour:-1];
+    check(@"the self-test can set the hour the prompt is told",
+          [atSeven hasSuffix:@"(morning)"] && [atTen hasSuffix:@"(night)"]);
     NSString *other = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asked
                                     hasImages:YES canSearch:NO];
     check(@"every other vibe still answers a question to me",
