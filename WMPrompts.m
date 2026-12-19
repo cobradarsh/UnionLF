@@ -1430,7 +1430,13 @@ static NSString *const kWMQuestionHandedBack =
      "THEM that same question, about them, with charm. My own answer is given only if MY CONTEXT holds it: then "
      "every one of the three says it first, in a few words, and asks after it. Otherwise none of the three gives "
      "an answer of mine and none is made up.\n";
-static NSString *const kWMUnknownPlayful = @"answer playfully or leave it open, but answer.\n";
+// 1.0.81: a question of taste gets a different believable answer in every reply here too. Told only to answer
+// playfully, Rizz and Banter gave the one dish she had named in four or five replies of five on a made-up chat, while
+// JustMe (told the plain way, below) gave five different ones.
+static NSString *const kWMUnknownPlayful =
+    @"if it is a matter of taste or opinion (a favourite, a this or that, what I usually order or pick), every reply "
+     "gives a different believable answer, so that I can send the one that is true for me, and the style plays "
+     "with it. Anything else (my plans, my work, my past): answer playfully or leave it open, but answer.\n";
 static NSString *const kWMUnknownPlain =
     @"follow the style above where it says what to do about an answer I have not given. Where it says nothing: "
      "if it is a matter of taste or opinion (a favourite, a this or that, what I think of something), each of "
@@ -2570,6 +2576,20 @@ static NSString *const kWMWhoDidWhat =
                                       hasImages:NO canSearch:NO];
     NSString *opener3 = [self userPromptForMode:WMReplyModePhotoOpener length:WMReplyLengthShort context:@"" transcript:@""
                                       hasImages:YES canSearch:NO];
+    // A question to me counts only with a question mark in it (WMAsksSomething), which `chat` above does not have.
+    NSString *asks = @"THEM: tried the ramen place you told me about\nME: and?\nTHEM: so good. what do you usually order there?";
+    NSString *rizzAsks = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asks
+                                       hasImages:NO canSearch:NO];
+    NSString *banterAsks = [self userPromptForMode:WMReplyModeBanter length:WMReplyLengthShort context:@"" transcript:asks
+                                         hasImages:NO canSearch:NO];
+    NSString *justMeAsks = [self userPromptForMode:WMReplyModeJustMe length:WMReplyLengthShort context:@"" transcript:asks
+                                         hasImages:NO canSearch:NO];
+    check(@"a question of taste gets a different believable answer in every reply, in playful vibes as in serious ones",
+          [rizzAsks containsString:@"every reply gives a different believable answer"]
+          && [banterAsks containsString:@"every reply gives a different believable answer"]
+          && [justMeAsks containsString:@"each of the three gives a different believable answer"]
+          && ![justMeAsks containsString:@"every reply gives a different believable answer"]
+          && ![three containsString:@"every reply gives a different believable answer"]);
     check(@"every chat is told to keep straight who did what (her 'you' is me), a profile is not",
           [banter3 containsString:@"Keep straight who did what"] && [three containsString:@"Keep straight who did what"]
           && [[self standingForTranscript:@"THEM: you were right\nME: told you"] hasSuffix:kWMWhoDidWhat]

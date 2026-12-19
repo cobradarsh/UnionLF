@@ -1014,6 +1014,12 @@ check("1.0.80: Rizz's fourth keeps a new premise from my side of what happened; 
        "the fourth and the fifth each give an answer that the first three did not give" in _taste,
        "each opens with words of its own" in _taste, "a matter of taste" in _taste,
        bool(re.search(r"[-\u2013\u2014%]|and none ", _taste + _rizz_own))), (True, True, 2, True, True, True, False))
+_playful = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMUnknownPlayful =")[1].split(";\n")[0]))
+check("1.0.81: playful vibes too give a different believable answer to a question of taste; anything else as before",
+      ("a matter of taste or opinion" in _playful, "every reply gives a different believable answer" in _playful,
+       "so that I can send the one that is true for me" in _playful,
+       "answer playfully or leave it open, but answer." in _playful,
+       bool(re.search(r"[-\u2013\u2014%]|and none ", _playful))), (True, True, True, True, False))
 _who = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMWhoDidWhat =")[1].split(";\n")[0]))
 check("1.0.79: every chat's standing ends on who did what: her 'you' is me, my part is never handed back to her",
       ("Keep straight who did what." in _who, "'you' means ME and 'I' means THEM" in _who,
