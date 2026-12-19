@@ -1023,6 +1023,23 @@ check("1.0.81: playful vibes too give a different believable answer to a questio
        "gets no answer that could pass for true: no real job, place or story, not even as a boring answer or a hint." in _playful
        and "but it still responds to the question." in _playful and "but answer." not in _playful,
        bool(re.search(r"[-\u2013\u2014%]|and none ", _playful))), (True, True, True, True, False))
+# 1.0.88: an emoji in every reply (the user's rule since 1.0.65); Poetic never hands her what she credits me with
+_emoji_x = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMExtraEmoji =")[1].split(";\n")[0]))
+_all_briefs = {m: _brief(m) for m in _all}
+check("1.0.88: no brief lets a reply go without an emoji (Formal still sends none), and the fourth and the fifth keep "
+      "theirs in every vibe but Formal",
+      ([m for m, b in _all_briefs.items() if "Emoji: up to" in b or "Emoji: none" in b],
+       "no emojis" in _all_briefs["WMReplyModeFormal"],
+       "the fourth and the fifth each carry an emoji" in _emoji_x and "is wrong." in _emoji_x,
+       bool(re.search(r"[-\u2013\u2014%]|and none ", _emoji_x)),
+       _extra_fn.count("kWMExtraEmoji"), 'mode == WMReplyModeFormal ? @"" : kWMExtraEmoji' in _extra_fn,
+       len([m for m, b in _all_briefs.items() if "Emoji: one to three" in b or "Emoji: one in every reply" in b])),
+      ([], True, True, False, 3, True, 15 + 2))      # the fifteen that said 'up to three', and JustMe and MatchME
+_poetic = _all_briefs["WMReplyModePoetic"]
+check("1.0.88: Poetic's image praises what is hers, never what she credits me with (the two lines it wrote are named)",
+      ("never something she credits me with, which stays mine" in _poetic, "'being right suits you'" in _poetic,
+       "'fine, you were right'" in _poetic, "Emoji: one to three soft ones in every reply" in _poetic),
+      (True, True, True, True))
 # 1.0.82: Banter and Eloquence open with my answer; a vibe asked for again takes along what the sheet shows already
 _banter_b, _eloq_b = _brief("WMReplyModeBanter"), _brief("WMReplyModeEloquence")
 check("1.0.82: Banter and Eloquence open with my answer to her question, a different pick in every reply on a question "

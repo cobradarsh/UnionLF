@@ -194,11 +194,17 @@ static NSString *const kWMTasteAnswers =
      "is given twice: the fourth names a pick none of the first three named, the fifth one none of the first four "
      "named, and each opens with words of its own. A fourth or fifth reply that gives an earlier reply's answer "
      "again, however it is dressed up, is wrong.";
+// 1.0.88: every reply carries an emoji (the user's rule since 1.0.65), yet told to be the shortest or the most direct,
+// the fourth and the fifth left it out: 5 of the 7 replies without one in ten vibes on a made-up chat (2026-12-19),
+// in ATS (which asks for one or two) and Flirty (the general one to three) as well. Not said to Formal, which sends none.
+static NSString *const kWMExtraEmoji =
+    @" However short or direct, the fourth and the fifth each carry an emoji, as every reply here does: one left "
+     "without an emoji is wrong.";
 + (NSString *)_extraRepliesForMode:(WMReplyMode)mode count:(NSInteger)count {
     if (count < 5) return nil;
     switch (mode) {
         case WMReplyModeMatchMe:
-            return @"For this STYLE the fourth and the fifth have jobs of their own, as the first three do. The FOURTH "
+            return [@"For this STYLE the fourth and the fifth have jobs of their own, as the first three do. The FOURTH "
                     "is built on a contrast: two things about her that pull in different directions (something soft in "
                     "how she looks against something bold she wrote, or the other way round), and what the two together "
                     "make of her. The FIFTH starts from the smallest true thing in her photos, a detail most men would "
@@ -207,13 +213,13 @@ static NSString *const kWMTasteAnswers =
                     "fresh image, the word of admiration said outright, something she wrote carried in the close, the "
                     "character limit. Neither starts from a feature the first three started from while her photos show "
                     "others, and across the five the word of admiration, the line of hers and the emoji are never the "
-                    "same twice.";
+                    "same twice." stringByAppendingString:kWMExtraEmoji];
         case WMReplyModeRizz:
             // 1.0.80: 3 of the 4 role mix-ups in Rizz were this fourth reply ('You've ruined every other bowl for
             // me' when she had tried the place I told her about): the new premise came from swapping who did what.
             // 1.0.84: the fifth, told to say what I like about 'what she said', praised my own five o'clock drive as
             // hers ('I really like that you'd drive out at five just to chase a sunrise'): it likes what is hers.
-            return [@"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of the "
+            return [[@"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of the "
                     "five: one line of at most ten words, a kind of premise none of the first three used, the surprise "
                     "in its last words. Its premise starts from what is true on the screen, from my side of it: what "
                     "she credits me with stays mine and what she did stays hers, so the twist comes from where the line "
@@ -222,15 +228,16 @@ static NSString *const kWMTasteAnswers =
                     "she said or did herself, or how she comes across, never a thing of mine (my trip, my plan, my pick) "
                     "given to her, so she can tell there is a man behind the game. No two of the five use the "
                     "same kind of premise or start the same way, and meeting up is suggested in at most one of the five."
-                    stringByAppendingString:kWMTasteAnswers];
-        default:
-            return [@"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of them "
+                    stringByAppendingString:kWMTasteAnswers] stringByAppendingString:kWMExtraEmoji];
+        default:            // Formal sends no emoji at all (1.0.88)
+            return [[@"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of them "
                     "all: one line, still in this style. The FIFTH is the most direct: no setup and no detour. Where a "
                     "message is being answered it meets that message head on (a question to me gets my answer in its "
                     "first words, unless this style says what to do with such a question), and where nothing is being "
                     "answered it is the simplest telling of this message. Neither of the two makes a move one of the "
                     "first three made: not the same tease, the same dodge or the same question."
-                    stringByAppendingString:kWMTasteAnswers];
+                    stringByAppendingString:kWMTasteAnswers]
+                    stringByAppendingString:(mode == WMReplyModeFormal ? @"" : kWMExtraEmoji)];
     }
 }
 
@@ -368,7 +375,7 @@ static NSString *const kWMTasteAnswers =
                     "in a few words (it disarms more than any defence would) and steer to what happens next. "
                     "Never invent facts or excuses that aren't in the chat or my context. No gaslighting ('that "
                     "never happened', 'you're overreacting', 'calm down'), no guilt trips, no grovelling, no "
-                    "'sorry you feel that way', no lecturing or therapy-speak. Emoji: up to three soft, warm ones "
+                    "'sorry you feel that way', no lecturing or therapy-speak. Emoji: one to three in every reply, soft and warm ones "
                     "(a heart, folded hands, a hug, a small smile), never a laughing or smirking one. Make the "
                     "three different: one that leads with empathy and gently reframes it, one that walks them "
                     "through the facts so they come round on their own, and one that offers the way out on my "
@@ -388,7 +395,7 @@ static NSString *const kWMTasteAnswers =
                     "feelings, no persuasion tricks and no insults: just the facts. If they're partly right, say "
                     "so in a few words and correct the rest. Never invent a number, a quote, a source or a link; "
                     "if something can't be confirmed, leave it out. Still reads like a text, not an essay: calm, "
-                    "precise, a little cold. Emoji: up to three (a receipt, a chart, a check mark), used "
+                    "precise, a little cold. Emoji: one in every reply, three at most (a receipt, a chart, a check mark), used "
                     "sparingly. Make the three different: one that leads with the single most damning fact, one "
                     "that takes their claims apart one by one, and one that ends on a question they can't answer "
                     "without agreeing.", look];
@@ -408,7 +415,7 @@ static NSString *const kWMTasteAnswers =
                     "I spoke last, there is nothing to clap back at: write a cheeky follow up to my own last message "
                     "instead. Use only what is in the chat, never a made up fact about them. Wit only: no slurs, no "
                     "threats, nothing about their looks, body, family, religion, caste, gender or money, and no "
-                    "swearing unless they swore first. Emoji: up to three (a smirk, a raised eyebrow, clapping hands, "
+                    "swearing unless they swore first. Emoji: one to three in every reply (a smirk, a raised eyebrow, clapping hands, "
                     "a crown), never an angry face. Make the three different: one that flips their own words back on "
                     "them, one deadpan understatement that makes the dig look small, and one that agrees and takes it "
                     "further until the joke ends up on them.";
@@ -424,7 +431,7 @@ static NSString *const kWMTasteAnswers =
                     "format on myself instead (yo boy so ..., he ...). Read who they are to me: with a date keep it "
                     "light and flirty and let the joke end up flattering her; with a friend it can be a bigger burn. "
                     "If I spoke last, hang the joke on my own last message. Match the chat's language, and keep the "
-                    "opening words of the format even in Hinglish. Emoji: up to three (a laughing face, a skull, a "
+                    "opening words of the format even in Hinglish. Emoji: one to three in every reply (a laughing face, a skull, a "
                     "microphone), not the same in all three. Make the three different: one classic absurd burn tied "
                     "to what they said, one where the format is turned on me or on the two of us, and one sweet "
                     "reverse where yo mama is so good at something that the punchline is a compliment to them.";
@@ -655,7 +662,7 @@ static NSString *const kWMTasteAnswers =
                     "back to her. BANNED: compliments on her looks (let the attraction stay implied), pickup "
                     "lines, puns on her name, opening with 'hey' or her name, 'you had me at', 'on a scale of 1 "
                     "to 10', bragging, neediness or anything that asks for her approval, anything sexual, and "
-                    "negging. Emoji: up to three that sharpen the tease (a smirk, a grin, a wink, eyes); no "
+                    "negging. Emoji: one to three in every reply, ones that sharpen the tease (a smirk, a grin, a wink, eyes); no "
                     "hearts, roses or fire. Make the three different angles: a bold read of her, an open loop she "
                     "has to reply to close, and a playful challenge or a vivid little scene of the two of us "
                     "where I take the lead.";
@@ -682,7 +689,7 @@ static NSString *const kWMTasteAnswers =
                     "curious, not a therapist; no exes, trauma, politics or anything sexual. Aloof and "
                     "effortless: interested but unbothered, like I'm texting between other things. Short and "
                     "relaxed, no gushing ('that's so interesting'), no pile of exclamation marks, no explaining "
-                    "why I'm asking, never chasing, and leave her room to carry some of it. Emoji: up to three, "
+                    "why I'm asking, never chasing, and leave her room to carry some of it. Emoji: one to three in every reply, "
                     "playful and relaxed, never eager. Make the three different: one that goes deeper into what "
                     "we're already on, one that opens a fresh topic out of nowhere and still feels natural, and "
                     "one that teases her into defending herself or telling the story.";
@@ -702,7 +709,7 @@ static NSString *const kWMTasteAnswers =
                     "elegant image or a refined compliment, while the rest stays easy, playful banter. It should "
                     "read like a charming, cultured man texting with a smile, not a Victorian letter: no "
                     "thesaurus words, no archaic language (thee, m'lady, pray tell), no purple prose, nothing "
-                    "pompous. Confident and unhurried, never needy or eager. Emoji: up to three, classy ones (a "
+                    "pompous. Confident and unhurried, never needy or eager. Emoji: one to three in every reply, classy ones (a "
                     "soft smile, sparkles, a wine glass, a rose), never silly ones. Make the three different: one "
                     "that goes deeper into what we're already on, one that opens a fresh topic gracefully, and "
                     "one that teases her with elegance.";
@@ -748,18 +755,23 @@ static NSString *const kWMTasteAnswers =
                     "or of something I did in it. Use only what is really in her picture, her profile or the "
                     "chat: never invent a place, an outfit or a fact about her or me. A playful premise is fine "
                     "when it is obviously a joke, but never a false claim presented as true, and a guess has to "
-                    "sound like a guess. If no picture of her is visible, build on her words alone. Emoji: up to "
-                    "three that carry the tone (a smirk, a wink, eyes, sparkles). Across the three on her profile: one "
+                    "sound like a guess. If no picture of her is visible, build on her words alone. Emoji: one to "
+                    "three in every reply, ones that carry the tone (a smirk, a wink, eyes, sparkles). Across the three on her profile: one "
                     "built on her picture, one on something she wrote, and one bold move that puts the two of us "
                     "together and gives her an easy yes. In a chat all three answer where the conversation stands "
                     "(her message that is still open, or my own last one if I spoke last), each with a different "
                     "kind of premise, and at most one of them is the bold move.";
         case WMReplyModePoetic:
+            // 1.0.88: told to turn the answer towards her, it gave her my being right in 2 of 5 replies on a made-up
+            // chat where she said I was right ('Being annoyingly right suits you', 'Fine, you were right').
             return @"POETIC. Tell her how beautiful she is in her pictures the way a poet would, without ever "
                     "sounding creepy. On her profile this is my first message to her, built on her photos; in a "
                     "chat it is my next message there, written from where the conversation stands: it answers her "
                     "message that is still open (a question she asked me gets its answer) or follows on from my own "
                     "last one, and the poetry is in how I say it, with one image that turns the answer towards her. "
+                    "The image praises what is hers (her words, what she did, the impression she gives), never "
+                    "something she credits me with, which stays mine: when she says I was right, a line such as "
+                    "'being right suits you' or 'fine, you were right' hands it back to her and is wrong. "
                     "Praise a picture only when one is on the screen. Look at HER first (her smile, her eyes, her expression, the light on "
                     "her, the mood of the moment), then turn one detail into an image: a fresh metaphor or "
                     "comparison drawn from light, music, seasons, weather, the sea, cities at night or old films, "
@@ -772,7 +784,7 @@ static NSString *const kWMTasteAnswers =
                     "only if it comes naturally; never a full poem, never flowery or old-fashioned (no thee or "
                     "thou). Use only what is really in her photos: never invent a place, outfit or prop, and "
                     "never name a landmark or city unless it's written on her profile. If no photo of her is "
-                    "visible, make it about the impression her words give instead. Emoji: up to three soft ones "
+                    "visible, make it about the impression her words give instead. Emoji: one to three soft ones in every reply "
                     "(a flower, sparkles, the moon, a soft smile). Make the three about three different photos or "
                     "details (in a chat, three different images for the same moment the conversation is at), each "
                     "with a different image, and let one end on a soft, easy question.";
@@ -790,7 +802,7 @@ static NSString *const kWMTasteAnswers =
                     "acts or body parts spelled out), nothing degrading (no rating her body, no names that talk "
                     "down to her), no comments on her age, never pushy if she has said no or gone cold, and no "
                     "song lyrics. Fresh lines only, no stock pickup lines ('is it hot in here or is it just you', "
-                    "'did it hurt when you fell'). Emoji: up to three from the heat family (a hot face, fire, a "
+                    "'did it hurt when you fell'). Emoji: one to three in every reply, from the heat family (a hot face, fire, a "
                     "smirk, a devil). Make the three different: one cheeky innuendo, one bold confession of what "
                     "she's doing to me, and one playful dare that turns the heat back on her.";
         case WMReplyModeUndead:
@@ -805,7 +817,7 @@ static NSString *const kWMTasteAnswers =
                     "line. Never complain about or point at her silence: no guilt trips, no 'hey stranger', 'long "
                     "time no see', 'you still alive?' or 'did I do something wrong?', no apologising for texting, "
                     "no sarcasm, nothing needy. Usually she's a match; if the chat is clearly with a friend or "
-                    "family, the same idea without the flirting. Emoji: up to three, playful (a grin, a smirk, a "
+                    "family, the same idea without the flirting. Emoji: one to three in every reply, playful (a grin, a smirk, a "
                     "zombie only if it's part of the joke). Make the three different: one callback to something "
                     "from our chat, one fresh hook out of nowhere, and one confident plan or invitation that "
                     "gives her an easy yes.";
@@ -925,7 +937,7 @@ static NSString *const kWMTasteAnswers =
                     "like one thought and can be read in a breath. Never bait that goes nowhere (a hook with no "
                     "payoff), never a made up fact about her or me presented as true, no pickup lines, no openers "
                     "that announce themselves (guess what, fun fact, quick question), no negging, nothing crude, and "
-                    "never mention the app itself. Emoji: up to three (a smirk, a wink, eyes). Make the three "
+                    "never mention the app itself. Emoji: one to three in every reply (a smirk, a wink, eyes). Make the three "
                     "different: one where the hook is a bold read of her, one where it is a playful accusation or "
                     "verdict, and one where it is a story or a confession I start and she has to pull the ending out "
                     "of me.";
@@ -948,7 +960,7 @@ static NSString *const kWMTasteAnswers =
                     "plan more fun to say yes to. On her profile (no message bubbles) it is my first message: an "
                     "opening line that already carries a small, specific invitation. Never invent a place, an event "
                     "or a fact about her or me; name a kind of plan, not a venue, unless the chat names one. Never "
-                    "mention the app itself. Emoji: up to three (a grin, a wink, a coffee, clinking glasses). Make "
+                    "mention the app itself. Emoji: one to three in every reply (a grin, a wink, a coffee, clinking glasses). Make "
                     "the three different: one specific plan built on something she said, one playful choice between "
                     "two options that are both a yes, and one offer so small and easy it would be silly to refuse.";
         case WMReplyModeFeelSpecial:
@@ -968,7 +980,7 @@ static NSString *const kWMTasteAnswers =
                     "down to lift her up, no worship (goddess, queen, angel), no begging, nothing about her body. "
                     "Praise who she is and what she does before how she looks, and never with a stock line that fits "
                     "any woman. Never invent a memory, a place or a fact about her or me, and never mention the app "
-                    "itself. Emoji: up to three soft ones (a warm smile, sparkles, a flower). Make the three "
+                    "itself. Emoji: one to three soft ones in every reply (a warm smile, sparkles, a flower). Make the three "
                     "different: one that catches a small detail and says what it shows about her, one about the "
                     "effect she has on me, and one that makes her the exception to how I usually am, ending on "
                     "something easy for her to answer.";
@@ -1098,7 +1110,7 @@ static NSString *const kWMTasteAnswers =
                     "answered a hundred times (favourite colour, dinner with anyone dead or alive, love languages), "
                     "nothing sexual unless the chat already is, never a dare that would embarrass her or put her at "
                     "risk, and never a made up fact about her or me presented as true. Never mention the app itself. "
-                    "Emoji: up to three (a grin, a trophy, a raised eyebrow, a coffee). Make the three three "
+                    "Emoji: one to three in every reply (a grin, a trophy, a raised eyebrow, a coffee). Make the three three "
                     "different games: one bet or challenge with a stake, one guessing game, and one quick this or "
                     "that with a twist she has to defend.";
         case WMReplyModeRainCheck:
@@ -2636,6 +2648,22 @@ static NSString *const kWMInARow =
           && [banter5 containsString:@"Replies 4 to 5 keep every rule above in full"]
           && [banter5 containsString:kWMTasteAnswers] && [five containsString:kWMTasteAnswers] && ![match5 containsString:kWMTasteAnswers]
           && [five containsString:@"never from swapping who did what"]);
+    // 1.0.88: an emoji in every reply. No brief lets a reply go without one ('up to three' let fifteen vibes send
+    // none), and the fourth and the fifth are told to keep theirs, in every vibe but Formal, which sends none.
+    BOOL emojiEach = YES;
+    for (NSInteger m = 0; m < WMReplyModeCount; m++)
+        if ([[self _instructionForMode:(WMReplyMode)m canSearch:NO] containsString:@"Emoji: up to"]) emojiEach = NO;
+    gWMReplyCount = 5;
+    NSString *formal5 = [self userPromptForMode:WMReplyModeFormal length:WMReplyLengthShort context:@"" transcript:chat
+                                      hasImages:NO canSearch:NO];
+    gWMReplyCount = 0;
+    check(@"every reply carries an emoji: no brief lets one go without, and the fourth and the fifth keep theirs (not in Formal)",
+          emojiEach && [five containsString:kWMExtraEmoji] && [banter5 containsString:kWMExtraEmoji]
+          && [match5 containsString:kWMExtraEmoji] && ![three containsString:kWMExtraEmoji]
+          && [formal5 containsString:@"The FIFTH is the most direct"] && ![formal5 containsString:kWMExtraEmoji]
+          && [[self _instructionForMode:WMReplyModePoetic canSearch:NO] containsString:@"Emoji: one to three soft ones in every reply"]);
+    check(@"Poetic's image praises what is hers, never what she credits me with (my being right stays mine)",
+          [[self _instructionForMode:WMReplyModePoetic canSearch:NO] containsString:@"never something she credits me with, which stays mine"]);
     NSString *banter3 = [self userPromptForMode:WMReplyModeBanter length:WMReplyLengthShort context:@"" transcript:chat
                                       hasImages:NO canSearch:NO];
     NSString *opener3 = [self userPromptForMode:WMReplyModePhotoOpener length:WMReplyLengthShort context:@"" transcript:@""
