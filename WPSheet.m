@@ -9,7 +9,7 @@
 #import "WPlus.h"
 #import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.81";
+NSString *const kWPVersion = @"1.0.82";
 
 // ── palette: Classic is the Android Wingman look (purple accent, deep-night sheet / clean light sheet). The other
 // palettes, and how see-through chips and cards are on a pane of glass, are WPStyle's business (WPStyle.m).
@@ -1728,6 +1728,17 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
 }
 - (void)_cancelHeld { [self _dropHeld:@"Cancelled. Nothing was sent."]; }
 
+// The replies of a vibe on the sheet already, newest first. They go with a new batch of that vibe, so that it is
+// written with other answers, openings and jokes (1.0.82). Call cards are left out.
+- (NSArray<NSString *> *)_shownForMode:(WMReplyMode)mode {
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    for (NSString *r in _allReplies) {
+        NSNumber *m = _replyMeta[r][@"mode"];
+        if (m && m.integerValue == (NSInteger)mode && ![_noteReplies containsObject:r]) [out addObject:r];
+    }
+    return out;
+}
+
 // Writes one batch of replies. From a tap on a vibe it is held back for a moment first (Cancel, or a tap on
 // another vibe, takes it back before anything is sent). With a picked reply it is a second round on that reply,
 // in the vibe and the length that reply was written in. Several batches may be on their way at once; the same
@@ -1868,11 +1879,14 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
             return;
         }
         @try {
-            // All three are read while the prompt is put together, inside this call: set here, not when the tap
-            // came, so a second batch started meanwhile cannot change them under this one.
+            // All four are read while the prompt is put together, inside this call: set here, not when the tap
+            // came, so a second batch started meanwhile cannot change them under this one. A new batch of a vibe
+            // takes along the replies of it the sheet shows already (1.0.82: the same request again gave the same
+            // first answers in the same order).
             [WMSettings shared].photoStyleExtra = extra;
             [WMPrompts setReplyCount:[WPStyle replyCount]];
             [WMPrompts setRefine:picked how:how];
+            [WMPrompts setShown:(how == WMRefineNone && !notes) ? [self _shownForMode:mode] : nil];
             [[WMAPIClient shared] generateRepliesWithProvider:s.provider
                                                        frames:ordered ?: frames     // oldest screen first
                                                    transcript:transcript ?: @""
@@ -1885,6 +1899,7 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
                                         userInfo:@{ NSLocalizedDescriptionKey: @"Something went wrong generating. Try again." }]);
         }
         [WMPrompts setRefine:nil how:WMRefineNone];
+        [WMPrompts setShown:nil];
     };
     void (^afterHold)(NSString *, NSArray<UIImage *> *) = ^(NSString *transcript, NSArray<UIImage *> *ordered) {
         NSTimeInterval left = held ? kWPHoldSeconds - (CFAbsoluteTimeGetCurrent() - tapped) : 0;
@@ -2197,7 +2212,7 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
         return [NSString stringWithFormat:@"sheet %.0f x %.0f at y %.0f of a %.0f x %.0f screen, window %@; content %.0f tall, "
                 @"scrolled %.0f of %.0f; %lu vibes in %ld rows, %ld of them end at the right edge; first: %@; picked %@; "
                 @"%lu replies shown, %ld being written; write button %@; top button %@ at %.0f,%.0f; background: %@; %@; "
-                @"status line: %@; favourites %ld on top, the rest %@; held back: %@",
+                @"status line: %@; favourites %ld on top, the rest %@; held back: %@; of %@ on the sheet already: %lu",
                 (double)f.size.width, (double)f.size.height, (double)f.origin.y, (double)screen.width, (double)screen.height,
                 [WPSheet windowState], (double)sc.contentSize.height, (double)sc.contentOffset.y, (double)maxOff,
                 (unsigned long)s.chips.count, (long)s.chipRows, (long)s.chipRowsFull, [first componentsJoinedByString:@", "],
@@ -2206,7 +2221,8 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
                 (double)CGRectGetMidX(s.topBtn.frame), (double)(f.origin.y + CGRectGetMidY(s.topBtn.frame)),
                 s.glass.engine, [WPStyle diagnostics], s.status.text ?: @"", (long)s.favShown,
                 ![WPStyle favourites] ? @"on show (favourites off)" : s.allOpen ? @"unfolded" : @"folded away",
-                s.heldToken ? @"one batch" : @"nothing"];
+                s.heldToken ? @"one batch" : @"nothing", [WMPrompts labelForMode:s.mode],
+                (unsigned long)[s _shownForMode:s.mode].count];
     }
     return @"unknown step (info, vibe <name>, top, bottom, scroll <points>, long, short, look, order, back, refresh, "
             "behind <bright|dark|app>, all, cancel, card <n> copy|open|like|shorter|bolder, close)";

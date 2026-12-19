@@ -927,7 +927,8 @@ check("room: three replies as before, five get five thirds, never past 16000",
 check("the tweak asks for five by default (3 or 5), set inside the reading's completion, right before the call",
       ('gReplies = (v && v.integerValue == 3) ? 3 : 5;' in _style,
        len(re.findall(r"\[WMSettings shared\]\.photoStyleExtra = extra;\s*\[WMPrompts setReplyCount:\[WPStyle replyCount\]\];\s*"
-                      r"\[WMPrompts setRefine:picked how:how\];\s*\[\[WMAPIClient shared\] generateRepliesWithProvider", _sheet))), (True, 1))
+                      r"\[WMPrompts setRefine:picked how:how\];\s*\[WMPrompts setShown:[^\n]*\n\s*"
+                      r"\[\[WMAPIClient shared\] generateRepliesWithProvider", _sheet))), (True, 1))
 
 _chip_tap = _sheet.split("- (void)_chip:(UIButton *)b {")[1].split("\n}")[0]
 _gen = _sheet.split("- (void)_writeHeld:(BOOL)held refine:(NSString *)picked how:(WMRefine)how {")[1].split("- (void)_showReplies:")[0]
@@ -1011,7 +1012,8 @@ check("1.0.80: Rizz's fourth keeps a new premise from my side of what happened; 
       "fifth give answers and openings of their own (Rizz and the plain jobs, not MatchME, whose profile asks nothing)",
       ("never from swapping who did what" in _rizz_own, "of at most ten words" in _rizz_own,
        _extra_fn.count("stringByAppendingString:kWMTasteAnswers]"),
-       "the fourth and the fifth each give an answer that the first three did not give" in _taste,
+       "no answer is given twice: the fourth names a pick none of the first three named, the fifth one none of the "
+       "first four named" in _taste and "is wrong." in _taste,
        "each opens with words of its own" in _taste, "a matter of taste" in _taste,
        bool(re.search(r"[-\u2013\u2014%]|and none ", _taste + _rizz_own))), (True, True, 2, True, True, True, False))
 _playful = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMUnknownPlayful =")[1].split(";\n")[0]))
@@ -1020,6 +1022,42 @@ check("1.0.81: playful vibes too give a different believable answer to a questio
        "so that I can send the one that is true for me" in _playful,
        "answer playfully or leave it open, but answer." in _playful,
        bool(re.search(r"[-\u2013\u2014%]|and none ", _playful))), (True, True, True, True, False))
+# 1.0.82: Banter and Eloquence open with my answer; a vibe asked for again takes along what the sheet shows already
+_banter_b, _eloq_b = _brief("WMReplyModeBanter"), _brief("WMReplyModeEloquence")
+check("1.0.82: Banter and Eloquence open with my answer to her question, a different pick in every reply on a question "
+      "of taste, never invented hard facts, and her credit for me stays mine",
+      [("opens with my answer" in b or "open with my answer" in b, "a different one in every reply" in b,
+        "never invented hard facts about me, such as my work or my past" in b, "stays mine when I react to it" in b,
+        "never made-up facts about me" in b) for b in (_banter_b, _eloq_b)], [(True, True, True, True, False)] * 2)
+def set_shown(replies, most=10):                          # +[WMPrompts setShown:]
+    keep = []
+    for r in replies:
+        if len(keep) == most: break
+        t = r.strip()
+        if t and t not in keep: keep.append(t)
+    return keep
+def shown_for(all_replies, meta, mode, notes=()):         # -[WPSheet _shownForMode:]
+    return [r for r in all_replies if r in meta and meta[r] == mode and r not in notes]
+_twelve = ["Made-up reply number %d" % i for i in range(1, 13)]
+_twelve.insert(1, "  Made-up reply number 1  ")
+check("1.0.82: the replies already shown are told once each, at most ten, newest first",
+      set_shown(_twelve), ["Made-up reply number %d" % i for i in range(1, 11)])
+_all = ["b2", "b1", "r5", "r4", "n1"]                    # newest first, as _allReplies keeps them
+check("1.0.82: a new batch of a vibe takes along that vibe's replies on the sheet only, never call cards",
+      (shown_for(_all, {"b2": 1, "b1": 1, "r5": 2, "r4": 2, "n1": 2}, 2, notes=("n1",)),
+       shown_for(_all, {"b2": 1, "b1": 1, "r5": 2, "r4": 2, "n1": 2}, 7)), (["r5", "r4"], []))
+_new_set = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("if (gWMShown.count && !gWMRefine.length && !notes) {")[1].split("list];")[0]))
+check("1.0.82: the prompt names the replies already shown and asks for other openings, jokes, questions and picks; "
+      "a fact about me stays; never with a second round or call cards; the sheet and the gen hook set it and clear it",
+      ("A NEW SET. I asked for this style again for the same screen" in _new_set,
+       "no new reply opens with the words one of them opens with" in _new_set,
+       "the new replies pick other things; a fact about me stays as it was." in _new_set,
+       bool(re.search(r"[\u2013\u2014%]|and none ", _new_set.replace("%@", ""))),
+       "+ (void)setShown:(NSArray<NSString *> *)replies;" in _header, "static NSInteger const kWMShownMost = 10;" in _header,
+       "[WMPrompts setShown:(how == WMRefineNone && !notes) ? [self _shownForMode:mode] : nil];" in _sheet,
+       _sheet.count("[WMPrompts setShown:nil];"), _self.count("[WMPrompts setShown:shown];"),
+       _self.count("[WMPrompts setShown:nil];"), "BOOL again = [opts containsObject:@\"again\"];" in _self),
+      (True, True, True, False, True, True, True, 1, 1, 1, True))
 _who = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMWhoDidWhat =")[1].split(";\n")[0]))
 check("1.0.79: every chat's standing ends on who did what: her 'you' is me, my part is never handed back to her",
       ("Keep straight who did what." in _who, "'you' means ME and 'I' means THEM" in _who,

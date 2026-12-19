@@ -28,8 +28,10 @@
       gen <vibe name>[ | <typed in the context box>[ | <part of one picture's name>]]
                A fourth part takes options: "long" (the Longer length), "hour=7", "count=5" (that many replies
                are asked for, as the sheet does; without it, three), "like", "shorter" or "bolder" (a second
-               round on the made-up reply in test/refine.txt) and "brief" (test/brief.txt is used as
-               this vibe's brief for this run, so a wording can be tried on the made-up chats without a build).
+               round on the made-up reply in test/refine.txt), "again" (a new set, as the sheet asks for it when
+               a vibe is tapped again: the replies of the last gen of this session go with it as already shown;
+               one picture only) and "brief" (test/brief.txt is used as this vibe's brief for this run, so a
+               wording can be tried on the made-up chats without a build).
                a REAL generation, with the provider, key and model set in Wingman, for each image in
                .../WingmanPlus/test/ (made-up chats put there for the check). It spends API credit, so it is
                only run when the owner has said so. The replies go to log/gen.txt, never into the log:
@@ -465,6 +467,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
 // A real generation for each made-up chat in test/, with the provider, key and model set in Wingman: the whole
 // path a tap on a chip takes (reader, prompt, the model, the reply cleaner). It spends API credit, so it is only
 // run when the owner has said so. The replies go to log/gen.txt; the log itself gets counts only.
+static NSArray<NSString *> *gWPLastGen;     // "gen ... again": what the last gen wrote, as if on the sheet (1.0.82)
 + (void)_gen:(NSString *)request {
     // "gen <vibe>", "gen <vibe> | <what I would type in the context box>", or with a third part,
     // "gen <vibe> | <typed, may be empty> | <part of a picture's name>", for one of the pictures only
@@ -495,6 +498,9 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
                                                encoding:NSUTF8StringEncoding error:nil] stringByTrimmingCharactersInSet:spaces];
         if (testBrief.length < 200) { [self _log:@"gen: test/brief.txt is missing or too short"]; return; }
     }
+    BOOL again = [opts containsObject:@"again"];   // a new set: the replies the last gen wrote are shown already
+    NSArray<NSString *> *shown = again ? gWPLastGen : nil;
+    if (again && shown.count == 0) { [self _log:@"gen: again, but no earlier gen in this session to go on"]; return; }
     NSString *(^plain)(NSString *) = ^NSString *(NSString *t) {
         return [[t lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@""];
     };
@@ -529,6 +535,7 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
                 [WMPrompts setTestHour:hour];
                 [WMPrompts setReplyCount:count];     // the option (up to 1.0.76 the reader's own count, of the same name, hid it)
                 [WMPrompts setRefine:refineText how:refineHow];
+                [WMPrompts setShown:shown];
                 [[WMAPIClient shared] generateRepliesWithProvider:provider frames:@[img] transcript:t ?: @""
                                                           context:typed mode:mode
                                                            length:longer ? WMReplyLengthLong : WMReplyLengthShort
@@ -538,18 +545,21 @@ static NSMutableArray<NSString *> *gKBNotes;       // the last keyboard notifica
                     dispatch_semaphore_signal(done);
                 }];
                 [WMPrompts setRefine:nil how:WMRefineNone];      // the prompt was put together inside that call
+                [WMPrompts setShown:nil];
             }];
             dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(150 * NSEC_PER_SEC)));
             if (got.count) answered++;
+            if (got.count) gWPLastGen = shown.count ? [got arrayByAddingObjectsFromArray:shown] : [got copy];  // newest first
             [WMPrompts setTestBrief:nil forMode:mode];
             [WMPrompts setTestHour:-1];
             [WMPrompts setReplyCount:0];
             [report appendFormat:@"=== %@ | %@ | %@%@ | %.0f s%@\n%@\n\n", label, name, longer ? @"long" : @"short",
-             [NSString stringWithFormat:@"%@%@%@%@", testBrief ? @" | test brief" : @"",
+             [NSString stringWithFormat:@"%@%@%@%@%@", testBrief ? @" | test brief" : @"",
               hour >= 0 ? [NSString stringWithFormat:@" | told it is %ld:30", (long)hour] : @"",
               count > 0 ? [NSString stringWithFormat:@" | %ld asked for, %lu came", (long)count, (unsigned long)got.count] : @"",
               refineHow == WMRefineShorter ? @" | second round, shorter" : refineHow == WMRefineBolder ? @" | second round, bolder"
-              : refineHow == WMRefineLike ? @" | second round, more like it" : @""],
+              : refineHow == WMRefineLike ? @" | second round, more like it" : @"",
+              shown.count ? [NSString stringWithFormat:@" | again, %lu already shown", (unsigned long)shown.count] : @""],
              CFAbsoluteTimeGetCurrent() - t0,
              typed.length ? [@" | typed: " stringByAppendingString:typed] : @"",
              got.count ? [got componentsJoinedByString:@"\n"]

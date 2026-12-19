@@ -106,6 +106,7 @@ typedef NS_ENUM(NSInteger, WMAppKind) {
 typedef NS_ENUM(NSInteger, WMRefine) { WMRefineNone = 0, WMRefineLike, WMRefineShorter, WMRefineBolder };
 static NSInteger const kWMRepliesPerCall = 3;       // unless +[WMPrompts setReplyCount:] says another number
 static NSInteger const kWMRepliesMost = 6;          // the most that can be asked for
+static NSInteger const kWMShownMost = 10;           // replies already shown that go with a new batch, at most
 
 // (Left out of the stock app's keyboard: an app extension has no UIApplication.)
 #ifndef WM_APP_EXTENSION
@@ -289,4 +290,8 @@ static NSInteger const kWMQuickReplyCount = 5;
 // A second round on one reply the user picked: more like it, a shorter telling, a bolder telling. Set right before
 // the prompt is put together and cleared right after; nil or WMRefineNone = an ordinary first round.
 + (void)setRefine:(NSString *)reply how:(WMRefine)how;
+// A vibe asked for again on the same screen: the replies of it the user already has, newest first (up to
+// kWMShownMost are told, each once), so the new set takes other answers, openings and jokes. nil clears it. Read
+// while the prompt is put together, so it is set right before the request and cleared right after (1.0.82).
++ (void)setShown:(NSArray<NSString *> *)replies;
 @end

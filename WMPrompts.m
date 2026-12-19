@@ -137,6 +137,7 @@ static NSInteger gWMTestHour = -1;      // self-test only: the hour the prompt i
 static NSInteger gWMReplyCount = 0;     // replies per generation; 0 = kWMRepliesPerCall
 static NSString *gWMRefine;             // a second round: the reply the user picked from the first
 static WMRefine gWMRefineHow = WMRefineNone;
+static NSArray<NSString *> *gWMShown;   // a vibe asked for again on the same screen: its replies the user has already
 
 // three, four, five: the number of replies as the prompt says it
 static NSString *WMCountWord(NSInteger n) {
@@ -167,6 +168,18 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
     gWMRefineHow = on ? how : WMRefineNone;
 }
 
++ (void)setShown:(NSArray<NSString *> *)replies {
+    NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSMutableArray<NSString *> *keep = [NSMutableArray array];
+    for (NSString *r in replies) {
+        if (keep.count == kWMShownMost) break;
+        if (![r isKindOfClass:[NSString class]]) continue;
+        NSString *t = [r stringByTrimmingCharactersInSet:ws];
+        if (t.length && ![keep containsObject:t]) [keep addObject:t];
+    }
+    gWMShown = keep.count ? [keep copy] : nil;
+}
+
 // More than three replies asked for: the fourth and the fifth get a job each (what worked for the first three on the
 // small models: a numbered job for each reply; 'make them different' was ignored). MatchME and Rizz have their own;
 // every other vibe has the plain ones (1.0.79: Banter at five, told only to build each reply a new way, used the
@@ -174,9 +187,13 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
 // Only said when five or more are written, so the brief itself still reads right for three.
 // 1.0.80: every reply answers a question to me first, so when the answer was the same the openings were too
 // (Banter: three of five opened 'Spicy miso, obviously'; JustMe's fourth and fifth repeated the first's answer).
+// 1.0.82: told only that the fourth and the fifth give answers the first three did not, Rizz's fourth and fifth
+// still gave the first two answers again in one paid run of three: the repeat is now named as wrong.
 static NSString *const kWMTasteAnswers =
-    @" When the question to me is a matter of taste (a favourite, what I usually order, a this or that), the fourth "
-     "and the fifth each give an answer that the first three did not give, and each opens with words of its own.";
+    @" When the question to me is a matter of taste (a favourite, what I usually order, a this or that), no answer "
+     "is given twice: the fourth names a pick none of the first three named, the fifth one none of the first four "
+     "named, and each opens with words of its own. A fourth or fifth reply that gives an earlier reply's answer "
+     "again, however it is dressed up, is wrong.";
 + (NSString *)_extraRepliesForMode:(WMReplyMode)mode count:(NSInteger)count {
     if (count < 5) return nil;
     switch (mode) {
@@ -645,10 +662,12 @@ static NSString *const kWMTasteAnswers =
                     "mentioned in passing, a joke we started, a detail that hints at a story); on her profile "
                     "instead of a chat, start the conversation the same way from something on it. Each reply "
                     "first picks up where the chat stands, in a few relaxed words: if her latest message is still "
-                    "unanswered, react to it (a light tease, a quick take, a callback, or a short playful answer "
-                    "if she asked me something, never made-up facts about me); if I have already answered "
-                    "everything and spoke last, follow on from my own last message instead, never answering her "
-                    "old messages twice. Then it asks ONE deep, open-ended question she'll actually enjoy "
+                    "unanswered, react to it (a light tease, a quick take, a callback); if she asked me something, "
+                    "the reply opens with my answer, short and playful (on a question of taste a believable pick of "
+                    "my own, a different one in every reply; never invented hard facts about me, such as my work or "
+                    "my past), and whatever she credits me with stays mine when I react to it. If I have already "
+                    "answered everything and spoke last, follow on from my own last message instead, never "
+                    "answering her old messages twice. Then it asks ONE deep, open-ended question she'll actually enjoy "
                     "thinking about: one that gets her telling a story, defending a take or imagining something, "
                     "and shows me who she is. Be genuinely creative, with questions she has never been asked on "
                     "an app and an unexpected angle tied to what she said: a playful hypothetical with stakes, "
@@ -667,8 +686,10 @@ static NSString *const kWMTasteAnswers =
         case WMReplyModeEloquence:
             return @"ELOQUENCE. Banter with eloquence and class. Keep the conversation alive the way Banter does: "
                     "first pick up where the chat stands, in a few relaxed words: if her latest message is still "
-                    "unanswered, react to it (a light tease, a quick take, a callback, or a short answer if she "
-                    "asked me something, never made-up facts about me); if I have already answered everything and "
+                    "unanswered, react to it (a light tease, a quick take, a callback); if she asked me something, "
+                    "open with my answer, short (on a question of taste a believable pick of my own, a different one "
+                    "in every reply; never invented hard facts about me, such as my work or my past), and whatever "
+                    "she credits me with stays mine when I react to it. If I have already answered everything and "
                     "spoke last, follow on from my own last message instead, never answering her old messages "
                     "twice. Then ask ONE open-ended question she'll enjoy answering, creative and tied to the "
                     "conversation, never an interview question, never yes/no and never two questions at once. On "
@@ -2052,6 +2073,24 @@ static NSString *const kWMWhoDidWhat =
         [p appendFormat:@" In a chat, all %@ answer the same message, the one named under WHAT THE REPLY "
                          "ANSWERS: %@ different ways of answering it, never replies to %@ different "
                          "messages.", word, word, word];
+    // A vibe asked for again on the same screen (1.0.82). Told nothing, the model wrote the same first answers in the
+    // same order: three paid Rizz runs of three on a made-up chat began with the same three dishes, two of them with
+    // the same joke. The replies the user already has go with the request, one to a line. Not in a second round,
+    // which has its picked reply to go on, and not for call cards.
+    if (gWMShown.count && !gWMRefine.length && !notes) {
+        NSMutableString *list = [NSMutableString string];
+        for (NSString *r in gWMShown) {
+            [list appendString:[[r componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]
+                                componentsJoinedByString:@" "]];
+            [list appendString:@"\n"];
+        }
+        [p appendFormat:@"\n\nA NEW SET. I asked for this style again for the same screen, and I already have these "
+                         "replies of it, one to a line:\n<<<\n%@>>>\nWrite the new set as if those were taken: no new "
+                         "reply opens with the words one of them opens with, makes the same joke, tease or point, or "
+                         "asks the same question. Where they answered a question of taste with a pick (a favourite, a "
+                         "this or that, what I usually order), the new replies pick other things; a fact about me stays "
+                         "as it was. Everything above still holds.", list];
+    }
     // A second round: the user picked one reply of the first round and wants it taken further. The reply is put in
     // as data between two marker lines; it was written by the model for this very screen. Each new reply gets a
     // numbered job, as the vibes do: told only to keep 'the same idea', the small models kept the subject and
@@ -2590,6 +2629,38 @@ static NSString *const kWMWhoDidWhat =
           && [justMeAsks containsString:@"each of the three gives a different believable answer"]
           && ![justMeAsks containsString:@"every reply gives a different believable answer"]
           && ![three containsString:@"every reply gives a different believable answer"]);
+    NSString *eloquenceAsks = [self userPromptForMode:WMReplyModeEloquence length:WMReplyLengthShort context:@""
+                                           transcript:asks hasImages:NO canSearch:NO];
+    check(@"Banter and Eloquence open with my answer to her question (a different pick in every reply on a question of "
+           "taste) and keep what she credits me with mine",
+          [banterAsks containsString:@"the reply opens with my answer"] && [eloquenceAsks containsString:@"open with my answer"]
+          && [banterAsks containsString:@"a different one in every reply"] && [eloquenceAsks containsString:@"a different one in every reply"]
+          && [banterAsks containsString:@"stays mine when I react to it"] && [eloquenceAsks containsString:@"stays mine when I react to it"]
+          && ![banterAsks containsString:@"never made-up facts about me"] && ![eloquenceAsks containsString:@"never made-up facts about me"]);
+    // A vibe asked for again on the same screen: the replies the user already has go with it (1.0.82)
+    NSMutableArray<NSString *> *twelve = [NSMutableArray array];
+    for (NSInteger i = 1; i <= 12; i++) [twelve addObject:[NSString stringWithFormat:@"Made-up reply number %ld", (long)i]];
+    [twelve insertObject:@"  Made-up reply number 1  " atIndex:1];        // the same reply twice is listed once
+    [twelve replaceObjectAtIndex:3 withObject:@"Made-up reply\nnumber 3"];  // a reply of two lines takes one line
+    [self setShown:twelve];
+    NSString *again = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asks
+                                    hasImages:NO canSearch:NO];
+    NSString *againNotes = [self userPromptForMode:WMReplyModePhoneConvo length:WMReplyLengthShort context:@""
+                                        transcript:asks hasImages:NO canSearch:NO];
+    [self setRefine:@"A made-up reply picked for the check" how:WMRefineLike];
+    NSString *againRefine = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asks
+                                          hasImages:NO canSearch:NO];
+    [self setRefine:nil how:WMRefineNone];
+    [self setShown:nil];
+    NSString *afterAgain = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asks
+                                         hasImages:NO canSearch:NO];
+    check(@"a vibe asked for again on the same screen is told the replies the user already has (at most ten, each once, "
+           "one to a line); not in a second round, not for call cards, and gone once cleared",
+          [again containsString:@"A NEW SET."]
+          && [again containsString:@"<<<\nMade-up reply number 1\nMade-up reply number 2\nMade-up reply number 3\n"]
+          && [again containsString:@"\nMade-up reply number 10\n>>>"] && ![again containsString:@"Made-up reply number 11"]
+          && ![againNotes containsString:@"A NEW SET."] && ![againRefine containsString:@"A NEW SET."]
+          && ![afterAgain containsString:@"A NEW SET."] && ![rizzAsks containsString:@"A NEW SET."]);
     check(@"every chat is told to keep straight who did what (her 'you' is me), a profile is not",
           [banter3 containsString:@"Keep straight who did what"] && [three containsString:@"Keep straight who did what"]
           && [[self standingForTranscript:@"THEM: you were right\nME: told you"] hasSuffix:kWMWhoDidWhat]
