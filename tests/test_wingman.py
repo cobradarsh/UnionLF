@@ -685,13 +685,29 @@ check("1.0.92: Greetings: the afternoon, evening and night lines each hand the F
             "The FIRST is hung on the day itself (the weekday or the hour)",
             "The SECOND is built on one real thing from our chat other than her plans", "named so she knows which",
             "The THIRD", "where the chat or MY CONTEXT shows"))],
-       "The word special is in one of them at most: the others say it in words of their own" in _gparts["NIGHT"],
+       "The word special and the words 'rest well' are each in one of them at most: the others say them in words of "
+       "their own" in _gparts["NIGHT"],
        "It may add a wish for the rest of her evening" in _gparts["EVENING"],
        "the wish that she rests and sleeps well" in _gparts["NIGHT"],
        [w for w in ("real rest", "a kind one", "The FIRST is simplest", "The FIRST is the simplest and warmest",
                     "gives the most room to our conversations", "it is the one that names it") if w in _gr],
        bool(re.search(r'what she has on and what we "\s*"talked about\. On a profile', _prompts))),
       ([], True, True, True, [], True))
+# 1.0.93: on 1.0.92 every hook landed, but the lists' words came back in most of a set ('on my mind' in all five
+# evening texts) and two night texts dropped that she is special; each such word, and her name, in one reply at most
+check("1.0.93: Greetings: the lists' words (bright, on my mind, special, rest well) and her name each in one reply at "
+      "most; every night text, whatever it is hung on, carries all three night things",
+      ([w for w in ("The word bright is in one of them at most: the others wish it in words of their own",
+                    "If her name is on the screen, it may open one of the replies, and no other reply has it")
+        if w not in _gr],
+       [h for h in ("AFTERNOON", "EVENING") if "The words 'on my mind' are in one of them at most: the others say it "
+                                               "in words of their own" not in _gparts[h]],
+       [w for w in ("Whatever a reply is hung on, it still carries all three: the SECOND and the THIRD too have the "
+                    "words good night, never night alone, and say in words of their own that she is a special person",
+                    "The word special and the words 'rest well' are each in one of them at most")
+        if w not in _gparts["NIGHT"]],
+       "once and no more" in _gr),
+      ([], [], [], False))
 check("ShespissedOFF is written the way a man texts and hands the model no phrase about my pride",
       ("Write it the way a man texts, with contractions" in _spo, "pride" in _spo), (True, False))
 check("Greetings has its own small lengths, no craft block, a fresh start and no single message to answer",

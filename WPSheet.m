@@ -9,7 +9,7 @@
 #import "WPlus.h"
 #import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.92";
+NSString *const kWPVersion = @"1.0.93";
 
 // ── palette: Classic is the Android Wingman look (purple accent, deep-night sheet / clean light sheet). The other
 // palettes, and how see-through chips and cards are on a pane of glass, are WPStyle's business (WPStyle.m).
