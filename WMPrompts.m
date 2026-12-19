@@ -172,6 +172,11 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
 // every other vibe has the plain ones (1.0.79: Banter at five, told only to build each reply a new way, used the
 // same 'my order is a secret' move in four of five replies on a made-up chat, two of them the word 'classified').
 // Only said when five or more are written, so the brief itself still reads right for three.
+// 1.0.80: every reply answers a question to me first, so when the answer was the same the openings were too
+// (Banter: three of five opened 'Spicy miso, obviously'; JustMe's fourth and fifth repeated the first's answer).
+static NSString *const kWMTasteAnswers =
+    @" When the question to me is a matter of taste (a favourite, what I usually order, a this or that), the fourth "
+     "and the fifth each give an answer that the first three did not give, and each opens with words of its own.";
 + (NSString *)_extraRepliesForMode:(WMReplyMode)mode count:(NSInteger)count {
     if (count < 5) return nil;
     switch (mode) {
@@ -187,19 +192,25 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
                     "others, and across the five the word of admiration, the line of hers and the emoji are never the "
                     "same twice.";
         case WMReplyModeRizz:
-            return @"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of the "
+            // 1.0.80: 3 of the 4 role mix-ups in Rizz were this fourth reply ('You've ruined every other bowl for
+            // me' when she had tried the place I told her about): the new premise came from swapping who did what.
+            return [@"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of the "
                     "five: one line of at most ten words, a kind of premise none of the first three used, the surprise "
-                    "in its last words. The FIFTH lets one true note through: still playful and still ending on a hook, "
-                    "yet it says in plain words one thing I really like about what she said or how she comes across, so "
-                    "she can tell there is a man behind the game. No two of the five use the same kind of premise or "
-                    "start the same way, and meeting up is suggested in at most one of the five.";
+                    "in its last words. Its premise starts from what is true on the screen, from my side of it: what "
+                    "she credits me with stays mine and what she did stays hers, so the twist comes from where the line "
+                    "goes next, never from swapping who did what. The FIFTH lets one true note through: still playful "
+                    "and still ending on a hook, yet it says in plain words one thing I really like about what she said "
+                    "or how she comes across, so she can tell there is a man behind the game. No two of the five use the "
+                    "same kind of premise or start the same way, and meeting up is suggested in at most one of the five."
+                    stringByAppendingString:kWMTasteAnswers];
         default:
-            return @"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of them "
+            return [@"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of them "
                     "all: one line, still in this style. The FIFTH is the most direct: no setup and no detour. Where a "
                     "message is being answered it meets that message head on (a question to me gets my answer in its "
                     "first words, unless this style says what to do with such a question), and where nothing is being "
                     "answered it is the simplest telling of this message. Neither of the two makes a move one of the "
-                    "first three made: not the same tease, the same dodge or the same question.";
+                    "first three made: not the same tease, the same dodge or the same question."
+                    stringByAppendingString:kWMTasteAnswers];
     }
 }
 
@@ -2552,7 +2563,9 @@ static NSString *const kWMWhoDidWhat =
           && ![five containsString:@"The FIFTH is the most direct"] && ![match5 containsString:@"The FIFTH is the most direct"]
           && ![match3 containsString:@"The FOURTH"] && ![three containsString:@"The FOURTH"]
           && [banter5 containsString:@"The FOURTH is the shortest of them all"] && [banter5 containsString:@"The FIFTH is the most direct"]
-          && [banter5 containsString:@"Replies 4 to 5 keep every rule above in full"]);
+          && [banter5 containsString:@"Replies 4 to 5 keep every rule above in full"]
+          && [banter5 containsString:kWMTasteAnswers] && [five containsString:kWMTasteAnswers] && ![match5 containsString:kWMTasteAnswers]
+          && [five containsString:@"never from swapping who did what"]);
     NSString *banter3 = [self userPromptForMode:WMReplyModeBanter length:WMReplyLengthShort context:@"" transcript:chat
                                       hasImages:NO canSearch:NO];
     NSString *opener3 = [self userPromptForMode:WMReplyModePhotoOpener length:WMReplyLengthShort context:@"" transcript:@""

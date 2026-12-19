@@ -1005,6 +1005,15 @@ check("1.0.79: every other vibe gives the fourth and the fifth plain jobs (short
        _prompts.split("+ (NSString *)_extraRepliesForMode:")[1].split("\n}\n")[0].count("return nil;"),
        "NSString *own = (gWMRefine.length && !notes) ? nil : [self _extraRepliesForMode:mode count:count];" in _prompts),
       (True, True, True, 1, True))
+_taste = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMTasteAnswers =")[1].split(";\n")[0]))
+_rizz_own = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _extra_fn.split("case WMReplyModeRizz:")[1].split("default:")[0]))
+check("1.0.80: Rizz's fourth keeps a new premise from my side of what happened; on a taste question the fourth and the "
+      "fifth give answers and openings of their own (Rizz and the plain jobs, not MatchME, whose profile asks nothing)",
+      ("never from swapping who did what" in _rizz_own, "of at most ten words" in _rizz_own,
+       _extra_fn.count("stringByAppendingString:kWMTasteAnswers]"),
+       "the fourth and the fifth each give an answer that the first three did not give" in _taste,
+       "each opens with words of its own" in _taste, "a matter of taste" in _taste,
+       bool(re.search(r"[-\u2013\u2014%]|and none ", _taste + _rizz_own))), (True, True, 2, True, True, True, False))
 _who = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMWhoDidWhat =")[1].split(";\n")[0]))
 check("1.0.79: every chat's standing ends on who did what: her 'you' is me, my part is never handed back to her",
       ("Keep straight who did what." in _who, "'you' means ME and 'I' means THEM" in _who,
