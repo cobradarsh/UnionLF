@@ -1420,7 +1420,7 @@ _wselftest = _read("WPSelfTest.m")
 _apps = _read("WMApps.m")
 check("the reader takes WhatsApp's reply bar (what I swiped to answer) off the chat, and says what it shows on a line "
       "of its own that is no message",
-      ("WMSpeakerQuoteName, WMSpeakerBar };" in _ocr, "|| [lc hasPrefix:@\"replying to \"]) { barAt = i; break; }" in _ocr,
+      ("WMSpeakerQuoteName, WMSpeakerBar, WMSpeakerQuote };" in _ocr, "|| [lc hasPrefix:@\"replying to \"]) { barAt = i; break; }" in _ocr,
        "if ([self _isTimeOnly:ln[@\"t\"]] || noWords[@(j)] != nil) { isBar = NO; break; }" in _ocr,
        "|| fabs([ln[@\"minX\"] doubleValue] - x) > 0.008) { isBar = NO; break; }" in _ocr,
        "if (bar) [msgs addObject:bar];" in _ocr,
@@ -1498,6 +1498,49 @@ check("1.0.97: with a message of theirs swiped, the fourth and the fifth answer 
 check("the test drawer draws WhatsApp's extras around the bubbles, none of them a message",
       all(w in _read("tools/make_test_chats.py") for w in ('"reply_bar"', '"edited"', '"unread"', '"badge"', '"react"',
                                                             "def whatsapp_set():")), True)
+
+# ───────────────────────── 1.0.98: a quote inside a bubble is the quoted side's words ─────────────────────────
+print("\n1.0.98: a quote inside a bubble")
+def _objc_rx(src, marker):                              # a pattern as WMOCR.m writes it, for Python's re
+    s = src.split(marker, 1)[1]
+    return re.compile(re.search(r'@"((?:[^"\\]|\\.)*)"', s).group(1).replace("\\\\", "\\"), re.I)
+_time_only = _objc_rx(_ocr, "+ (BOOL)_isTimeOnly:")
+_trail = _objc_rx(_ocr, "trailTime = [NSRegularExpression regularExpressionWithPattern:")
+check("a time read with two marks between hours and minutes is a time, ticks and all; words never are",
+      [bool(_time_only.search(s)) for s in ("9.'41PM", "3.'27 PM J/", "11:44 AM", "9:22 PM", "It's an old one",
+                                            "3.50 for two", "Ok")],
+      [True, True, True, True, False, False, False])
+check("...and comes off the end of a line of words it was read with",
+      [_trail.sub("", s) for s in ("Will take one 9.'21 PM", "Just a thriller 3.'27 PM J/", "it was 3.50")],
+      ["Will take one", "Just a thriller", "it was 3.50"])
+_p2d = _ocr.split("// ── pass 2d: a quote inside a bubble")[1].split("if (gWMDebug) {")[0]
+check("the reader takes the words under a quote's name, at its x, for the quote, when the bubble's own words (further "
+      "out) or only its time follow; they become the named side's words",
+      ("|| fabs([ln[@\"minX\"] doubleValue] - x) > 0.007) break;" in _p2d,
+       "&& dy > 1.2 * lineH && dy < 4 * lineH && ox < x - 0.006 && ox > x - 0.045;" in _p2d,
+       "BOOL wordless = stamp && dy > 2.2 * lineH && dy < 4 * lineH;" in _p2d,
+       "NSNumber *whose = @([name isEqualToString:@\"you\"] ? WMSpeakerMe : WMSpeakerThem);" in _p2d,
+       "who[k.unsignedIntegerValue] = @(WMSpeakerQuote); }" in _p2d,
+       _ocr.index("// ── pass 2c: the message I swiped to answer") < _ocr.index("// ── pass 2d: a quote inside a bubble")),
+      (True,) * 6)
+check("the next bubble carries the quote, and the transcript writes it as the quoted side's, on screen or not",
+      ('if (quote) cur[@"quote"] = @{ @"who": quote[@"who"], @"t": quote[@"t"] };' in _ocr,
+       'if (quote) m[@"quote"] = @{ @"who": quote[@"who"], @"t": quote[@"t"] };' in _ocr,
+       "if (box) pending = [self _quoted:box among:kept];" in _ocr,
+       "for (NSUInteger drop = 0; drop <= 2 && !quoted && !blank && !box; drop++) {" in _ocr,
+       "rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 80)" in _ocr, "substringToIndex:80]" in _ocr),
+      (True, True, True, True, True, False))
+_sys = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("+ (NSString *)systemPromptWithSoundLikeMe:")[1].split("IN A CHAT, WHERE")[0]))
+_whodid = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMWhoDidWhat =")[1].split(";\n")[0]))
+check("the prompt says whose words a quote holds, and that my day stays mine",
+      ("the quoted words in it belong to the side it names" in _sys, "the quoted words are MINE" in _sys,
+       "never about them." in _sys, "quoted in one of theirs or not, stays mine too" in _whodid,
+       bool(re.search(r"[\u2013\u2014%]", _whodid))),
+      (True, True, True, True, False))
+_maker = _read("tools/make_test_chats.py")
+check("the test drawer draws quotes of messages no longer on the screen, and the checker checks every quote's side",
+      ('("wa_quote_lost%s" % tag, QUOTE_LOST' in _maker, '("wa_quote_emoji%s" % tag, QUOTE_EMOJI' in _maker,
+       "def quote_problem(want, got):" in _read("tools/check_test_chats.py")), (True, True, True))
 
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)

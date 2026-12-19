@@ -15,7 +15,9 @@
 
 // QuoteName: the contact's name (or 'You') that WhatsApp-style apps print above a quoted message.
 // Bar: the message I swiped to answer, shown in a bar over the box I type in (never a message of its own).
-typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNotice, WMSpeakerQuoteName, WMSpeakerBar };
+// Quote: the quoted words under such a name, inside the bubble that answers them (the words of the side the name
+// names, never the bubble's own).
+typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNotice, WMSpeakerQuoteName, WMSpeakerBar, WMSpeakerQuote };
 
 static NSMutableString *gWMDebug;     // see setDebugSink:
 
@@ -90,7 +92,7 @@ static NSMutableString *gWMDebug;     // see setDebugSink:
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         trailTime = [NSRegularExpression regularExpressionWithPattern:
-            @"\\s*(edited\\s*)?(\\d{1,2}:\\d{2}\\s*(am|pm)?|\\d{1,2}['.]\\d{2}\\s*(am|pm))\\s*[\\u2713\\u2714vVJ/]*\\s*$"
+            @"\\s*(edited\\s*)?(\\d{1,2}:\\d{2}\\s*(am|pm)?|\\d{1,2}[:'.]{1,2}\\d{2}\\s*(am|pm))\\s*[\\u2713\\u2714vVJ/]*\\s*$"
                                                               options:NSRegularExpressionCaseInsensitive error:nil];
         media = [NSRegularExpression regularExpressionWithPattern:
             @"\\(\\s*\\d+(\\.\\d+)?\\s*(kb|mb|gb)\\s*\\)"
@@ -106,12 +108,13 @@ static NSMutableString *gWMDebug;     // see setDebugSink:
 
 typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
 
-// A line that is nothing but a time stamp (WhatsApp prints one inside each bubble; ticks may be read as letters).
+// A line that is nothing but a time stamp (WhatsApp prints one inside each bubble; ticks may be read as letters,
+// and the colon as two marks: "9.'41PM" came out as a message of mine between two of hers, 1.0.97).
 + (BOOL)_isTimeOnly:(NSString *)s {
     static NSRegularExpression *rx;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        rx = [NSRegularExpression regularExpressionWithPattern:@"^\\s*\\d{1,2}[:'.]\\d{2}\\s*(am|pm)?.{0,3}$"
+        rx = [NSRegularExpression regularExpressionWithPattern:@"^\\s*\\d{1,2}[:'.]{1,2}\\d{2}\\s*(am|pm)?.{0,3}$"
                                                        options:NSRegularExpressionCaseInsensitive error:nil];
     });
     return s.length && [rx firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil;
@@ -742,14 +745,60 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
         }
     }
 
+    // ── pass 2d: a quote inside a bubble ──────────────────
+    // A reply that quotes an earlier message (WhatsApp, Telegram) has a box at the top of its bubble: the name ('You'
+    // for my words, otherwise the contact's) over the quoted words, and under the box the bubble's own words, which
+    // start further out to the side. The quoted words were read as a message of the bubble's side, and folded only
+    // when the message they quote was on the screen as well: in her reply to a message of mine that had scrolled
+    // away, my words came out as hers, and the replies handed her what I had done all morning (1.0.97, a real
+    // WhatsApp chat). They are the words of the side the name names, and go with the bubble under them.
+    NSMutableDictionary<NSNumber *, NSNumber *> *quoteOf = [NSMutableDictionary dictionary];   // quoted line -> whose
+    for (NSInteger i = 0; i < n; i++) {
+        if ([who[(NSUInteger)i] integerValue] != WMSpeakerQuoteName) continue;
+        NSDictionary *head = lines[(NSUInteger)i];
+        CGFloat x = [head[@"minX"] doubleValue], prev = [head[@"top"] doubleValue];
+        NSMutableArray<NSNumber *> *quoted = [NSMutableArray array];
+        NSInteger j = i + 1;
+        for (; j < n && quoted.count < 4; j++) {               // the quoted words: right under the name, at its x
+            NSDictionary *ln = lines[(NSUInteger)j];
+            WMSpeaker w = (WMSpeaker)[who[(NSUInteger)j] integerValue];
+            CGFloat top = [ln[@"top"] doubleValue];
+            if ((w != WMSpeakerMe && w != WMSpeakerThem) || [self _isTimeOnly:ln[@"t"]] || top - prev >= 1.9 * lineH
+                || fabs([ln[@"minX"] doubleValue] - x) > 0.007) break;
+            BOOL timed = NO;                                     // the bubble's time sits by its own words, not these
+            for (NSDictionary *row in timeRows)
+                if (fabs([row[@"top"] doubleValue] - top) < 0.015) timed = YES;
+            if (timed) break;
+            [quoted addObject:@(j)];
+            prev = top;
+        }
+        if (!quoted.count || j >= n) continue;
+        // Under the box: the bubble's own words, starting further out (on WhatsApp by 0.016 of the width), or only
+        // its time, well apart from the box (the bubble holds emoji, a sticker or a voice note). A message whose
+        // first line is a bare 'You' or the name has the rest at one x, and its time close under its last line.
+        NSDictionary *own = lines[(NSUInteger)j];
+        WMSpeaker ow = (WMSpeaker)[who[(NSUInteger)j] integerValue];
+        CGFloat ox = [own[@"minX"] doubleValue], dy = [own[@"top"] doubleValue] - prev;
+        BOOL stamp = [self _isTimeOnly:own[@"t"]];
+        BOOL words = !stamp && (ow == WMSpeakerMe || ow == WMSpeakerThem)
+                  && dy > 1.2 * lineH && dy < 4 * lineH && ox < x - 0.006 && ox > x - 0.045;
+        BOOL wordless = stamp && dy > 2.2 * lineH && dy < 4 * lineH;
+        if (!words && !wordless) continue;
+        if (wordless) noWords[@(j)] = who[quoted[0].unsignedIntegerValue];
+        NSString *name = [[head[@"t"] lowercaseString] stringByTrimmingCharactersInSet:
+                          [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        NSNumber *whose = @([name isEqualToString:@"you"] ? WMSpeakerMe : WMSpeakerThem);
+        for (NSNumber *k in quoted) { quoteOf[k] = whose; who[k.unsignedIntegerValue] = @(WMSpeakerQuote); }
+    }
+
     if (gWMDebug) {
-        NSArray *names = @[@"THEM", @"ME", @"NOTICE", @"QNAME", @"BAR"];
+        NSArray *names = @[@"THEM", @"ME", @"NOTICE", @"QNAME", @"BAR", @"QUOTE"];
         for (NSInteger i = 0; i < n; i++) {
             NSNumber *blank = noWords[@(i)];
             [gWMDebug appendFormat:@"  y%.3f-%.3f x%.3f-%.3f %-6s | %@\n", [lines[i][@"top"] doubleValue],
              [lines[i][@"bottom"] doubleValue], [lines[i][@"minX"] doubleValue], [lines[i][@"maxX"] doubleValue],
              blank ? (blank.integerValue == WMSpeakerMe ? "ME*" : "THEM*")
-                   : [names[MIN((NSUInteger)[who[i] integerValue], (NSUInteger)4)] UTF8String], lines[i][@"t"]];
+                   : [names[MIN((NSUInteger)[who[i] integerValue], (NSUInteger)5)] UTF8String], lines[i][@"t"]];
         }
     }
 
@@ -758,15 +807,29 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
     // Hinge's larger text into two messages).
     NSMutableArray *msgs = [NSMutableArray array];
     NSMutableDictionary *cur = nil;
+    NSMutableDictionary *quote = nil;                      // quoted words (pass 2d): the next bubble carries them
     for (NSInteger i = 0; i < n; i++) {
         WMSpeaker w = (WMSpeaker)[who[i] integerValue];
         NSNumber *blank = noWords[@(i)];
+        if (w == WMSpeakerQuote) {
+            if (quote && [quote[@"end"] integerValue] == i - 1)
+                quote[@"t"] = [quote[@"t"] stringByAppendingFormat:@" %@", texts[i]];
+            else
+                quote = [@{ @"who": quoteOf[@(i)] ?: @(WMSpeakerThem), @"t": texts[i] } mutableCopy];
+            quote[@"end"] = @(i);
+            cur = nil;
+            continue;
+        }
         if (blank) {                                       // a bubble with no words: a message of its own
             NSDictionary *prev = msgs.lastObject;          // ...once: a voice note shows two times
             CGFloat at = [lines[i][@"top"] doubleValue];
-            if (!([prev[@"blank"] boolValue] && [prev[@"who"] isEqual:blank] && at - [prev[@"top"] doubleValue] < 4 * lineH))
-                [msgs addObject:[@{ @"who": blank, @"t": kWMNoWords, @"blank": @YES, @"top": lines[i][@"top"],
-                                    @"bottom": lines[i][@"bottom"] } mutableCopy]];
+            if (!([prev[@"blank"] boolValue] && [prev[@"who"] isEqual:blank] && at - [prev[@"top"] doubleValue] < 4 * lineH)) {
+                NSMutableDictionary *m = [@{ @"who": blank, @"t": kWMNoWords, @"blank": @YES, @"top": lines[i][@"top"],
+                                             @"bottom": lines[i][@"bottom"] } mutableCopy];
+                if (quote) m[@"quote"] = @{ @"who": quote[@"who"], @"t": quote[@"t"] };
+                [msgs addObject:m];
+            }
+            quote = nil;
             cur = nil;
             continue;
         }
@@ -780,6 +843,8 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
             cur[@"bottom"] = ln[@"bottom"];
         } else {
             cur = [@{ @"who": @(w), @"t": texts[i], @"bottom": ln[@"bottom"] } mutableCopy];
+            if (quote) cur[@"quote"] = @{ @"who": quote[@"who"], @"t": quote[@"t"] };
+            quote = nil;
             [msgs addObject:cur];
         }
         cur[@"top"] = ln[@"top"];                          // of its last line so far
@@ -832,6 +897,20 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
     return [[s substringFromIndex:i] stringByTrimmingCharactersInSet:junk];
 }
 
+// The message a quote inside a bubble shows the start of, in full, when it is on the screen too: the latest one of
+// that side that begins with the quoted words. Otherwise the quoted words as they are.
++ (NSDictionary *)_quoted:(NSDictionary *)box among:(NSArray<NSDictionary *> *)kept {
+    NSString *qn = [self _norm:box[@"t"]];
+    if (qn.length >= 6)
+        for (NSInteger k = (NSInteger)kept.count - 1; k >= 0; k--) {
+            NSDictionary *e = kept[(NSUInteger)k];
+            NSString *en = e[@"n"];
+            if (![e[@"who"] isEqual:box[@"who"]] || en.length < 6) continue;
+            if (WMCommonPrefix(qn, en) * 100 >= MIN(qn.length, en.length) * 85) return @{ @"who": e[@"who"], @"t": e[@"t"] };
+        }
+    return box;
+}
+
 + (NSArray<NSString *> *)_linesFoldingQuotes:(NSArray<NSDictionary *> *)msgs {
     NSMutableArray<NSString *> *out = [NSMutableArray array];
     NSMutableArray<NSDictionary *> *kept = [NSMutableArray array];   // who, t, n (normalized): messages in their own right
@@ -843,7 +922,9 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
         NSString *reply = nil;
         BOOL whole = NO;
         BOOL blank = [m[@"blank"] boolValue];               // a bubble with no words quotes nothing
-        for (NSUInteger drop = 0; drop <= 2 && !quoted && !blank; drop++) {
+        NSDictionary *box = m[@"quote"];                    // ...but may carry a quote the reader saw (pass 2d)
+        if (box) pending = [self _quoted:box among:kept];
+        for (NSUInteger drop = 0; drop <= 2 && !quoted && !blank && !box; drop++) {
             NSString *v = drop ? WMDropWords(t, drop) : t;
             if (!v) break;
             NSString *vn = [self _norm:v];
@@ -885,7 +966,9 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
         NSString *name = who.integerValue == WMSpeakerMe ? @"ME" : @"THEM";
         if (pending) {
             NSString *q = pending[@"t"];
-            if (q.length > 80) q = [[q substringToIndex:80] stringByAppendingString:@"…"];
+            if (q.length > 80)
+                q = [[q substringWithRange:[q rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 80)]]
+                     stringByAppendingString:@"…"];
             [out addObject:[NSString stringWithFormat:@"%@ (replying to %@'s \"%@\"): %@", name,
                             [pending[@"who"] integerValue] == WMSpeakerMe ? @"ME" : @"THEM", q, t]];
             pending = nil;

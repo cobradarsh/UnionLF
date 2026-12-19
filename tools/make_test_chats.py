@@ -169,7 +169,10 @@ NO_WORDS = "[a bubble my phone could not read: a photo, a sticker, a voice note 
 def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", "I'm"), cut_top=False, cut_bottom=0,
            extra=None):
     """msgs: (who, text) with who 'me' / 'them' / 'date', or (who, text, (name, words)) for a quoted reply as
-    WhatsApp draws one: a box at the top of the bubble, the name ('You' for my words) over the quoted words.
+    WhatsApp draws one: a box at the top of the bubble, the name ('You' for my words) over the quoted words, up to
+    three lines of them. A blank line in a text starts a new paragraph in the same bubble: the reader takes each
+    paragraph for a message of its own, so each is one on the list of what is on the picture (the first carries
+    the quote, as "quote": {"who", "text"}).
     Drawn bottom up, the last message just above the box
     to type in, as a chat scrolled to its end looks. kb: None (keyboard down), "drawn", "emoji", or the tag of a
     real keyboard. draft: what is typed in the box and not sent, "\n" between its lines.
@@ -224,19 +227,22 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
             stamp = "Edited " + stamp
         stamp_w = (text_w(stamp, 11) / S + (22 if mine else 8)) if stamp else 0
         maxw = 430 * st["maxw"] - 2 * st["pad_x"]
-        lines = wrap(text, pt, maxw * S)
+        lines = []
+        for para in text.split("\n"):
+            lines += wrap(para, pt, maxw * S) if para else [""]
         widths = [text_w(l, pt) / S for l in lines]
         inline = stamp and widths[-1] + stamp_w <= maxw
         body_w = max(widths + ([widths[-1] + stamp_w] if inline else [stamp_w]))
-        qh = 0
+        qh, q_lines = 0, []
         if quote:
-            words_q = quote[1]
-            while text_w(words_q + "\u2026", 14) / S > maxw - 22 and len(words_q) > 4:
-                words_q = words_q[:-1]
-            if words_q != quote[1]:
-                words_q = words_q.rstrip() + "\u2026"
-            body_w = max(body_w, max(text_w(quote[0], 14, True), text_w(words_q, 14)) / S + 22)
-            qh = 50
+            q_lines = wrap(quote[1], 14, (maxw - 22) * S)
+            if len(q_lines) > 3:                   # the start of a long one
+                last = q_lines[2]
+                while text_w(last + "\u2026", 14) / S > maxw - 22 and len(last) > 4:
+                    last = last[:-1]
+                q_lines = q_lines[:2] + [last.rstrip() + "\u2026"]
+            body_w = max(body_w, max([text_w(quote[0], 14, True)] + [text_w(l, 14) for l in q_lines]) / S + 22)
+            qh = 56 + 18 * (len(q_lines) - 1)
         bw = body_w + 2 * st["pad_x"]
         bh = len(lines) * lh + 2 * st["pad_y"] + (0 if (inline or not stamp) else 15) + qh
         if under and len(lines) > under:           # its last lines are under the box to type in
@@ -258,7 +264,8 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
                                 fill="#0A4A3E" if mine else "#111B21")
             d.rectangle([qx * S, (qy + 4) * S, (qx + 4) * S, (qy + qh - 10) * S], fill="#53BDEB")
             d.text(((qx + 12) * S, (qy + 4) * S), quote[0], font=font(14, True), fill="#53BDEB")
-            draw_text(d, (qx + 12) * S, (qy + 23) * S, words_q, 14, "#AEBAC1")
+            for k, l in enumerate(q_lines):
+                draw_text(d, (qx + 12) * S, (qy + 23 + 18 * k) * S, l, 14, "#AEBAC1")
         ty = top + st["pad_y"] + qh
         seen = []
         for l in lines:
@@ -289,7 +296,12 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
         if st["avatar"] and not mine and (i == len(msgs) - 1 or msgs[i + 1][0] != "them"):
             a = st["avatar"]
             d.ellipse([14 * S, (y - a) * S, (14 + a) * S, y * S], fill="#C9A27E")
-        shown.append({"who": "ME" if mine else "THEM", "text": text, "i": i})
+        paras = [p.replace("\n", " ").strip() for p in text.split("\n\n")]
+        for k in range(len(paras) - 1, -1, -1):        # (the list is turned round at the end)
+            one = {"who": "ME" if mine else "THEM", "text": paras[k], "i": i}
+            if quote and k == 0:
+                one["quote"] = {"who": "ME" if quote[0] == "You" else "THEM", "text": quote[1]}
+            shown.append(one)
         if i in reacts:                            # a small pill over the bubble's lower edge
             px = (x0 + bw - 46) if mine else (x0 + 8)
             d.rounded_rectangle([px * S, (y - 4) * S, (px + 38) * S, (y + 22) * S], radius=13 * S,
@@ -509,6 +521,30 @@ def reader_set():
     return out
 
 
+# Quotes of messages that are no longer on the screen (1.0.98): her reply quotes a message of mine from earlier in
+# the day, so only the quote box shows my words; my reply quotes hers, in two paragraphs; then her one word under the
+# unread banner. The reader used to give her my quoted words, and the replies gave her my morning.
+QUOTE_LOST = FILLER + [
+    ("me", "Which side of town is the gig?"),
+    ("them", "The open air place in Whitefield"),
+    ("me", "Open air in December? Take a jacket, it gets cold there once the sun is down"),
+    ("them", "Yep been to a show there before"),
+    ("them", "Will take one"),
+    ("them", "What are you reading", ("You", "Made pancakes and filter coffee. Now reading on the balcony till the "
+                                           "plumber turns up.")),
+    ("me", "Just a thriller to pass the time till he gets here\n\nIt's an old Agatha Christie",
+     ("Maya", "What are you reading")),
+    ("them", "Ok"),
+]
+# ...and her answer to it is nothing but an emoji: a bubble with no words to read, under the quote of my words
+QUOTE_EMOJI = FILLER + [
+    ("me", "Open air in December? Take a jacket, it gets cold there once the sun is down"),
+    ("them", "Yep been to a show there before"),
+    ("them", "\U0001F602", ("You", "Made pancakes and filter coffee. Now reading on the balcony till the plumber "
+                                  "turns up.")),
+]
+
+
 def whatsapp_set():
     """WhatsApp as it really looks, beyond the bubbles: none of these extras is a message, and none may change who
     spoke last or what is open."""
@@ -526,7 +562,9 @@ def whatsapp_set():
                 ("wa_badge%s" % tag, three, kb, dict(badge=3)),
                 ("wa_react%s" % tag, three, kb, dict(react={n3 - 4: "\u2764\ufe0f", n3 - 2: "\U0001F602"})),
                 ("wa_react_mine_last%s" % tag, mine, kb, dict(react={nm - 3: "\U0001F44D"})),
-                ("wa_all%s" % tag, three, kb, dict(unread=3, edited={n3 - 1}, react={n3 - 4: "\u2764\ufe0f"}, badge=2))]
+                ("wa_all%s" % tag, three, kb, dict(unread=3, edited={n3 - 1}, react={n3 - 4: "\u2764\ufe0f"}, badge=2)),
+                ("wa_quote_lost%s" % tag, QUOTE_LOST, kb, dict(unread=1, react={len(QUOTE_LOST) - 4: "\u2764\ufe0f"})),
+                ("wa_quote_emoji%s" % tag, QUOTE_EMOJI, kb, {})]
     return out
 
 

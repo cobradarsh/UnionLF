@@ -49,7 +49,10 @@
       "- If a transcript is given, lines starting ME: are mine and THEM: are theirs. It "
          "is read off the screen by position, so use it together with the screenshots: "
          "where the two disagree, go by the bubble sides in the screenshot. '(replying to "
-         "...)' on a line marks a quoted reply.\n\n"
+         "...)' on a line marks a quoted reply, and the quoted words in it belong to the side it names: in "
+         "THEM (replying to ME's \"...\"): the quoted words are MINE, the message of mine they answered, and only "
+         "what follows the colon is theirs (ME (replying to THEM's \"...\"): the other way round). What my quoted "
+         "words say I had, did or am doing is about me, never about them.\n\n"
 
       "IN A CHAT, WHERE THE CONVERSATION STANDS (work this out silently before writing):\n"
       "- Read EVERY message on the screen(s), top to bottom, mine and theirs. The whole "
@@ -1634,7 +1637,10 @@ static NSString *const kWMWhoDidWhat =
      "mine in every reply, and what they did stays theirs. A reply that hands my part back to them, saying THEY "
      "were the one who was right or who found it, telling them they get to be smug about it, or talking as if "
      "they did what I did, is wrong. So is one "
-     "that turns something I did without them into something we did together, or has them along on it.\n";
+     "that turns something I did without them into something we did together, or has them along on it. What my "
+     "own messages say about my day (what I ate, what I am watching, what I am waiting for), quoted in one of "
+     "theirs or not, stays mine too: a reply never hands it to them as if it were theirs (telling them to enjoy "
+     "their dinner when the dinner is mine).\n";
 
 // Several messages of theirs in a row (1.0.84). On a made-up chat where she sent 'Okay wait, I just realised
 // something', then that she has no idea what I do for work, then asked what I do, 7 of 15 replies asked her to share
