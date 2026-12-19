@@ -1338,15 +1338,22 @@ static NSString *const kWMExtraEmoji =
             // the replies together say all four, each of the first three a pair of its own. With all four in every
             // reply in about 100 characters, the ten replies of 1.0.89 still shared their words ('our chats' in
             // eight, 'a good one' or the like in all ten). Afternoon, evening and night still say all of theirs.
+            // 1.0.91: told the hooks only at the end, apart from the pairs, the SECOND gave 'Our chats make my
+            // mornings better' in both runs and the THIRD never named her early start (0 of 10): each hook now
+            // sits in its reply's pair, and 'genuinely' (3 of 10, the model's own word by then) is ruled out.
             return @"GREETINGS. A small greeting that fits the hour, and the hour decides everything. RIGHT NOW ON MY "
                     "PHONE above gives the time, with the part of the day in brackets: write only the greeting for that "
                     "part of the day. In the afternoon, the evening and at night, every one of the three carries each "
                     "thing listed for it; a morning text says two of its four. MORNING: a good morning text. It has four "
                     "things to say, and each reply says two of them, never all four: (a) that I miss her, shown and "
                     "never said (never 'I miss you' or 'missing you'); (b) that I enjoy our conversations; (c) that she "
-                    "is a good human being; (d) the wish that her day is bright and happy. The FIRST says (a) and (d), "
-                    "the SECOND (b) and (c), the THIRD (c) and (d), and a reply after the third says a pair none of the "
-                    "first three said, so that together they say all four. AFTERNOON: it carries two things: a real "
+                    "is a good human being, said without the word genuinely; (d) the wish that her day is bright and "
+                    "happy. The FIRST says (a) and (d), hung on the day itself (the weekday or the hour). The SECOND "
+                    "says (b) and (c), built on one real thing from our chat other than her plans (a word of hers, a joke "
+                    "we share, something we talked about), named so she knows which: a line about our chats in general "
+                    "is not one. The THIRD says (c) and (d), and where the chat or MY CONTEXT shows something she has on "
+                    "today or had today, it opens with that, in a few words. A reply after the third says a pair none of "
+                    "the first three said, so that together they say all four. AFTERNOON: it carries two things: a real "
                     "question about how her day "
                     "is going, with a "
                     "question mark, and that she is on my mind, said as something meant for her alone. No good morning "
@@ -2603,10 +2610,18 @@ static NSString *const kWMInARow =
     check(@"Greetings: a morning reply says two of the four things (the first three a pair each, a later one a pair they "
            "did not say); afternoon, evening and night replies still say all of theirs",
           [greetBrief containsString:@"each reply says two of them, never all four"]
-          && [greetBrief containsString:@"The FIRST says (a) and (d), the SECOND (b) and (c), the THIRD (c) and (d)"]
-          && [greetBrief containsString:@"a reply after the third says a pair none of the first three said"]
+          && [greetBrief containsString:@"The FIRST says (a) and (d)"] && [greetBrief containsString:@"The SECOND says (b) and (c)"]
+          && [greetBrief containsString:@"The THIRD says (c) and (d)"]
+          && [greetBrief containsString:@"reply after the third says a pair none of the first three said"]
           && [greetBrief containsString:@"In the afternoon, the evening and at night, every one of the three carries each thing listed for it"]
           && ![greetBrief containsString:@"calls her genuinely good"]);
+    // 1.0.91: on 1.0.90 the second reply lost its hook to the chat and the third never named her early start (0 of 10)
+    check(@"Greetings: each morning pair has its own hook (the day; a real thing from the chat, not our chats in general; "
+           "what she has on today, first), and never the word genuinely",
+          [greetBrief containsString:@"The FIRST says (a) and (d), hung on the day itself"]
+          && [greetBrief containsString:@"named so she knows which: a line about our chats in general is not one"]
+          && [greetBrief containsString:@"shows something she has on today or had today, it opens with that, in a few words"]
+          && [greetBrief containsString:@"said without the word genuinely"]);
     [self setTestHour:7];
     NSString *atSeven = [self _nowLine];
     [self setTestHour:22];

@@ -660,12 +660,20 @@ check("1.0.90: Greetings: a morning reply says two of the four (the first three 
       ([w for w in ("each reply says two of them, never all four", "(a) that I miss her, shown and never said",
                     "(b) that I enjoy our conversations", "(c) that she is a good human being",
                     "(d) the wish that her day is bright and happy",
-                    "The FIRST says (a) and (d), the SECOND (b) and (c), the THIRD (c) and (d)",
-                    "a reply after the third says a pair none of the first three said, so that together they say all four",
+                    "The FIRST says (a) and (d)", "The SECOND says (b) and (c)", "The THIRD says (c) and (d)",
+                    "reply after the third says a pair none of the first three said, so that together they say all four",
                     "In the afternoon, the evening and at night, every one of the three carries each thing listed for it",
                     "but never by leaving a part out that its hour asks of every reply") if w not in _gr],
-       "genuinely" in _gr, "bright, happy day" in _gr),
-      ([], False, False))
+       _gr.count("genuinely"), "bright, happy day" in _gr),
+      ([], 1, False))                     # the one 'genuinely' is the 1.0.91 rule against it
+check("1.0.91: Greetings: each morning pair carries its own hook (the FIRST the day; the SECOND a real thing from the "
+      "chat, never our chats in general; the THIRD opens with what she has on today), and never the word genuinely",
+      [w for w in ("The FIRST says (a) and (d), hung on the day itself (the weekday or the hour)",
+                   "The SECOND says (b) and (c), built on one real thing from our chat other than her plans",
+                   "named so she knows which: a line about our chats in general is not one",
+                   "The THIRD says (c) and (d), and where the chat or MY CONTEXT shows something she has on today or "
+                   "had today, it opens with that, in a few words",
+                   "(c) that she is a good human being, said without the word genuinely") if w not in _gr], [])
 check("ShespissedOFF is written the way a man texts and hands the model no phrase about my pride",
       ("Write it the way a man texts, with contractions" in _spo, "pride" in _spo), (True, False))
 check("Greetings has its own small lengths, no craft block, a fresh start and no single message to answer",
