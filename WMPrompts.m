@@ -211,13 +211,16 @@ static NSString *const kWMTasteAnswers =
         case WMReplyModeRizz:
             // 1.0.80: 3 of the 4 role mix-ups in Rizz were this fourth reply ('You've ruined every other bowl for
             // me' when she had tried the place I told her about): the new premise came from swapping who did what.
+            // 1.0.84: the fifth, told to say what I like about 'what she said', praised my own five o'clock drive as
+            // hers ('I really like that you'd drive out at five just to chase a sunrise'): it likes what is hers.
             return [@"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of the "
                     "five: one line of at most ten words, a kind of premise none of the first three used, the surprise "
                     "in its last words. Its premise starts from what is true on the screen, from my side of it: what "
                     "she credits me with stays mine and what she did stays hers, so the twist comes from where the line "
                     "goes next, never from swapping who did what. The FIFTH lets one true note through: still playful "
-                    "and still ending on a hook, yet it says in plain words one thing I really like about what she said "
-                    "or how she comes across, so she can tell there is a man behind the game. No two of the five use the "
+                    "and still ending on a hook, yet it says in plain words one thing I really like about her: something "
+                    "she said or did herself, or how she comes across, never a thing of mine (my trip, my plan, my pick) "
+                    "given to her, so she can tell there is a man behind the game. No two of the five use the "
                     "same kind of premise or start the same way, and meeting up is suggested in at most one of the five."
                     stringByAppendingString:kWMTasteAnswers];
         default:
@@ -1514,6 +1517,14 @@ static NSString *const kWMWhoDidWhat =
      "mine in every reply, and what they did stays theirs. A reply that hands my part back to them, saying THEY "
      "were the one who was right or who found it, or that talks as if they did what I did, is wrong.\n";
 
+// Several messages of theirs in a row (1.0.84). On a made-up chat where she sent 'Okay wait, I just realised
+// something', then that she has no idea what I do for work, then asked what I do, 7 of 15 replies asked her to share
+// the realisation her next message had already told.
+static NSString *const kWMInARow =
+    @"- Their messages in a row can be one thought cut into pieces: a message that only announces something (news, "
+     "a confession, something they noticed) is explained by the messages after it. Read them together and take it "
+     "as told: never ask them for what a later message of theirs already says.\n";
+
 // Reads the transcript the way WMOCR writes it: one message per line, "ME: ", "THEM: " or
 // "ME (replying to THEM's "..."): ". nil when no line carries a speaker.
 //   open     their messages after my last one (all of them when none of mine is on screen)
@@ -1623,11 +1634,13 @@ static NSString *const kWMWhoDidWhat =
                        : @"- That is what my reply answers (when there are several, everything still open in one "
                           "natural reply, the latest above all). Whatever came before my last message is "
                           "background, already dealt with.\n"];
+        if (open.count > 1) [s appendString:kWMInARow];
         if (WMAsksSomething(open)) [s appendString:question];
     } else if (open.count > 0) {
         [s appendFormat:@"- No message of mine is on the screen. Their latest:\n%@", WMQuoteLines(open, 3)];
         [s appendString:fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
                        : @"- If this is a chat, my reply answers these, the last one above all.\n"];
+        if (open.count > 1) [s appendString:kWMInARow];
         if (handBack && WMAsksSomething(open)) [s appendString:question];      // her first message asks me something
     } else if (skipped.count > 0) {
         [s appendFormat:@"- I spoke last, with quoted replies. A quoted reply answers only the message it quotes, "
@@ -2664,6 +2677,16 @@ static NSString *const kWMWhoDidWhat =
           && [again containsString:@"\nMade-up reply number 10\n>>>"] && ![again containsString:@"Made-up reply number 11"]
           && ![againNotes containsString:@"A NEW SET."] && ![againRefine containsString:@"A NEW SET."]
           && ![afterAgain containsString:@"A NEW SET."] && ![rizzAsks containsString:@"A NEW SET."]);
+    check(@"several messages of theirs in a row are read as one thought (an announcing one is told by the next); one alone "
+           "is not told so; Rizz's fifth likes something of hers, never a thing of mine",
+          [[self standingForTranscript:@"ME: long day\nTHEM: okay wait\nTHEM: guess what happened"] containsString:kWMInARow]
+          && [[self standingForTranscript:@"THEM: okay wait\nTHEM: guess what happened"] containsString:kWMInARow]
+          && ![[self standingForTranscript:@"ME: long day\nTHEM: guess what happened"] containsString:kWMInARow]
+          && [[self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@""
+                           transcript:@"ME: long day\nTHEM: okay wait\nTHEM: guess what happened" hasImages:NO
+                            canSearch:NO] containsString:kWMInARow]
+          && ![rizzAsks containsString:kWMInARow]            // one message of hers after my last
+          && [five containsString:@"never a thing of mine (my trip, my plan, my pick)"]);
     check(@"every chat is told to keep straight who did what (her 'you' is me), a profile is not",
           [banter3 containsString:@"Keep straight who did what"] && [three containsString:@"Keep straight who did what"]
           && [[self standingForTranscript:@"THEM: you were right\nME: told you"] hasSuffix:kWMWhoDidWhat]
