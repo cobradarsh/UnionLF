@@ -1351,36 +1351,43 @@ static NSString *const kWMExtraEmoji =
             // three night ones, her name in four morning ones), and the night texts hung on the chat and on her day
             // dropped that she is special (one said 'Night from me'). As 'special' went from four of five to one in
             // 1.0.92, each such word is allowed in one reply, and every night text carries all three of its things.
+            // 1.0.94, after one paid run at each hour on 1.0.93: the night SECOND, told to build on one real thing
+            // from our chat, made my five am sunrise drive 'our five am talk' (on 1.0.92 it gave her my sunrise in a
+            // dream), while her own words were used right every time they came up: the SECOND is built on words of
+            // hers, and what I did without her stays mine. 'our chats' (four of five morning texts) and 'turn out'
+            // (twice word for word in the evening) join the words allowed in one reply.
             return @"GREETINGS. A small greeting that fits the hour, and the hour decides everything. RIGHT NOW ON MY "
                     "PHONE above gives the time, with the part of the day in brackets: write only the greeting for that "
                     "part of the day. In the afternoon, the evening and at night, every one of the three carries each "
-                    "thing listed for it; a morning text says two of its four. MORNING: a good morning text. It has four "
-                    "things to say, and each reply says two of them, never all four: (a) that I miss her, shown and "
-                    "never said (never 'I miss you' or 'missing you'); (b) that I enjoy our conversations; (c) that she "
-                    "is a good human being, said without the word genuinely; (d) the wish that her day is bright and "
-                    "happy. The FIRST says (a) and (d), hung on the day itself (the weekday or the hour). The SECOND "
-                    "says (b) and (c), built on one real thing from our chat other than her plans (a word of hers, a joke "
-                    "we share, something we talked about), named so she knows which: a line about our chats in general "
-                    "is not one. The THIRD says (c) and (d), and where the chat or MY CONTEXT shows something she has on "
-                    "today or had today, it opens with that, in a few words. A reply after the third says a pair none of "
-                    "the first three said, so that together they say all four. The word bright is in one of them at "
-                    "most: the others wish it in words of their own. AFTERNOON: it carries two things: a real question "
-                    "about how her day is going, with a question mark, and that she is on my mind, said as something "
-                    "meant for her alone. The words 'on my mind' are in one of them at most: the others say it in words "
-                    "of their own. No good morning and no good night in it. The FIRST is hung on the day itself (the "
-                    "weekday or the hour). The SECOND is built on one real thing from our chat other than her plans (a "
-                    "word of hers, a joke we share, something we talked about), named so she knows which. The THIRD asks "
-                    "about the thing she has or had on today, where the chat or MY CONTEXT shows one, naming it in a few "
-                    "words. EVENING: a good evening text. It carries two things: a real question about how her day "
-                    "turned out, and that she has been on my mind. The words 'on my mind' are in one of them at most: "
-                    "the others say it in words of their own. It may add a wish for the rest of her evening. The FIRST "
-                    "is hung on the day itself (the weekday or the hour). The SECOND is built on one real thing from our "
-                    "chat other than her plans, named so she knows which. The THIRD asks how the thing she had on today "
-                    "went, where the chat or MY CONTEXT shows one, naming it in a few words. NIGHT: a good night text. It "
+                    "thing listed for it; a morning text says two of its four. At every hour the SECOND is built on words "
+                    "of hers: where she wrote nothing to build on, it takes one thing we talked about instead, and "
+                    "anything I did without her stays mine, never a thing we did together and never hers. MORNING: a "
+                    "good morning text. It has four things to say, and each reply says two of them, never all four: (a) "
+                    "that I miss her, shown and never said (never 'I miss you' or 'missing you'); (b) that I enjoy our "
+                    "conversations; (c) that she is a good human being, said without the word genuinely; (d) the wish "
+                    "that her day is bright and happy. The FIRST says (a) and (d), hung on the day itself (the weekday "
+                    "or the hour). The SECOND says (b) and (c), built on words of hers from our chat (not her plans), "
+                    "quoted or nearly, so she knows which: a line about our chats in general is not one. The THIRD says "
+                    "(c) and (d), and where the chat or MY CONTEXT shows something she has on today or had today, it "
+                    "opens with that, in a few words. A reply after the third says a pair none of the first three said, "
+                    "so that together they say all four. The word bright and the words 'our chats' are each in one of "
+                    "them at most: the others say them in words of their own. AFTERNOON: it carries two things: a real "
+                    "question about how her day is going, with a question mark, and that she is on my mind, said as "
+                    "something meant for her alone. The words 'on my mind' are in one of them at most: the others say "
+                    "it in words of their own. No good morning and no good night in it. The FIRST is hung on the day "
+                    "itself (the weekday or the hour). The SECOND is built on words of hers from our chat (not her "
+                    "plans), quoted or nearly, so she knows which. The THIRD asks about the thing she has or had on "
+                    "today, where the chat or MY CONTEXT shows one, naming it in a few words. EVENING: a good evening "
+                    "text. It carries two things: a real question about how her day turned out, and that she has been "
+                    "on my mind. The words 'on my mind' and 'turn out' are each in one of them at most: the others say "
+                    "them in words of their own. It may add a wish for the rest of her evening. The FIRST is hung on the "
+                    "day itself (the weekday or the hour). The SECOND is built on words of hers from our chat (not her "
+                    "plans), quoted or nearly, so she knows which. The THIRD asks how the thing she had on today went, "
+                    "where the chat or MY CONTEXT shows one, naming it in a few words. NIGHT: a good night text. It "
                     "carries three things: the words good night, that she is a special person, and the wish that she "
                     "rests and sleeps well. It asks nothing of her, no question at all, so she can put the phone down. "
-                    "The FIRST is hung on the day itself (the weekday or the hour). The SECOND is built on one real "
-                    "thing from our chat other than her plans, named so she knows which. The THIRD, where the chat or MY "
+                    "The FIRST is hung on the day itself (the weekday or the hour). The SECOND is built on words of hers "
+                    "from our chat (not her plans), quoted or nearly, so she knows which. The THIRD, where the chat or MY "
                     "CONTEXT shows something she had on today, names it in a few words as the reason she has earned a "
                     "good sleep. Whatever a reply is hung on, it still carries all three: the SECOND and the THIRD too "
                     "have the words good night, never night alone, and say in words of their own that she is a special "
@@ -2638,7 +2645,7 @@ static NSString *const kWMInARow =
     check(@"Greetings: each morning pair has its own hook (the day; a real thing from the chat, not our chats in general; "
            "what she has on today, first), and never the word genuinely",
           [greetBrief containsString:@"The FIRST says (a) and (d), hung on the day itself"]
-          && [greetBrief containsString:@"named so she knows which: a line about our chats in general is not one"]
+          && [greetBrief containsString:@"quoted or nearly, so she knows which: a line about our chats in general is not one"]
           && [greetBrief containsString:@"shows something she has on today or had today, it opens with that, in a few words"]
           && [greetBrief containsString:@"said without the word genuinely"]);
     // 1.0.92: told their hooks only at the end, the afternoon, evening and night texts of 1.0.91 named her early start
@@ -2652,7 +2659,7 @@ static NSString *const kWMInARow =
     for (NSString *part in @[greetPart(@"AFTERNOON:", @"EVENING:"), greetPart(@"EVENING:", @"NIGHT:"),
                              greetPart(@"NIGHT:", @"Never wish her a good morning at night")])
         greetHooked = greetHooked && [part containsString:@"The FIRST is hung on the day itself (the weekday or the hour)"]
-            && [part containsString:@"The SECOND is built on one real thing from our chat other than her plans"]
+            && [part containsString:@"The SECOND is built on words of hers from our chat (not her plans), quoted or nearly, so she knows which"]
             && [part containsString:@"The THIRD"] && [part containsString:@"where the chat or MY CONTEXT shows"];
     check(@"Greetings: the afternoon, evening and night lines each hand the FIRST, the SECOND and the THIRD a hook of their "
            "own (the day, a real thing from the chat, what she has on today), the night limits the word special, the "
@@ -2665,14 +2672,23 @@ static NSString *const kWMInARow =
     // night texts dropped that she is special: each such word, and her name, in one reply at most
     check(@"Greetings: the lists' words (bright, on my mind, special, rest well) and her name each in one reply at most, "
            "and every night text carries all three night things whatever it is hung on",
-          [greetBrief containsString:@"The word bright is in one of them at most"]
+          [greetBrief containsString:@"The word bright and the words 'our chats' are each in one of them at most"]
           && [greetPart(@"AFTERNOON:", @"EVENING:") containsString:@"The words 'on my mind' are in one of them at most"]
-          && [greetPart(@"EVENING:", @"NIGHT:") containsString:@"The words 'on my mind' are in one of them at most"]
+          && [greetPart(@"EVENING:", @"NIGHT:")
+                 containsString:@"The words 'on my mind' and 'turn out' are each in one of them at most"]
           && [greetPart(@"NIGHT:", @"Never wish her a good morning at night")
                  containsString:@"Whatever a reply is hung on, it still carries all three"]
           && [greetBrief containsString:@"never night alone"]
           && [greetBrief containsString:@"it may open one of the replies, and no other reply has it"]
           && ![greetBrief containsString:@"once and no more"]);
+    // 1.0.94: on 1.0.93 the night SECOND made my five am sunrise drive 'our five am talk' (on 1.0.92 it gave her my
+    // sunrise in a dream), while her own words were used right every time: the SECOND is built on words of hers
+    check(@"Greetings: the SECOND is built on words of hers at every hour, what I did without her stays mine, and "
+           "'our chats' and 'turn out' are each in one reply at most",
+          [greetBrief containsString:@"At every hour the SECOND is built on words of hers"]
+          && [greetBrief containsString:@"anything I did without her stays mine, never a thing we did together and never hers"]
+          && [greetBrief containsString:@"The SECOND says (b) and (c), built on words of hers from our chat (not her plans)"]
+          && ![greetBrief containsString:@"a joke we share"] && ![greetBrief containsString:@"one real thing from our chat"]);
     [self setTestHour:7];
     NSString *atSeven = [self _nowLine];
     [self setTestHour:22];

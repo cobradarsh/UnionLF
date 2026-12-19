@@ -668,8 +668,8 @@ check("1.0.90: Greetings: a morning reply says two of the four (the first three 
 check("1.0.91: Greetings: each morning pair carries its own hook (the FIRST the day; the SECOND a real thing from the "
       "chat, never our chats in general; the THIRD opens with what she has on today), and never the word genuinely",
       [w for w in ("The FIRST says (a) and (d), hung on the day itself (the weekday or the hour)",
-                   "The SECOND says (b) and (c), built on one real thing from our chat other than her plans",
-                   "named so she knows which: a line about our chats in general is not one",
+                   "The SECOND says (b) and (c), built on words of hers from our chat (not her plans), quoted or nearly",
+                   "so she knows which: a line about our chats in general is not one",
                    "The THIRD says (c) and (d), and where the chat or MY CONTEXT shows something she has on today or "
                    "had today, it opens with that, in a few words",
                    "(c) that she is a good human being, said without the word genuinely") if w not in _gr], [])
@@ -683,7 +683,7 @@ check("1.0.92: Greetings: the afternoon, evening and night lines each hand the F
       "closing paragraph hands out no second set of jobs; the chat is read for what we talked about",
       ([h for h, t in _gparts.items() if not all(w in t for w in (
             "The FIRST is hung on the day itself (the weekday or the hour)",
-            "The SECOND is built on one real thing from our chat other than her plans", "named so she knows which",
+            "The SECOND is built on words of hers from our chat (not her plans), quoted or nearly, so she knows which",
             "The THIRD", "where the chat or MY CONTEXT shows"))],
        "The word special and the words 'rest well' are each in one of them at most: the others say them in words of "
        "their own" in _gparts["NIGHT"],
@@ -697,17 +697,33 @@ check("1.0.92: Greetings: the afternoon, evening and night lines each hand the F
 # evening texts) and two night texts dropped that she is special; each such word, and her name, in one reply at most
 check("1.0.93: Greetings: the lists' words (bright, on my mind, special, rest well) and her name each in one reply at "
       "most; every night text, whatever it is hung on, carries all three night things",
-      ([w for w in ("The word bright is in one of them at most: the others wish it in words of their own",
+      ([w for w in ("The word bright and the words 'our chats' are each in one of them at most: the others say them in "
+                    "words of their own",
                     "If her name is on the screen, it may open one of the replies, and no other reply has it")
         if w not in _gr],
-       [h for h in ("AFTERNOON", "EVENING") if "The words 'on my mind' are in one of them at most: the others say it "
-                                               "in words of their own" not in _gparts[h]],
+       [h for h, w in (("AFTERNOON", "The words 'on my mind' are in one of them at most: the others say it in words of "
+                                     "their own"),
+                       ("EVENING", "The words 'on my mind' and 'turn out' are each in one of them at most: the others "
+                                   "say them in words of their own")) if w not in _gparts[h]],
        [w for w in ("Whatever a reply is hung on, it still carries all three: the SECOND and the THIRD too have the "
                     "words good night, never night alone, and say in words of their own that she is a special person",
                     "The word special and the words 'rest well' are each in one of them at most")
         if w not in _gparts["NIGHT"]],
        "once and no more" in _gr),
       ([], [], [], False))
+# 1.0.94: on 1.0.93 the night SECOND, told to build on one real thing from our chat, made my five am sunrise drive
+# 'our five am talk' (on 1.0.92 it gave her my sunrise in a dream); her own words were used right every time
+check("1.0.94: Greetings: the SECOND is built on words of hers at every hour, anything I did without her stays mine; "
+      "'our chats' and 'turn out' join the one-reply words",
+      ([w for w in ("At every hour the SECOND is built on words of hers: where she wrote nothing to build on, it takes "
+                    "one thing we talked about instead, and anything I did without her stays mine, never a thing we "
+                    "did together and never hers",
+                    "The SECOND says (b) and (c), built on words of hers from our chat (not her plans), quoted or "
+                    "nearly, so she knows which: a line about our chats in general is not one") if w not in _gr],
+       [h for h, t in _gparts.items() if "The SECOND is built on words of hers from our chat (not her plans), quoted "
+                                         "or nearly, so she knows which" not in t],
+       "a joke we share" in _gr or "one real thing from our chat" in _gr),
+      ([], [], False))
 check("ShespissedOFF is written the way a man texts and hands the model no phrase about my pride",
       ("Write it the way a man texts, with contractions" in _spo, "pride" in _spo), (True, False))
 check("Greetings has its own small lengths, no craft block, a fresh start and no single message to answer",
