@@ -2076,7 +2076,8 @@ static NSString *const kWMWhoDidWhat =
     // A vibe asked for again on the same screen (1.0.82). Told nothing, the model wrote the same first answers in the
     // same order: three paid Rizz runs of three on a made-up chat began with the same three dishes, two of them with
     // the same joke. The replies the user already has go with the request, one to a line. Not in a second round,
-    // which has its picked reply to go on, and not for call cards.
+    // which has its picked reply to go on, and not for call cards. 1.0.83: told only to pick other things, a second
+    // Rizz set took one other pick (salt broth) in four of its five replies: each new reply now has its own.
     if (gWMShown.count && !gWMRefine.length && !notes) {
         NSMutableString *list = [NSMutableString string];
         for (NSString *r in gWMShown) {
@@ -2088,8 +2089,9 @@ static NSString *const kWMWhoDidWhat =
                          "replies of it, one to a line:\n<<<\n%@>>>\nWrite the new set as if those were taken: no new "
                          "reply opens with the words one of them opens with, makes the same joke, tease or point, or "
                          "asks the same question. Where they answered a question of taste with a pick (a favourite, a "
-                         "this or that, what I usually order), the new replies pick other things; a fact about me stays "
-                         "as it was. Everything above still holds.", list];
+                         "this or that, what I usually order), the new replies pick other things, each new reply its "
+                         "own: no pick is given twice, neither one of theirs nor one within the new set. A fact about "
+                         "me stays as it was. Everything above still holds.", list];
     }
     // A second round: the user picked one reply of the first round and wants it taken further. The reply is put in
     // as data between two marker lines; it was written by the model for this very screen. Each new reply gets a
@@ -2655,8 +2657,9 @@ static NSString *const kWMWhoDidWhat =
     NSString *afterAgain = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asks
                                          hasImages:NO canSearch:NO];
     check(@"a vibe asked for again on the same screen is told the replies the user already has (at most ten, each once, "
-           "one to a line); not in a second round, not for call cards, and gone once cleared",
-          [again containsString:@"A NEW SET."]
+           "one to a line) and gives each new reply a pick of its own; not in a second round, not for call cards, and "
+           "gone once cleared",
+          [again containsString:@"A NEW SET."] && [again containsString:@"each new reply its own: no pick is given twice"]
           && [again containsString:@"<<<\nMade-up reply number 1\nMade-up reply number 2\nMade-up reply number 3\n"]
           && [again containsString:@"\nMade-up reply number 10\n>>>"] && ![again containsString:@"Made-up reply number 11"]
           && ![againNotes containsString:@"A NEW SET."] && ![againRefine containsString:@"A NEW SET."]

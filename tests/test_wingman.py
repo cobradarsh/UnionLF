@@ -1051,7 +1051,8 @@ check("1.0.82: the prompt names the replies already shown and asks for other ope
       "a fact about me stays; never with a second round or call cards; the sheet and the gen hook set it and clear it",
       ("A NEW SET. I asked for this style again for the same screen" in _new_set,
        "no new reply opens with the words one of them opens with" in _new_set,
-       "the new replies pick other things; a fact about me stays as it was." in _new_set,
+       "the new replies pick other things, each new reply its own: no pick is given twice, neither one of theirs nor one "
+       "within the new set. A fact about me stays as it was." in _new_set,
        bool(re.search(r"[\u2013\u2014%]|and none ", _new_set.replace("%@", ""))),
        "+ (void)setShown:(NSArray<NSString *> *)replies;" in _header, "static NSInteger const kWMShownMost = 10;" in _header,
        "[WMPrompts setShown:(how == WMRefineNone && !notes) ? [self _shownForMode:mode] : nil];" in _sheet,
