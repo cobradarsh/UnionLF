@@ -1072,6 +1072,10 @@ check("1.0.84/1.0.85: several open messages of theirs are read as one thought (a
        bool(re.search(r"[\u2013\u2014%]|and none ", _in_a_row)) or "-" in _in_a_row[2:],
        "never a thing of mine (my trip, my plan, my pick)" in "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _extra_fn.split("case WMReplyModeRizz:")[1].split("default:")[0]))),
       (True, True, 2, False, True))
+check("1.0.87: the self-check finds the playful line by itself (a phrase of it went stale in 1.0.86), and no check "
+      "looks for a phrase the prompts no longer have",
+      ("[charm containsString:kWMUnknownPlayful]" in _prompts, "![comfort containsString:kWMUnknownPlayful]" in _prompts,
+       'containsString:@"answer playfully"' in _prompts), (True, True, False))
 _who = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMWhoDidWhat =")[1].split(";\n")[0]))
 check("1.0.79: every chat's standing ends on who did what: her 'you' is me, my part is never handed back to her",
       ("Keep straight who did what." in _who, "'you' means ME and 'I' means THEM" in _who,

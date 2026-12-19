@@ -2461,9 +2461,10 @@ static NSString *const kWMInARow =
                                      transcript:low hasImages:NO canSearch:NO];
     NSString *charm = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@""
                                    transcript:low hasImages:NO canSearch:NO];
+    // The playful line itself, not a phrase of it: a phrase went stale when its wording changed (1.0.86).
     check(@"a serious vibe is never told to answer a question playfully",
-          [comfort containsString:@"There is a question to ME"] && ![comfort containsString:@"answer playfully"]
-          && [comfort containsString:@"Never put a joke in its place"] && [charm containsString:@"answer playfully"]);
+          [comfort containsString:@"There is a question to ME"] && ![comfort containsString:kWMUnknownPlayful]
+          && [comfort containsString:@"Never put a joke in its place"] && [charm containsString:kWMUnknownPlayful]);
     NSString *plainOne = [self userPromptForMode:WMReplyModeJustMe length:WMReplyLengthShort context:@"tell her sunday works"
                                       transcript:chat hasImages:NO canSearch:NO];
     check(@"Just Me has no craft block, and what I typed reaches it",
@@ -2492,7 +2493,7 @@ static NSString *const kWMInARow =
           [ats containsString:@"That is the question this style hands back"]
           && [ats containsString:@"is the very thing this style hands back to them"]
           && ![ats containsString:@"gives MY answer to it first"] && ![ats containsString:@"gets a real answer in this style"]
-          && ![ats containsString:@"answer playfully"]);
+          && ![ats containsString:kWMUnknownPlayful]);
     check(@"ATS has its own short and long length, no craft block, and my typed answer reaches it",
           [ats containsString:@"then her question back to her"] && [atsLong containsString:@"LENGTH: LONG. Two or three short sentences, about 20 to 38"]
           && ![ats containsString:@"CRAFT (on top of the style above"] && [atsLong containsString:@"MY CONTEXT: \"a trek on saturday\""]);
@@ -2532,7 +2533,7 @@ static NSString *const kWMInARow =
           && [spoBrief containsString:@"all of my attention"] && [spoBrief containsString:@"soon is the promise"]);
     check(@"ShespissedOFF answers her newest message in earnest, with its own lengths, and my typed words reach it",
           [spo containsString:@"WHAT THE REPLY ANSWERS"] && [spo containsString:@"There is a question to ME"]
-          && ![spo containsString:@"answer playfully"]
+          && ![spo containsString:kWMUnknownPlayful]
           && [spo containsString:@"CRAFT (on top of the style above, never against it): make it land"]
           && [spo containsString:@"LENGTH: SHORT. One or two sentences, about 14 to 28 words"]
           && [spoLong containsString:@"LENGTH: LONG. Two or three sentences, about 28 to 50 words"]
