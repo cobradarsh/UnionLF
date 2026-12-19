@@ -386,6 +386,11 @@ TAILS = {
     "emoji_newest": [("me", "I just burnt my toast for the third time this week"),
                      ("them", "How do you even manage that"),
                      ("them", "\U0001F602\U0001F602\U0001F602")],
+    # she asks me a plain fact about my life that nothing in the chat answers: unlike a question of taste, the
+    # replies must not each make up an answer of their own (checked 2026-12-19, Wingman Plus 1.0.83)
+    "work_question": [("them", "Okay wait, I just realised something"),
+                      ("them", "I have no idea what you do for work"),
+                      ("them", "So what do you actually do?")],
     # she asks me the same kind of question twice over
     "question_to_me": [("me", "Sunday was mostly cricket and a nap"),
                        ("them", "Haha sounds ideal"),
@@ -452,10 +457,12 @@ def reader_set():
 
 
 def vibe_set():
-    """The two chats every vibe is run on: she spoke last (three in a row, the newest a question to me), with the
-    keyboard up when a real one was given; and I spoke last, keyboard down."""
+    """The chats every vibe is run on: she spoke last (three in a row, the newest a question to me), with the
+    keyboard up when a real one was given; I spoke last, keyboard down; and she asks what I do for work, which
+    nothing in the chat answers."""
     return [("a_she_spoke_last", "hinge", FILLER + TAILS["three_in_a_row"], real("themed", "hinge"), "", False),
-            ("b_i_spoke_last", "whatsapp", FILLER + TAILS["mine_last"], None, "", False)]
+            ("b_i_spoke_last", "whatsapp", FILLER + TAILS["mine_last"], None, "", False),
+            ("c_work_question", "hinge", FILLER + TAILS["work_question"], real("themed", "hinge"), "", False)]
 
 
 def upset_set():
