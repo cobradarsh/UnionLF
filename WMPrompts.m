@@ -1457,10 +1457,14 @@ static NSString *const kWMQuestionHandedBack =
 // 1.0.81: a question of taste gets a different believable answer in every reply here too. Told only to answer
 // playfully, Rizz and Banter gave the one dish she had named in four or five replies of five on a made-up chat, while
 // JustMe (told the plain way, below) gave five different ones.
+// 1.0.86: 'answer playfully or leave it open, but answer' was read as 'give an answer': asked what I do for work on
+// a made-up chat, Rizz wrote 'Boring answer: accounts, mostly.' (and 'Let's call it consulting') in 15 replies.
 static NSString *const kWMUnknownPlayful =
     @"if it is a matter of taste or opinion (a favourite, a this or that, what I usually order or pick), every reply "
      "gives a different believable answer, so that I can send the one that is true for me, and the style plays "
-     "with it. Anything else (my plans, my work, my past): answer playfully or leave it open, but answer.\n";
+     "with it. Anything else (my work, my plans, where I live, my past) gets no answer that could pass for true: "
+     "no real job, place or story, not even as a boring answer or a hint. A reply may turn it into a joke no one "
+     "would take as true, a guessing game or a promise to tell later, but it still responds to the question.\n";
 static NSString *const kWMUnknownPlain =
     @"follow the style above where it says what to do about an answer I have not given. Where it says nothing: "
      "if it is a matter of taste or opinion (a favourite, a this or that, what I think of something), each of "
@@ -1510,12 +1514,14 @@ static NSString *const kWMMyQuestionOpen =
 
 // Who did what (1.0.79). On a made-up chat where she writes 'You were annoyingly right' about a place I told her
 // about, Rizz handed it back to her in 3 of 18 replies ('since you're annoyingly right about everything', 'You were
-// right about the place'), at five replies and at three.
+// right about the place'), at five replies and at three. 1.0.86: my sunrise drive, told to her, became one she had
+// been on ('you've had one sunrise drive with me').
 static NSString *const kWMWhoDidWhat =
     @"- Keep straight who did what. In their messages 'you' means ME and 'I' means THEM; in mine it is the other "
      "way round. Whatever they credit me with (I was right, I told them about it, I picked it, I did it) stays "
      "mine in every reply, and what they did stays theirs. A reply that hands my part back to them, saying THEY "
-     "were the one who was right or who found it, or that talks as if they did what I did, is wrong.\n";
+     "were the one who was right or who found it, or that talks as if they did what I did, is wrong. So is one "
+     "that turns something I did without them into something we did together, or has them along on it.\n";
 
 // Several messages of theirs in a row (1.0.84). On a made-up chat where she sent 'Okay wait, I just realised
 // something', then that she has no idea what I do for work, then asked what I do, 7 of 15 replies asked her to share
@@ -2690,6 +2696,10 @@ static NSString *const kWMInARow =
                             canSearch:NO] containsString:kWMInARow]
           && ![rizzAsks containsString:kWMInARow]            // one message of hers after my last
           && [five containsString:@"never a thing of mine (my trip, my plan, my pick)"]);
+    check(@"a question about my life that nothing answers gets no answer that could pass for true (no job, place or story, "
+           "not even as a boring answer); what I did alone is never made something we did together",
+          [rizzAsks containsString:@"gets no answer that could pass for true: no real job, place or story, not even as a boring answer"]
+          && ![rizzAsks containsString:@"but answer."] && [kWMWhoDidWhat containsString:@"something I did without them into something we did together"]);
     check(@"every chat is told to keep straight who did what (her 'you' is me), a profile is not",
           [banter3 containsString:@"Keep straight who did what"] && [three containsString:@"Keep straight who did what"]
           && [[self standingForTranscript:@"THEM: you were right\nME: told you"] hasSuffix:kWMWhoDidWhat]

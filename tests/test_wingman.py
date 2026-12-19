@@ -1020,7 +1020,8 @@ _playful = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSS
 check("1.0.81: playful vibes too give a different believable answer to a question of taste; anything else as before",
       ("a matter of taste or opinion" in _playful, "every reply gives a different believable answer" in _playful,
        "so that I can send the one that is true for me" in _playful,
-       "answer playfully or leave it open, but answer." in _playful,
+       "gets no answer that could pass for true: no real job, place or story, not even as a boring answer or a hint." in _playful
+       and "but it still responds to the question." in _playful and "but answer." not in _playful,
        bool(re.search(r"[-\u2013\u2014%]|and none ", _playful))), (True, True, True, True, False))
 # 1.0.82: Banter and Eloquence open with my answer; a vibe asked for again takes along what the sheet shows already
 _banter_b, _eloq_b = _brief("WMReplyModeBanter"), _brief("WMReplyModeEloquence")
@@ -1074,7 +1075,8 @@ check("1.0.84/1.0.85: several open messages of theirs are read as one thought (a
 _who = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMWhoDidWhat =")[1].split(";\n")[0]))
 check("1.0.79: every chat's standing ends on who did what: her 'you' is me, my part is never handed back to her",
       ("Keep straight who did what." in _who, "'you' means ME and 'I' means THEM" in _who,
-       "A reply that hands my part back to them" in _who,
+       "A reply that hands my part back to them" in _who
+       and "So is one that turns something I did without them into something we did together" in _who,
        _prompts.count("[s appendString:kWMWhoDidWhat];\n    return [s copy];"),
        _who.startswith("- "), bool(re.search(r"[-\u2013\u2014%]", _who[2:] + _extra_plain))),
       (True, True, True, 1, True, False))      # the "- " that starts it is the list mark every standing line has
