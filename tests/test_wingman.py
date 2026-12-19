@@ -1476,6 +1476,10 @@ check("1.0.96: the message I swiped is what every reply answers, a later one onl
        "it answers nothing and starts from the date itself" in _prompts,
        "it answers only a real question of theirs that the date has not overtaken" in _prompts.replace('"\n          "', "")),
       (True, True, True, False, True))
+_waapps = _read("stock/Shared/WAApps.m")
+check("the stock app's own WMApps has every method Wingman.h declares for it (the prompts call them)",
+      [m for m in re.findall(r"^\+ \([^)]*\)\s*(\w+)", re.search(r"@interface WMApps[^\n]*\n(.*?)@end", _read("Wingman.h"), re.S).group(1), re.M)
+       if not re.search(r"^\+ \([^)]*\)\s*" + m + r"\b", _waapps, re.M)], [])
 check("the test drawer draws WhatsApp's extras around the bubbles, none of them a message",
       all(w in _read("tools/make_test_chats.py") for w in ('"reply_bar"', '"edited"', '"unread"', '"badge"', '"react"',
                                                             "def whatsapp_set():")), True)
