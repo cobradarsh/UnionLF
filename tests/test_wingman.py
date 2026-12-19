@@ -1542,6 +1542,53 @@ check("the test drawer draws quotes of messages no longer on the screen, and the
       ('("wa_quote_lost%s" % tag, QUOTE_LOST' in _maker, '("wa_quote_emoji%s" % tag, QUOTE_EMOJI' in _maker,
        "def quote_problem(want, got):" in _read("tools/check_test_chats.py")), (True, True, True))
 
+# ───────────────────────── 1.0.99: a bare acknowledgement as their newest ─────────────────────────
+print("\n1.0.99: a bare acknowledgement as their newest")
+_ack_fn = _prompts.split("static BOOL WMIsAck(NSString *line) {")[1].split("\nstatic BOOL WMAllAcks")[0]
+_ACKS = set(re.findall(r'@"([^"]*)"', _ack_fn.split("acks = [NSSet setWithArray:@[")[1].split("]];")[0]))
+_PHRASES = re.findall(r'@"([^"]*)"', _ack_fn.split("phrases = @[")[1].split("];")[0])
+def is_ack(line):                                       # WMIsAck, its word lists read from WMPrompts.m
+    cut = line.find('"): ')
+    body = line[cut + 4:] if cut >= 0 else line
+    for pre in ("ME: ", "THEM: "):
+        if body.startswith(pre): body = body[len(pre):]; break
+    body = body.lower()
+    if not body or len(body.encode("utf-16-le")) // 2 > 30 or "?" in body: return False
+    words, w, prev = [], "", None
+    for c in body + " ":
+        if c.isalnum():
+            if c != prev: w += c
+            prev = c
+        else:
+            if w: words.append(w); w = ""
+            prev = None
+    if not words or len(words) > 3: return False
+    padded = " %s " % " ".join(words)
+    for p in _PHRASES: padded = padded.replace(p, " ok ")
+    for word in padded.split(" "):
+        if not word or word in _ACKS: continue
+        if not (len(word) >= 3 and "h" in word and set(word) <= set("hae")): return False
+    return True
+_yes = ["THEM: Ok", "THEM: okkk sure \U0001F44D", "THEM: hmm", "THEM: lol true", 'THEM (replying to ME\'s "x"): Ok',
+        "THEM: Hahaha", "THEM: Thank you!", "THEM: theek hai", "THEM: Ok \U0001F60A", "THEM: K.", "THEM: alright then",
+        "THEM: Cool cool", "THEM: Achha", "THEM: Got it", "THEM: Sounds good"]
+_no = ["THEM: ok wait, which one", "THEM: good night", "THEM: Ok?", "THEM: no", "THEM: hi", "THEM: ok bye",
+       "THEM: The spicy miso was unreal", "THEM: idk", "THEM: what", "THEM: ok so I tried it",
+       "THEM: [a bubble my phone could not read: a photo, a sticker, a voice note or emoji]"]
+check("a bare acknowledgement is one ('Ok', 'okkk sure', 'lol true', 'Thank you!', 'theek hai'); a goodbye, a question, "
+      "a no, a hi or anything with more in it is not",
+      ([l for l in _yes if not is_ack(l)], [l for l in _no if is_ack(l)]), ([], []))
+_bare = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMBareAck =")[1].split(";\n")[0]))
+check("the standing names a bare acknowledgement when every open message of theirs is one and none of theirs is "
+      "swiped: a yes to what I asked or proposed, otherwise the turn handed back, never my own last message answered",
+      ("if (!pickedTheirs && WMAllAcks(open)) [s appendString:kWMBareAck];" in _prompts,
+       "it is their yes to that: my reply goes on from that yes and never asks it again" in _bare,
+       "hands the turn back to me: my reply carries the chat on from MY side" in _bare,
+       "it is never an answer to my own last message, as if they had sent it" in _bare,
+       "never takes the acknowledgement as a yes to a plan nobody made" in _bare,
+       bool(re.search(r"[\u2013\u2014%]", _bare)), "WMIsAck(@\"THEM: Hahaha\")" in _prompts),
+      (True, True, True, True, True, False, True))
+
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 

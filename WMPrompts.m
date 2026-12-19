@@ -1552,6 +1552,77 @@ static BOOL WMAsksSomething(NSArray<NSString *> *lines) {
     return NO;
 }
 
+// YES when a message is only a short acknowledgement ('Ok', 'Hmm', 'Lol', 'Ok cool', 'Thank you'): it asks nothing
+// and tells nothing new. Read by its words (at most three, 30 letters), each run of one letter cut to one ('okkk' is
+// ok, 'hmmm' hm, 'cool' col), so the lists below are written that way.
+static BOOL WMIsAck(NSString *line) {
+    NSRange cut = [line rangeOfString:@"\"): "];
+    NSString *body = cut.location != NSNotFound ? [line substringFromIndex:NSMaxRange(cut)] : line;
+    if ([body hasPrefix:@"ME: "]) body = [body substringFromIndex:4];
+    else if ([body hasPrefix:@"THEM: "]) body = [body substringFromIndex:6];
+    body = body.lowercaseString;
+    if (body.length == 0 || body.length > 30 || [body rangeOfString:@"?"].location != NSNotFound) return NO;
+    NSCharacterSet *keep = [NSCharacterSet alphanumericCharacterSet];
+    NSMutableArray<NSString *> *words = [NSMutableArray array];
+    NSMutableString *w = [NSMutableString string];
+    unichar prev = 0;
+    for (NSUInteger i = 0; i <= body.length; i++) {
+        unichar c = i < body.length ? [body characterAtIndex:i] : ' ';
+        if ([keep characterIsMember:c]) {
+            if (c != prev) [w appendFormat:@"%C", c];
+            prev = c;
+        } else {                                               // a space, a mark or an emoji ends a word
+            if (w.length) { [words addObject:[w copy]]; [w setString:@""]; }
+            prev = 0;
+        }
+    }
+    if (words.count == 0 || words.count > 3) return NO;
+    static NSSet<NSString *> *acks;
+    static NSArray<NSString *> *phrases;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        acks = [NSSet setWithArray:@[@"ok", @"oky", @"okay", @"okey", @"okie", @"okies", @"k", @"kay", @"hm", @"m",
+                                     @"mhm", @"um", @"uhm", @"uh", @"ah", @"aha", @"oh", @"ohk", @"aw", @"lol", @"lolz",
+                                     @"lmao", @"lmfao", @"rofl", @"ha", @"col", @"kol", @"nice", @"noice", @"great",
+                                     @"god", @"awesome", @"perfect", @"fine", @"sure", @"alright", @"alrighty",
+                                     @"right", @"true", @"tru", @"same", @"fair", @"noted", @"done", @"yes", @"yeah",
+                                     @"yea", @"ya", @"yah", @"ye", @"yep", @"yup", @"wow", @"ikr", @"thanks", @"thx",
+                                     @"ty", @"tysm", @"np", @"gotcha", @"swet", @"acha", @"han", @"ji", @"thek",
+                                     @"thik", @"hai", @"sahi", @"badhiya", @"mast"]];
+        phrases = @[@" got it ", @" fair enough ", @" i se ", @" makes sense ", @" sounds god ", @" sounds great ",
+                    @" no problem ", @" no wories ", @" al god ", @" thank you ", @" thank u ", @" of course ",
+                    @" for sure ", @" i know ", @" ok then ", @" alright then "];
+    });
+    NSString *padded = [NSString stringWithFormat:@" %@ ", [words componentsJoinedByString:@" "]];
+    for (NSString *p in phrases) padded = [padded stringByReplacingOccurrencesOfString:p withString:@" ok "];
+    NSCharacterSet *laugh = [NSCharacterSet characterSetWithCharactersInString:@"hae"];
+    for (NSString *word in [padded componentsSeparatedByString:@" "]) {
+        if (word.length == 0 || [acks containsObject:word]) continue;
+        BOOL laughs = word.length >= 3 && [word containsString:@"h"]
+                   && [word rangeOfCharacterFromSet:laugh.invertedSet].location == NSNotFound;   // haha, hehe, hah
+        if (!laughs) return NO;
+    }
+    return YES;
+}
+
+static BOOL WMAllAcks(NSArray<NSString *> *lines) {
+    for (NSString *l in lines) if (!WMIsAck(l)) return NO;
+    return lines.count > 0;
+}
+
+// Their newest is only an acknowledgement (1.0.99). On a made-up WhatsApp chat that ended in her bare 'Ok' under my
+// answer to her question, JustMe wished her my own book ('hope the Christie keeps you hooked': her answer to my
+// message, not mine to hers) in 1 of 5, and took the 'Ok' for a yes to a plan nobody had made in 2 of 5 (1.0.98).
+static NSString *const kWMBareAck =
+    @"- What they sent is only a short acknowledgement ('Ok', 'Hmm', 'Lol' and the like): it asks nothing and tells "
+     "nothing new. If the message of mine it answers (my last, or the one it quotes) asked them something or put a "
+     "plan to them, it is their yes to that: my reply goes on from that yes and never asks it again. Otherwise it "
+     "hands the turn back to me: my reply carries the chat on from MY side (a new light thought, something about "
+     "them, or a question for them), and may play with the short reply itself, lightly. Either way it is never an "
+     "answer to my own last message, as if they had sent it: it never wishes my own plans or doings back to them "
+     "(what I am eating, watching, reading or waiting for stays mine), and never takes the acknowledgement as a "
+     "yes to a plan nobody made.\n";
+
 // Said when they asked me something. A smaller model, told to play with the message, turned her question into a
 // guess about her ("are you a morning person?" answered with "night owl, I can tell"). The sentence ends in one
 // of the two lines below it: a playful way out suits Rizz, and would be wrong in an apology or beside bad news.
@@ -1808,6 +1879,7 @@ static NSString *const kWMAlreadyTold =
                           "background, already dealt with.\n"];
         if (open.count > 1) [s appendString:kWMInARow];
         if (!pickedTheirs && WMAsksSomething(open)) [s appendString:question];
+        if (!pickedTheirs && WMAllAcks(open)) [s appendString:kWMBareAck];
         [s appendString:kWMAlreadyTold];
     } else if (open.count > 0) {
         [s appendFormat:@"- No message of mine is on the screen. Their latest:\n%@", WMQuoteLines(open, 3)];
@@ -2927,6 +2999,24 @@ static NSString *const kWMAlreadyTold =
           && ![five containsString:kWMSwipedExtra] && ![banter5 containsString:kWMTasteBeside]
           && [swipedGreet3 containsString:@"All three answer the message I swiped to reply to"]
           && ![swipedGreet3 containsString:kWMSwipedExtra]);
+    // 1.0.99: their newest is only an acknowledgement: it hands the turn back (or says yes to what I asked)
+    NSString *ackChat = @"THEM: what are you reading\nME: an old detective novel\nTHEM: Ok";
+    NSString *ackPlan = @"ME: shall we meet at seven?\nTHEM: okkk sure 👍";
+    NSString *ackTwo = @"ME: an old detective novel\nTHEM: hmm\nTHEM: lol true";
+    NSString *ackQuote = @"ME: an old detective novel\nTHEM (replying to ME's \"an old detective novel\"): Ok";
+    NSString *ackPicked = [ackChat stringByAppendingString:
+                           @"\nPICKED (shown over the box I type in, not a new message): THEM: what are you reading"];
+    check(@"a bare acknowledgement as their newest ('Ok', 'hmm' and 'lol true', okkk sure) is named in the standing as "
+          "one; an answer with more in it, a swiped message of theirs or a goodbye is not",
+          [[self standingForTranscript:ackChat] containsString:kWMBareAck]
+          && [[self standingForTranscript:ackPlan] containsString:kWMBareAck]
+          && [[self standingForTranscript:ackTwo] containsString:kWMBareAck]
+          && [[self standingForTranscript:ackQuote] containsString:kWMBareAck]
+          && ![[self standingForTranscript:ackPicked] containsString:kWMBareAck]
+          && ![[self standingForTranscript:@"ME: an old detective novel\nTHEM: ok wait, which one"] containsString:kWMBareAck]
+          && ![[self standingForTranscript:chat] containsString:kWMBareAck]
+          && WMIsAck(@"THEM: theek hai") && WMIsAck(@"THEM: Hahaha") && WMIsAck(@"THEM: Thank you!")
+          && !WMIsAck(@"THEM: good night") && !WMIsAck(@"THEM: Ok?") && !WMIsAck(@"THEM: no") && !WMIsAck(@"THEM: hi"));
     // 1.0.88: an emoji in every reply. No brief lets a reply go without one ('up to three' let fifteen vibes send
     // none), and the fourth and the fifth are told to keep theirs, in every vibe but Formal, which sends none.
     BOOL emojiEach = YES;
