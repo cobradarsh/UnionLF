@@ -636,20 +636,19 @@ check("Greetings: what the user asked each greeting to carry, and small",
                    "that she is a good human being", "the wish that her day is bright and happy",
                    "a real question about how her day is going, with a question mark", "that she is on my mind",
                    "EVENING: a good evening text", "NIGHT: a good night text", "she is a special person",
-                   "real rest and a good sleep", "KEEP IT SMALL",
+                   "the wish that she rests and sleeps well", "KEEP IT SMALL",
                    "Never wish her a good morning at night or a good night in the morning") if w not in _gr], [])
 # 1.0.73, after the paid test on made-up chats
 check("Greetings: every one of the three carries each part for its hour, and it is written the way a man texts",
       [w for w in ("every one of the three carries each thing listed for it", "the words good night",
                    "no question at all, so she can put the phone down", "but never by leaving a part out",
                    "written the way a man texts, with contractions") if w not in _gr], [])
-# 1.0.89, after a paid test on a made-up morning chat (all ten replies in the brief's own words)
-check("1.0.89: Greetings: every reply in words of its own (the set that says it all the same way named as wrong), each of "
-      "the three hung on something real, the THIRD names what she has on today, short ones at most 100 characters",
+# 1.0.89, after a paid test on a made-up morning chat (all ten replies in the brief's own words); the hooks each
+# reply hangs on moved into each part of the day's own line (1.0.91 for the morning, 1.0.92 for the rest)
+check("1.0.89: Greetings: every reply in words of its own (the set that says it all the same way named as wrong), "
+      "short ones at most 100 characters",
       [w for w in ("no two open with the same words or share a phrase", "reads as one text sent over and over, and is wrong",
-                   "each hung on something real of its own", "hung on the day itself",
-                   "hung on one real thing from our chat other than her plans", "it is the one that names it, in a few words",
-                   "Only what the chat or MY CONTEXT shows: never invent") if w not in _gr]
+                   "hung on the day itself", "Only what the chat or MY CONTEXT shows: never invent") if w not in _gr]
       + [w for w in ("may name it", "a genuinely good human being", "what the morning lacks without her",
                      "what I woke up thinking of") if w in _gr]
       + ([] if re.search(r'mode == WMReplyModeGreetings\s*\?\s*@"LENGTH: SHORT\. One or two short sentences, at most 100 '
@@ -674,6 +673,25 @@ check("1.0.91: Greetings: each morning pair carries its own hook (the FIRST the 
                    "The THIRD says (c) and (d), and where the chat or MY CONTEXT shows something she has on today or "
                    "had today, it opens with that, in a few words",
                    "(c) that she is a good human being, said without the word genuinely") if w not in _gr], [])
+# 1.0.92: told their hooks only at the end, the afternoon, evening and night texts of 1.0.91 named her early start
+# in 0 of 15 and her own words in 1 of 15; each part of the day now hands its three their hooks
+_gparts = {"AFTERNOON": _gr.split("AFTERNOON:")[1].split("EVENING:")[0],
+           "EVENING": _gr.split("EVENING:")[1].split("NIGHT:")[0],
+           "NIGHT": _gr.split("NIGHT:")[1].split("Never wish her a good morning at night")[0]}
+check("1.0.92: Greetings: the afternoon, evening and night lines each hand the FIRST, the SECOND and the THIRD a hook of "
+      "their own; the night limits the word special; the brief's phrases that came back word for word are gone; the "
+      "closing paragraph hands out no second set of jobs; the chat is read for what we talked about",
+      ([h for h, t in _gparts.items() if not all(w in t for w in (
+            "The FIRST is hung on the day itself (the weekday or the hour)",
+            "The SECOND is built on one real thing from our chat other than her plans", "named so she knows which",
+            "The THIRD", "where the chat or MY CONTEXT shows"))],
+       "The word special is in one of them at most: the others say it in words of their own" in _gparts["NIGHT"],
+       "It may add a wish for the rest of her evening" in _gparts["EVENING"],
+       "the wish that she rests and sleeps well" in _gparts["NIGHT"],
+       [w for w in ("real rest", "a kind one", "The FIRST is simplest", "The FIRST is the simplest and warmest",
+                    "gives the most room to our conversations", "it is the one that names it") if w in _gr],
+       bool(re.search(r'what she has on and what we "\s*"talked about\. On a profile', _prompts))),
+      ([], True, True, True, [], True))
 check("ShespissedOFF is written the way a man texts and hands the model no phrase about my pride",
       ("Write it the way a man texts, with contractions" in _spo, "pride" in _spo), (True, False))
 check("Greetings has its own small lengths, no craft block, a fresh start and no single message to answer",
