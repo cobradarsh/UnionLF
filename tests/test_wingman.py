@@ -1589,6 +1589,18 @@ check("the standing names a bare acknowledgement when every open message of thei
        bool(re.search(r"[\u2013\u2014%]", _bare)), "WMIsAck(@\"THEM: Hahaha\")" in _prompts),
       (True, True, True, True, True, False, True))
 
+# ───────────────────────── 1.0.100: who is doing what right now ─────────────────────────
+print("\n1.0.100: who is doing what right now")
+_step = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("+ (NSString *)systemPromptWithSoundLikeMe:")[1].split("ALWAYS IGNORE")[0]))
+_step = _step[_step.index("- Sort out who is doing what right now"):].split("\\n")[0]
+check("the chat checklist sorts out who is doing what right now, before the replies are written, and the self-check looks",
+      ("say I am doing, having or waiting for, and what THEIR messages say of them" in _step,
+       "never hands a doing of mine to them as theirs" in _step,
+       "never asks them about something only I am doing as if they were doing it too" in _step,
+       _prompts.index("Note who spoke ") < _prompts.index("- Sort out who is doing what right now") < _prompts.index("ALWAYS IGNORE"),
+       bool(re.search(r"[\u2013\u2014%]", _step)), "containsString:@\"Sort out who is doing what right now\"]" in _prompts),
+      (True, True, True, True, False, True))
+
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 

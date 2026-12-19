@@ -60,6 +60,10 @@
       "- For each of their messages, check whether I have already answered it: a later "
          "message of mine that responds to it, or my quoted reply to it. Note who spoke "
          "last and what I said last.\n"
+      "- Sort out who is doing what right now: what MY messages, and my words they quote, say I am doing, "
+         "having or waiting for, and what THEIR messages say of them. Every reply keeps it that way: it never "
+         "hands a doing of mine to them as theirs, and never asks them about something only I am doing as if "
+         "they were doing it too.\n"
       "- If they have messages I have not answered yet, answer those: everything still "
          "open (a question, a request, a 'lmk'), in one natural reply, without repeating "
          "what I already told them.\n"
@@ -3017,6 +3021,10 @@ static NSString *const kWMAlreadyTold =
           && ![[self standingForTranscript:chat] containsString:kWMBareAck]
           && WMIsAck(@"THEM: theek hai") && WMIsAck(@"THEM: Hahaha") && WMIsAck(@"THEM: Thank you!")
           && !WMIsAck(@"THEM: good night") && !WMIsAck(@"THEM: Ok?") && !WMIsAck(@"THEM: no") && !WMIsAck(@"THEM: hi"));
+    // 1.0.100: before writing, who is doing what right now (JustMe on 1.0.99 asked her about finishing my book)
+    check(@"the chat checklist sorts out who is doing what right now before a word is written",
+          [[self systemPromptWithSoundLikeMe:@""] containsString:@"Sort out who is doing what right now"]
+          && [[self systemPromptWithSoundLikeMe:@""] containsString:@"never asks them about something only I am doing"]);
     // 1.0.88: an emoji in every reply. No brief lets a reply go without one ('up to three' let fifteen vibes send
     // none), and the fourth and the fifth are told to keep theirs, in every vibe but Formal, which sends none.
     BOOL emojiEach = YES;
