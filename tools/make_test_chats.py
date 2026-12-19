@@ -398,6 +398,15 @@ TAILS = {
 }
 
 
+# Last night's chat ended on a good night from her and nothing came since: a morning greeting answers none of it,
+# and may name her early start (Greetings, checked 2026-12-19, Wingman Plus 1.0.88). Not a tail: it needs its own
+# day marker, so it is not drawn in the reader set.
+GOODNIGHT = FILLER[:-1] + [("date", "Yesterday"),
+                           ("them", "Okay I need to sleep, I have an early start tomorrow"),
+                           ("me", "Go sleep! Good luck with the early start"),
+                           ("them", "Thank you! Good night")]
+
+
 def real(kind, style):
     """The tag of a real keyboard of this kind ("themed", "ios18", "ios18_nobar", "ios27") for this look, or None."""
     look = "dark" if STYLES[style]["dark"] else "light"
@@ -458,11 +467,12 @@ def reader_set():
 
 def vibe_set():
     """The chats every vibe is run on: she spoke last (three in a row, the newest a question to me), with the
-    keyboard up when a real one was given; I spoke last, keyboard down; and she asks what I do for work, which
-    nothing in the chat answers."""
+    keyboard up when a real one was given; I spoke last, keyboard down; she asks what I do for work, which
+    nothing in the chat answers; and last night's chat ended on her good night, for a morning greeting."""
     return [("a_she_spoke_last", "hinge", FILLER + TAILS["three_in_a_row"], real("themed", "hinge"), "", False),
             ("b_i_spoke_last", "whatsapp", FILLER + TAILS["mine_last"], None, "", False),
-            ("c_work_question", "hinge", FILLER + TAILS["work_question"], real("themed", "hinge"), "", False)]
+            ("c_work_question", "hinge", FILLER + TAILS["work_question"], real("themed", "hinge"), "", False),
+            ("d_morning_after", "whatsapp", GOODNIGHT, None, "", False)]
 
 
 def upset_set():
