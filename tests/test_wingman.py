@@ -995,6 +995,23 @@ check("MatchME and Rizz hand the fourth and the fifth reply a job, outside their
        "if (count < 5) return nil;" in _prompts, "FOURTH" in _brief("WMReplyModeMatchMe"), "FOURTH" in _brief("WMReplyModeRizz"),
        "NSString *own = (gWMRefine.length && !notes) ? nil : [self _extraRepliesForMode:mode count:count];" in _prompts),
       (True, True, True, False, False, True))
+_extra_fn = _prompts.split("+ (NSString *)_extraRepliesForMode:")[1].split("\n}\n")[0]
+_extra_plain = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _extra_fn.split("default:")[1]))     # its literals joined
+check("1.0.79: every other vibe gives the fourth and the fifth plain jobs (shortest; most direct, a question to me answered "
+      "first), no move of the first three again; left out of a second round",
+      ("The FOURTH is the shortest of them all: one line, still in this style." in _extra_plain,
+       "The FIFTH is the most direct: no setup and no detour." in _extra_plain,
+       "Neither of the two makes a move one of the first three made" in _extra_plain,
+       _prompts.split("+ (NSString *)_extraRepliesForMode:")[1].split("\n}\n")[0].count("return nil;"),
+       "NSString *own = (gWMRefine.length && !notes) ? nil : [self _extraRepliesForMode:mode count:count];" in _prompts),
+      (True, True, True, 1, True))
+_who = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMWhoDidWhat =")[1].split(";\n")[0]))
+check("1.0.79: every chat's standing ends on who did what: her 'you' is me, my part is never handed back to her",
+      ("Keep straight who did what." in _who, "'you' means ME and 'I' means THEM" in _who,
+       "A reply that hands my part back to them" in _who,
+       _prompts.count("[s appendString:kWMWhoDidWhat];\n    return [s copy];"),
+       _who.startswith("- "), bool(re.search(r"[-\u2013\u2014%]", _who[2:] + _extra_plain))),
+      (True, True, True, 1, True, False))      # the "- " that starts it is the list mark every standing line has
 
 # 1.0.76: keep the sheet open after a copy
 check("after a copy the sheet closes, or stays open when that is set (the card is then marked as copied)",

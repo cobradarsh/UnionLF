@@ -167,10 +167,11 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
     gWMRefineHow = on ? how : WMRefineNone;
 }
 
-// More than three replies asked for: the vibes whose three replies each have a job of their own give the fourth and
-// the fifth one too (what worked for the first three on the small models: a numbered job for each reply; 'make them
-// different' was ignored). The other vibes get the general line in userPromptForMode. Only said when five or more
-// are written, so the brief itself still reads right for three.
+// More than three replies asked for: the fourth and the fifth get a job each (what worked for the first three on the
+// small models: a numbered job for each reply; 'make them different' was ignored). MatchME and Rizz have their own;
+// every other vibe has the plain ones (1.0.79: Banter at five, told only to build each reply a new way, used the
+// same 'my order is a secret' move in four of five replies on a made-up chat, two of them the word 'classified').
+// Only said when five or more are written, so the brief itself still reads right for three.
 + (NSString *)_extraRepliesForMode:(WMReplyMode)mode count:(NSInteger)count {
     if (count < 5) return nil;
     switch (mode) {
@@ -193,7 +194,12 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
                     "she can tell there is a man behind the game. No two of the five use the same kind of premise or "
                     "start the same way, and meeting up is suggested in at most one of the five.";
         default:
-            return nil;
+            return @"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of them "
+                    "all: one line, still in this style. The FIFTH is the most direct: no setup and no detour. Where a "
+                    "message is being answered it meets that message head on (a question to me gets my answer in its "
+                    "first words, unless this style says what to do with such a question), and where nothing is being "
+                    "answered it is the simplest telling of this message. Neither of the two makes a move one of the "
+                    "first three made: not the same tease, the same dodge or the same question.";
     }
 }
 
@@ -1461,6 +1467,15 @@ static NSString *const kWMMyQuestionOpen =
      "either. Each is what I would add while I wait for their answer: a guess at what THEY will say, the reason "
      "I ask, a tease or an offer that goes with it, or an easy way back in.\n";
 
+// Who did what (1.0.79). On a made-up chat where she writes 'You were annoyingly right' about a place I told her
+// about, Rizz handed it back to her in 3 of 18 replies ('since you're annoyingly right about everything', 'You were
+// right about the place'), at five replies and at three.
+static NSString *const kWMWhoDidWhat =
+    @"- Keep straight who did what. In their messages 'you' means ME and 'I' means THEM; in mine it is the other "
+     "way round. Whatever they credit me with (I was right, I told them about it, I picked it, I did it) stays "
+     "mine in every reply, and what they did stays theirs. A reply that hands my part back to them, saying THEY "
+     "were the one who was right or who found it, or that talks as if they did what I did, is wrong.\n";
+
 // Reads the transcript the way WMOCR writes it: one message per line, "ME: ", "THEM: " or
 // "ME (replying to THEM's "..."): ". nil when no line carries a speaker.
 //   open     their messages after my last one (all of them when none of mine is on screen)
@@ -1609,6 +1624,7 @@ static NSString *const kWMMyQuestionOpen =
                              "spoke last: then it is theirs that my reply answers, and what is said here about "
                              "having spoken last no longer holds.\n"];
     }
+    [s appendString:kWMWhoDidWhat];
     return [s copy];
 }
 
@@ -2530,11 +2546,21 @@ static NSString *const kWMMyQuestionOpen =
     gWMReplyCount = 0;
     NSString *match3 = [self userPromptForMode:WMReplyModeMatchMe length:WMReplyLengthShort context:@"" transcript:@""
                                      hasImages:YES canSearch:NO];
-    check(@"MatchME and Rizz give the fourth and the fifth reply a job of their own, only when five are written",
+    check(@"the fourth and the fifth reply have jobs when five are written: MatchME and Rizz their own, the others the plain ones",
           [match5 containsString:@"The FOURTH is built on a contrast"] && [match5 containsString:@"The FIFTH starts from the smallest true thing"]
           && [five containsString:@"The FOURTH is the shortest of the five"] && [five containsString:@"The FIFTH lets one true note through"]
-          && ![match3 containsString:@"The FOURTH"] && ![three containsString:@"The FOURTH"] && ![banter5 containsString:@"The FOURTH"]
+          && ![five containsString:@"The FIFTH is the most direct"] && ![match5 containsString:@"The FIFTH is the most direct"]
+          && ![match3 containsString:@"The FOURTH"] && ![three containsString:@"The FOURTH"]
+          && [banter5 containsString:@"The FOURTH is the shortest of them all"] && [banter5 containsString:@"The FIFTH is the most direct"]
           && [banter5 containsString:@"Replies 4 to 5 keep every rule above in full"]);
+    NSString *banter3 = [self userPromptForMode:WMReplyModeBanter length:WMReplyLengthShort context:@"" transcript:chat
+                                      hasImages:NO canSearch:NO];
+    NSString *opener3 = [self userPromptForMode:WMReplyModePhotoOpener length:WMReplyLengthShort context:@"" transcript:@""
+                                      hasImages:YES canSearch:NO];
+    check(@"every chat is told to keep straight who did what (her 'you' is me), a profile is not",
+          [banter3 containsString:@"Keep straight who did what"] && [three containsString:@"Keep straight who did what"]
+          && [[self standingForTranscript:@"THEM: you were right\nME: told you"] hasSuffix:kWMWhoDidWhat]
+          && ![opener3 containsString:@"Keep straight who did what"] && ![match3 containsString:@"Keep straight who did what"]);
     NSString *pickedReply = @"A made-up reply picked for the check 😏";
     [self setRefine:pickedReply how:WMRefineBolder];
     NSString *bolder = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:chat
@@ -2563,6 +2589,7 @@ static NSString *const kWMMyQuestionOpen =
           && [bolder hasSuffix:@"No new reply repeats the picked one or another new one word for word."]
           && ![three containsString:@"SECOND ROUND"] && ![callCards containsString:@"SECOND ROUND"] && blankIsOff
           && [bolder5 containsString:@"Replies 4 to 5 keep every rule above in full"] && ![bolder5 containsString:@"The FIFTH"]
+          && ![bolder5 containsString:@"The FOURTH"]
           && gWMRefine == nil);
     gWMReplyCount = askedFor;
 
