@@ -1468,6 +1468,14 @@ check("never ask her for what her messages already tell; ATS builds on it; a fre
       ("static NSString *const kWMAlreadyTold =" in _prompts, _prompts.count("[s appendString:kWMAlreadyTold];"),
        "it builds on that" in _prompts, "Lines of mine on the screen are my own words: never answer them" in _prompts,
        "telling them they get to be smug about it" in _prompts), (True, 1, True, True, True))
+check("1.0.96: the message I swiped is what every reply answers, a later one only beside it; After The Date answers a "
+      "live question of theirs the date has not overtaken",
+      ("a reply that answers only a later \"\n                         \"message and leaves the picked one out is wrong" in _prompts,
+       "Where this style keeps to one thing, the \"\n                         \"picked message is that thing." in _prompts,
+       "never in \"\n                            \"place of the picked message above." in _prompts,
+       "it answers nothing and starts from the date itself" in _prompts,
+       "it answers only a real question of theirs that the date has not overtaken" in _prompts.replace('"\n          "', "")),
+      (True, True, True, False, True))
 check("the test drawer draws WhatsApp's extras around the bubbles, none of them a message",
       all(w in _read("tools/make_test_chats.py") for w in ('"reply_bar"', '"edited"', '"unread"', '"badge"', '"react"',
                                                             "def whatsapp_set():")), True)

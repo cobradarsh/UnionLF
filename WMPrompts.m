@@ -1759,7 +1759,10 @@ static NSString *const kWMAlreadyTold =
         [s appendFormat:@"- I swiped to reply to one message of theirs, so the app shows it over the box I type in "
                          "(the PICKED line: not a new message, they did not send it again):\n  %@\n- That is the "
                          "message every reply answers, even if it is not their latest, inside whatever this style "
-                         "writes. The rest below is what else is on the screen.\n", picked];
+                         "writes: every reply responds to what THAT message says. A later message of theirs may be "
+                         "answered too, in a few words, but never in its place: a reply that answers only a later "
+                         "message and leaves the picked one out is wrong. Where this style keeps to one thing, the "
+                         "picked message is that thing. The rest below is what else is on the screen.\n", picked];
         if (WMAsksSomething(@[picked]))
             [s appendString:handBack ? kWMQuestionHandedBack
                            : [kWMQuestionToMe stringByAppendingString:plain ? kWMUnknownPlain : kWMUnknownPlayful]];
@@ -1770,7 +1773,10 @@ static NSString *const kWMAlreadyTold =
                          "and still answers whatever of theirs is open. It is never answered as if they had said "
                          "it.\n", picked];
     }
-    NSString *pickedOver = @"- These are background to the picked message above, unless they add to it.\n";
+    // 1.0.96: told these were 'background ... unless they add to it', JustMe answered her later question in 5 of 5
+    // and the message I had swiped in none (Flirty 2 of 5, Rizz 3 of 5)
+    NSString *pickedOver = @"- These are what else they said: a reply may answer them too, in a few words, but never in "
+                            "place of the picked message above.\n";
     if (open.count > 0 && [st[@"anyMine"] boolValue]) {
         [s appendFormat:@"- They spoke last. After my last message they sent %lu message%@ that I have not "
                          "answered yet:\n%@", (unsigned long)open.count, open.count == 1 ? @"" : @"s",
@@ -1872,7 +1878,9 @@ static NSString *const kWMAlreadyTold =
           "are dealt with: never answer one of those as if it had just arrived. If a message of theirs on the "
           "screen is plainly from after the date (they got home, they had a good time, a joke about the evening, a "
           "thank you), each of the three answers THAT, the latest above all. If nothing on the screen is from after "
-          "the date, this is my first text since we met: it answers nothing and starts from the date itself.\n"];
+          "the date, this is my first text since we met: it starts from the date itself, and of the messages on "
+          "the screen it answers only a real question of theirs that the date has not overtaken, in a few words, "
+          "as me.\n"];
     } else if (mode == WMReplyModeThinkingOfYou) {
         use = WMStandingUseFresh;
         [t appendString:
@@ -2564,7 +2572,8 @@ static NSString *const kWMAlreadyTold =
                                      "PICKED (shown over the box I type in, not a new message): THEM: okay so I finally tried that ramen place"];
     check(@"the message I swiped to answer is the one every reply answers, and is not a new message of theirs",
           [s containsString:@"I swiped to reply to one message of theirs"] && [s containsString:@"they sent 2 messages that"]
-          && [s containsString:@"These are background to the picked message above"]
+          && [s containsString:@"never in place of the picked message above"]
+          && [s containsString:@"leaves the picked one out is wrong"]
           && ![s containsString:@"That is what my reply answers"] && ![s containsString:@"  THEM: PICKED"]);
     s = [self standingForTranscript:@"THEM: i am more of a mountains person\nME: respect\nME: ever done a sunrise trek?\n"
                                      "PICKED (shown over the box I type in, not a new message): ME: ever done a sunrise trek?"];
