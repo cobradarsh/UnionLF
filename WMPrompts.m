@@ -2009,7 +2009,9 @@ static NSString *const kWMMyQuestionOpen =
                          "SECOND and a THIRD those are replies 1 to 3. Replies 4 to %ld keep every rule above in full "
                          "and are as good as the first three, never leftovers: each is built a new way, with its own "
                          "opening, its own angle and its own words, and no reply says another one again.", (long)count];
-        NSString *own = [self _extraRepliesForMode:mode count:count];
+        // Not in a second round: its jobs are switched off there anyway, and told them, the small models still gave
+        // a fifth reply the sincere note Rizz's own fifth has (2 of 2 paid runs, 2026-12-19).
+        NSString *own = (gWMRefine.length && !notes) ? nil : [self _extraRepliesForMode:mode count:count];
         if (own.length) { [p appendString:@" "]; [p appendString:own]; }
     }
     // 'Make the three different' was being met by answering three different messages.
@@ -2537,6 +2539,10 @@ static NSString *const kWMMyQuestionOpen =
     [self setRefine:pickedReply how:WMRefineBolder];
     NSString *bolder = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:chat
                                      hasImages:NO canSearch:NO];
+    gWMReplyCount = 5;
+    NSString *bolder5 = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:chat
+                                      hasImages:NO canSearch:NO];
+    gWMReplyCount = 0;
     [self setRefine:pickedReply how:WMRefineShorter];
     NSString *shorter = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:chat
                                       hasImages:NO canSearch:NO];
@@ -2556,6 +2562,7 @@ static NSString *const kWMMyQuestionOpen =
           && [alike containsString:marked] && [alike containsString:@"I want MORE LIKE that one"]
           && [bolder hasSuffix:@"No new reply repeats the picked one or another new one word for word."]
           && ![three containsString:@"SECOND ROUND"] && ![callCards containsString:@"SECOND ROUND"] && blankIsOff
+          && [bolder5 containsString:@"Replies 4 to 5 keep every rule above in full"] && ![bolder5 containsString:@"The FIFTH"]
           && gWMRefine == nil);
     gWMReplyCount = askedFor;
 

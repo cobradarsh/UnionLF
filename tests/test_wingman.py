@@ -992,8 +992,9 @@ check("the second round is put into the prompt only for the one call it belongs 
       (1, True, True, True))
 check("MatchME and Rizz hand the fourth and the fifth reply a job, outside their briefs (which still read right for three)",
       ("The FOURTH is built on a contrast" in _prompts, "The FIFTH lets one true note through" in _prompts,
-       "if (count < 5) return nil;" in _prompts, "FOURTH" in _brief("WMReplyModeMatchMe"), "FOURTH" in _brief("WMReplyModeRizz")),
-      (True, True, True, False, False))
+       "if (count < 5) return nil;" in _prompts, "FOURTH" in _brief("WMReplyModeMatchMe"), "FOURTH" in _brief("WMReplyModeRizz"),
+       "NSString *own = (gWMRefine.length && !notes) ? nil : [self _extraRepliesForMode:mode count:count];" in _prompts),
+      (True, True, True, False, False, True))
 
 # 1.0.76: keep the sheet open after a copy
 check("after a copy the sheet closes, or stays open when that is set (the card is then marked as copied)",
