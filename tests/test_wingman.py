@@ -633,7 +633,7 @@ check("Greetings is a dating vibe with a full brief: emoji rule, three takes, no
        "RIGHT NOW ON MY PHONE above" in _gr), (True, True, True, True, False, True, False, True))
 check("Greetings: what the user asked each greeting to carry, and small",
       [w for w in ("MORNING: a good morning text", "that I miss her, shown and never said", "I enjoy our conversations",
-                   "a genuinely good human being", "a bright and happy day",
+                   "that she is a good human being", "the wish that her day is bright and happy",
                    "a real question about how her day is going, with a question mark", "that she is on my mind",
                    "EVENING: a good evening text", "NIGHT: a good night text", "she is a special person",
                    "real rest and a good sleep", "KEEP IT SMALL",
@@ -643,6 +643,17 @@ check("Greetings: every one of the three carries each part for its hour, and it 
       [w for w in ("every one of the three carries each thing listed for it", "the words good night",
                    "no question at all, so she can put the phone down", "but never by leaving a part out",
                    "written the way a man texts, with contractions") if w not in _gr], [])
+# 1.0.89, after a paid test on a made-up morning chat (all ten replies in the brief's own words)
+check("1.0.89: Greetings: every reply in words of its own (the set that says it all the same way named as wrong), each of "
+      "the three hung on something real, the THIRD names what she has on today, short ones at most 100 characters",
+      [w for w in ("no two open with the same words or share a phrase", "reads as one text sent over and over, and is wrong",
+                   "each hung on something real of its own", "hung on the day itself",
+                   "hung on one real thing from our chat other than her plans", "it is the one that names it, in a few words",
+                   "Only what the chat or MY CONTEXT shows: never invent") if w not in _gr]
+      + [w for w in ("may name it", "a genuinely good human being", "what the morning lacks without her",
+                     "what I woke up thinking of") if w in _gr]
+      + ([] if re.search(r'mode == WMReplyModeGreetings\s*\?\s*@"LENGTH: SHORT\. One or two short sentences, at most 100 '
+                         r'characters counting the emoji', _user) else ["the short length"]), [])
 check("ShespissedOFF is written the way a man texts and hands the model no phrase about my pride",
       ("Write it the way a man texts, with contractions" in _spo, "pride" in _spo), (True, False))
 check("Greetings has its own small lengths, no craft block, a fresh start and no single message to answer",

@@ -1328,35 +1328,48 @@ static NSString *const kWMExtraEmoji =
             // messages." The evening greeting is mine: they named three parts of the day and the clock has four.
             // 1.0.73, after the same test: every one of the three carries each part for its hour (the night
             // lines had dropped "special person", the afternoon ones the question), in a texting voice.
+            // 1.0.89, after a paid test on a made-up morning chat: all ten replies said the four things in the
+            // brief's own words ('bright, happy day' in ten, 'our chats' in ten, 'genuinely' in six, the morning
+            // 'quiet without our chats' in five), 103 to 153 characters, and none named her early start. The ways
+            // to show I miss her and the word 'genuinely' (mine, not the user's) are gone, the set that says it
+            // all the same way is named as wrong, each of the three hangs on something real of its own, and the
+            // THIRD names what she has on today.
             return @"GREETINGS. A small greeting that fits the hour, and the hour decides everything. RIGHT NOW ON MY "
                     "PHONE above gives the time, with the part of the day in brackets: write only the greeting for that "
                     "part of the day, and every one of the three carries each thing listed for it. MORNING: a good "
                     "morning text. It carries four things: that I miss her, shown and never said (never 'I miss you' or "
-                    "'missing you': it is in what the morning lacks without her or in what I woke up thinking of); that "
-                    "I enjoy our conversations; that she is a genuinely good human being; and the wish for a bright and "
-                    "happy day. AFTERNOON: it carries two things: a real question about how her day is going, with a "
+                    "'missing you'); that I enjoy our conversations; that she is a good human being; and the wish that "
+                    "her day is bright and happy. AFTERNOON: it carries two things: a real question about how her day "
+                    "is going, with a "
                     "question mark, and that she is on my mind, said as something meant for her alone. No good morning "
                     "and no good night in it. EVENING: a good evening text. It carries two things: a real question about "
                     "how her day turned out, and that she has been on my mind. It may add a hope that her evening is a "
                     "kind one. NIGHT: a good night text. It carries three things: the words good night, that she is a "
                     "special person, and the wish for real rest and a good sleep. It asks nothing of her, no question at "
                     "all, so she can put the phone down. Never wish her a good morning at night or a good night in the "
-                    "morning. Those lists are what each message carries, never its wording: say them in fresh words of "
-                    "my own, different words in each of the three, woven into one easy thought instead of ticked off one "
-                    "by one. KEEP IT SMALL: a short text she reads in one glance and smiles at, never a paragraph and "
+                    "morning. Those lists are what each message means, never its words: every reply says them in words "
+                    "of its own, woven into one easy thought instead of ticked off one by one, and no two open with the "
+                    "same words or share a phrase. A set in which every reply opens with good morning, calls her "
+                    "genuinely good, finds the morning quiet without our chats and wishes her a bright, happy day in "
+                    "those words reads as one text sent over and over, and is wrong. KEEP IT SMALL: a short text she "
+                    "reads in one glance and smiles at, never a paragraph and "
                     "never a poem. Warm and sincere, a man who thought of her and said so simply, written the way a man "
                     "texts, with contractions (I'm, you're, you've), never stiff. No clinging, no counting the hours, no "
                     "'why did you not text', no 'I could not sleep', no declaration of love unless the chat is already "
                     "there, no pet name unless the chat already uses it, and nothing sexual. It is a fresh touch, not "
                     "the next line of the conversation: it answers no old message and it works even if we have not "
-                    "spoken today. If the chat or MY CONTEXT shows something she has on today or had today, one of the "
-                    "three may name it in a few words; never invent an event, a plan or something she said. Her name may "
+                    "spoken today. Only what the chat or MY CONTEXT shows: never invent an event, a plan or something "
+                    "she said. Her name may "
                     "open the greeting if it is on the screen, once and no more. Never mention the app itself. Emoji: "
                     "one or two that fit the hour (a sun or a flower in the morning, a small smile in the afternoon, a "
                     "moon or a star at night), never a row of hearts. Make the three different, each built its own way, "
                     "but never by leaving a part out: the difference is where the weight falls and the picture it "
-                    "paints. The FIRST is the simplest and warmest. The SECOND gives the most room to our conversations "
-                    "and what they do to my day. The THIRD gives the most room to her and the person she is.";
+                    "paints, each hung on something real of its own. The FIRST is the simplest and warmest, hung on the "
+                    "day itself (the weekday or the hour). The SECOND gives the most room to our conversations and what "
+                    "they do to my day, hung on one real thing from our chat other than her plans (a word of hers, a "
+                    "joke we share, something we talked about). The THIRD gives the most room to her and the person she "
+                    "is; where the chat or MY CONTEXT shows something she has on today or had today, it is the one that "
+                    "names it, in a few words.";
         default:
             return @"";
     }
@@ -2008,7 +2021,7 @@ static NSString *const kWMInARow =
             : mode == WMReplyModeAskTheSame
             ? @"LENGTH: SHORT. One or two lines, about 8 to 22 words: the charm in a few words, then her question back to her.\n\n"
             : mode == WMReplyModeGreetings
-            ? @"LENGTH: SHORT. One or two short sentences, about 14 to 28 words: the greeting for this hour and what it carries, nothing more.\n\n"
+            ? @"LENGTH: SHORT. One or two short sentences, at most 100 characters counting the emoji (about 10 to 18 words): the greeting for this hour and what it carries, nothing more.\n\n"
             : mode == WMReplyModeShesPissedOff
             ? @"LENGTH: SHORT. One or two sentences, about 14 to 28 words: she is right, what she deserves from me, and that it is coming soon.\n\n"
             : mode == WMReplyModeMatchMe
@@ -2567,9 +2580,17 @@ static NSString *const kWMInARow =
           [greet containsString:@"RIGHT NOW ON MY PHONE: "] && [greet containsString:@"WHAT THE REPLY ANSWERS: nothing"]
           && ![greet containsString:@"That is what my reply answers"] && ![greet containsString:@"all three answer the same message"]
           && ![greet containsString:@"CRAFT (on top of the style above"]
-          && [greet containsString:@"LENGTH: SHORT. One or two short sentences, about 14 to 28 words"]
+          && [greet containsString:@"LENGTH: SHORT. One or two short sentences, at most 100 characters counting the emoji"]
           && [greetLong containsString:@"LENGTH: LONG. Two or three short sentences, about 24 to 40 words"]
           && [greetLong containsString:@"MY CONTEXT: \"her exam is today\""]);
+    // 1.0.89: in a paid test the ten replies said the four morning things in the brief's own words, and none named her plans
+    check(@"Greetings: every reply in words of its own (the set that says it all the same way named as wrong), each of the "
+           "three hung on something real, the THIRD names what she has on today",
+          [greetBrief containsString:@"reads as one text sent over and over, and is wrong"]
+          && [greetBrief containsString:@"no two open with the same words or share a phrase"]
+          && [greetBrief containsString:@"it is the one that names it, in a few words"]
+          && ![greetBrief containsString:@"may name it"] && ![greetBrief containsString:@"a genuinely good human being"]
+          && ![greetBrief containsString:@"what the morning lacks without her"]);
     [self setTestHour:7];
     NSString *atSeven = [self _nowLine];
     [self setTestHour:22];
