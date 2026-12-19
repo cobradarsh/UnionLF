@@ -654,6 +654,18 @@ check("1.0.89: Greetings: every reply in words of its own (the set that says it 
                      "what I woke up thinking of") if w in _gr]
       + ([] if re.search(r'mode == WMReplyModeGreetings\s*\?\s*@"LENGTH: SHORT\. One or two short sentences, at most 100 '
                          r'characters counting the emoji', _user) else ["the short length"]), [])
+# 1.0.90, the user's choice ('Two each'): a morning text says two of the four things, all four across the replies
+check("1.0.90: Greetings: a morning reply says two of the four (the first three a pair each, covering all four; a later "
+      "reply a pair none of them said); afternoon, evening and night say all of theirs; the wrong set names no words",
+      ([w for w in ("each reply says two of them, never all four", "(a) that I miss her, shown and never said",
+                    "(b) that I enjoy our conversations", "(c) that she is a good human being",
+                    "(d) the wish that her day is bright and happy",
+                    "The FIRST says (a) and (d), the SECOND (b) and (c), the THIRD (c) and (d)",
+                    "a reply after the third says a pair none of the first three said, so that together they say all four",
+                    "In the afternoon, the evening and at night, every one of the three carries each thing listed for it",
+                    "but never by leaving a part out that its hour asks of every reply") if w not in _gr],
+       "genuinely" in _gr, "bright, happy day" in _gr),
+      ([], False, False))
 check("ShespissedOFF is written the way a man texts and hands the model no phrase about my pride",
       ("Write it the way a man texts, with contractions" in _spo, "pride" in _spo), (True, False))
 check("Greetings has its own small lengths, no craft block, a fresh start and no single message to answer",

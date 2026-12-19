@@ -1334,12 +1334,20 @@ static NSString *const kWMExtraEmoji =
             // to show I miss her and the word 'genuinely' (mine, not the user's) are gone, the set that says it
             // all the same way is named as wrong, each of the three hangs on something real of its own, and the
             // THIRD names what she has on today.
+            // 1.0.90, the user's choice after that test ('Two each'): a morning text says two of the four things and
+            // the replies together say all four, each of the first three a pair of its own. With all four in every
+            // reply in about 100 characters, the ten replies of 1.0.89 still shared their words ('our chats' in
+            // eight, 'a good one' or the like in all ten). Afternoon, evening and night still say all of theirs.
             return @"GREETINGS. A small greeting that fits the hour, and the hour decides everything. RIGHT NOW ON MY "
                     "PHONE above gives the time, with the part of the day in brackets: write only the greeting for that "
-                    "part of the day, and every one of the three carries each thing listed for it. MORNING: a good "
-                    "morning text. It carries four things: that I miss her, shown and never said (never 'I miss you' or "
-                    "'missing you'); that I enjoy our conversations; that she is a good human being; and the wish that "
-                    "her day is bright and happy. AFTERNOON: it carries two things: a real question about how her day "
+                    "part of the day. In the afternoon, the evening and at night, every one of the three carries each "
+                    "thing listed for it; a morning text says two of its four. MORNING: a good morning text. It has four "
+                    "things to say, and each reply says two of them, never all four: (a) that I miss her, shown and "
+                    "never said (never 'I miss you' or 'missing you'); (b) that I enjoy our conversations; (c) that she "
+                    "is a good human being; (d) the wish that her day is bright and happy. The FIRST says (a) and (d), "
+                    "the SECOND (b) and (c), the THIRD (c) and (d), and a reply after the third says a pair none of the "
+                    "first three said, so that together they say all four. AFTERNOON: it carries two things: a real "
+                    "question about how her day "
                     "is going, with a "
                     "question mark, and that she is on my mind, said as something meant for her alone. No good morning "
                     "and no good night in it. EVENING: a good evening text. It carries two things: a real question about "
@@ -1349,9 +1357,8 @@ static NSString *const kWMExtraEmoji =
                     "all, so she can put the phone down. Never wish her a good morning at night or a good night in the "
                     "morning. Those lists are what each message means, never its words: every reply says them in words "
                     "of its own, woven into one easy thought instead of ticked off one by one, and no two open with the "
-                    "same words or share a phrase. A set in which every reply opens with good morning, calls her "
-                    "genuinely good, finds the morning quiet without our chats and wishes her a bright, happy day in "
-                    "those words reads as one text sent over and over, and is wrong. KEEP IT SMALL: a short text she "
+                    "same words or share a phrase. A set in which the replies open the same way or say their parts in "
+                    "the same words reads as one text sent over and over, and is wrong. KEEP IT SMALL: a short text she "
                     "reads in one glance and smiles at, never a paragraph and "
                     "never a poem. Warm and sincere, a man who thought of her and said so simply, written the way a man "
                     "texts, with contractions (I'm, you're, you've), never stiff. No clinging, no counting the hours, no "
@@ -1363,7 +1370,8 @@ static NSString *const kWMExtraEmoji =
                     "open the greeting if it is on the screen, once and no more. Never mention the app itself. Emoji: "
                     "one or two that fit the hour (a sun or a flower in the morning, a small smile in the afternoon, a "
                     "moon or a star at night), never a row of hearts. Make the three different, each built its own way, "
-                    "but never by leaving a part out: the difference is where the weight falls and the picture it "
+                    "but never by leaving a part out that its hour asks of every reply: the difference is where the "
+                    "weight falls and the picture it "
                     "paints, each hung on something real of its own. The FIRST is the simplest and warmest, hung on the "
                     "day itself (the weekday or the hour). The SECOND gives the most room to our conversations and what "
                     "they do to my day, hung on one real thing from our chat other than her plans (a word of hers, a "
@@ -2591,6 +2599,14 @@ static NSString *const kWMInARow =
           && [greetBrief containsString:@"it is the one that names it, in a few words"]
           && ![greetBrief containsString:@"may name it"] && ![greetBrief containsString:@"a genuinely good human being"]
           && ![greetBrief containsString:@"what the morning lacks without her"]);
+    // 1.0.90, the user's choice: a morning text says two of the four things, and the replies together say all four
+    check(@"Greetings: a morning reply says two of the four things (the first three a pair each, a later one a pair they "
+           "did not say); afternoon, evening and night replies still say all of theirs",
+          [greetBrief containsString:@"each reply says two of them, never all four"]
+          && [greetBrief containsString:@"The FIRST says (a) and (d), the SECOND (b) and (c), the THIRD (c) and (d)"]
+          && [greetBrief containsString:@"a reply after the third says a pair none of the first three said"]
+          && [greetBrief containsString:@"In the afternoon, the evening and at night, every one of the three carries each thing listed for it"]
+          && ![greetBrief containsString:@"calls her genuinely good"]);
     [self setTestHour:7];
     NSString *atSeven = [self _nowLine];
     [self setTestHour:22];
