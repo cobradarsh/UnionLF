@@ -1090,7 +1090,7 @@ check("the second round is put into the prompt only for the one call it belongs 
 check("MatchME and Rizz hand the fourth and the fifth reply a job, outside their briefs (which still read right for three)",
       ("The FOURTH is built on a contrast" in _prompts, "The FIFTH lets one true note through" in _prompts,
        "if (count < 5) return nil;" in _prompts, "FOURTH" in _brief("WMReplyModeMatchMe"), "FOURTH" in _brief("WMReplyModeRizz"),
-       "NSString *own = (gWMRefine.length && !notes) ? nil : [self _extraRepliesForMode:mode count:count];" in _prompts),
+       "NSString *own = (gWMRefine.length && !notes) ? nil\n                      : [self _extraRepliesForMode:mode count:count swiped:(swiped ? picked : nil)];" in _prompts),
       (True, True, True, False, False, True))
 _extra_fn = _prompts.split("+ (NSString *)_extraRepliesForMode:")[1].split("\n}\n")[0]
 _extra_plain = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _extra_fn.split("default:")[1]))     # its literals joined
@@ -1100,14 +1100,14 @@ check("1.0.79: every other vibe gives the fourth and the fifth plain jobs (short
        "The FIFTH is the most direct: no setup and no detour." in _extra_plain,
        "Neither of the two makes a move one of the first three made" in _extra_plain,
        _prompts.split("+ (NSString *)_extraRepliesForMode:")[1].split("\n}\n")[0].count("return nil;"),
-       "NSString *own = (gWMRefine.length && !notes) ? nil : [self _extraRepliesForMode:mode count:count];" in _prompts),
+       "NSString *own = (gWMRefine.length && !notes) ? nil\n                      : [self _extraRepliesForMode:mode count:count swiped:(swiped ? picked : nil)];" in _prompts),
       (True, True, True, 1, True))
 _taste = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMTasteAnswers =")[1].split(";\n")[0]))
 _rizz_own = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _extra_fn.split("case WMReplyModeRizz:")[1].split("default:")[0]))
 check("1.0.80: Rizz's fourth keeps a new premise from my side of what happened; on a taste question the fourth and the "
       "fifth give answers and openings of their own (Rizz and the plain jobs, not MatchME, whose profile asks nothing)",
       ("never from swapping who did what" in _rizz_own, "of at most ten words" in _rizz_own,
-       _extra_fn.count("stringByAppendingString:kWMTasteAnswers]"),
+       _extra_fn.count("stringByAppendingString:taste]"),
        "no answer is given twice: the fourth names a pick none of the first three named, the fifth one none of the "
        "first four named" in _taste and "is wrong." in _taste,
        "each opens with words of its own" in _taste, "a matter of taste" in _taste,
@@ -1480,6 +1480,21 @@ _waapps = _read("stock/Shared/WAApps.m")
 check("the stock app's own WMApps has every method Wingman.h declares for it (the prompts call them)",
       [m for m in re.findall(r"^\+ \([^)]*\)\s*(\w+)", re.search(r"@interface WMApps[^\n]*\n(.*?)@end", _read("Wingman.h"), re.S).group(1), re.M)
        if not re.search(r"^\+ \([^)]*\)\s*" + m + r"\b", _waapps, re.M)], [])
+_swiped_x = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMSwipedExtra =")[1].split(";\n")[0]))
+_beside = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMTasteBeside =")[1].split(";\n")[0]))
+check("1.0.97: with a message of theirs swiped, the fourth and the fifth answer it too; the taste rule then only keeps "
+      "picks apart (unless the swiped message is the question); the closing line names the swiped message",
+      ("the fourth and the fifth answer THAT message, as the first three do" in _swiped_x,
+       "the shortest is the shortest answer to it" in _swiped_x,
+       "is answered only beside it, never in its place." in _swiped_x,
+       "no pick is named twice across the replies." in _beside,
+       "NSString *swiped = [picked hasPrefix:@\"THEM: \"] ? kWMSwipedExtra : @\"\";" in _extra_fn,
+       "NSString *taste = (swiped.length && !WMAsksSomething(@[picked])) ? kWMTasteBeside : kWMTasteAnswers;" in _extra_fn,
+       _extra_fn.count("[swiped stringByAppendingString:"),
+       'BOOL swiped = [picked hasPrefix:@"THEM: "] && [target containsString:@"I swiped to reply to one message of theirs"];' in _prompts,
+       '@" All %@ answer the message I swiped to reply to: %@ different ways of answering it, never "' in _prompts,
+       bool(re.search(r"[-\u2013\u2014%]|and none ", _swiped_x + _beside))),
+      (True, True, True, True, True, True, 2, True, True, False))
 check("the test drawer draws WhatsApp's extras around the bubbles, none of them a message",
       all(w in _read("tools/make_test_chats.py") for w in ('"reply_bar"', '"edited"', '"unread"', '"badge"', '"react"',
                                                             "def whatsapp_set():")), True)

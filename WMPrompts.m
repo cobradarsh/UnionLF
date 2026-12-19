@@ -200,8 +200,23 @@ static NSString *const kWMTasteAnswers =
 static NSString *const kWMExtraEmoji =
     @" However short or direct, the fourth and the fifth each carry an emoji, as every reply here does: one left "
      "without an emoji is wrong.";
-+ (NSString *)_extraRepliesForMode:(WMReplyMode)mode count:(NSInteger)count {
+// 1.0.97: with a message of theirs swiped, the FOURTH (the shortest) answered only their later question in 3 of 3
+// paid runs on 1.0.96 (JustMe, Rizz, Flirty on made-up WhatsApp chats): kWMTasteAnswers had told it to name a pick
+// of its own. Where the swiped message is not itself the question, the taste rule only keeps the picks apart.
+static NSString *const kWMSwipedExtra =
+    @" I swiped to reply to one message of theirs (WHERE THE CHAT STANDS shows it), so the fourth and the fifth "
+     "answer THAT message, as the first three do: the shortest is the shortest answer to it, and the most direct "
+     "meets it head on. A later message of theirs, a question included, is answered only beside it, never in its "
+     "place.";
+static NSString *const kWMTasteBeside =
+    @" Where a reply also answers a question of taste in a later message of theirs (a favourite, what I usually "
+     "order, a this or that), no pick is named twice across the replies.";
+static BOOL WMAsksSomething(NSArray<NSString *> *lines);
+// picked: the message I swiped to reply to, as WHERE THE CHAT STANDS gives it ("THEM: ..."), or nil
++ (NSString *)_extraRepliesForMode:(WMReplyMode)mode count:(NSInteger)count swiped:(NSString *)picked {
     if (count < 5) return nil;
+    NSString *swiped = [picked hasPrefix:@"THEM: "] ? kWMSwipedExtra : @"";
+    NSString *taste = (swiped.length && !WMAsksSomething(@[picked])) ? kWMTasteBeside : kWMTasteAnswers;
     switch (mode) {
         case WMReplyModeMatchMe:
             return [@"For this STYLE the fourth and the fifth have jobs of their own, as the first three do. The FOURTH "
@@ -228,7 +243,7 @@ static NSString *const kWMExtraEmoji =
                     "she said or did herself, or how she comes across, never a thing of mine (my trip, my plan, my pick) "
                     "given to her, so she can tell there is a man behind the game. No two of the five use the "
                     "same kind of premise or start the same way, and meeting up is suggested in at most one of the five."
-                    stringByAppendingString:kWMTasteAnswers] stringByAppendingString:kWMExtraEmoji];
+                    stringByAppendingString:taste] stringByAppendingString:[swiped stringByAppendingString:kWMExtraEmoji]];
         default:            // Formal sends no emoji at all (1.0.88)
             return [[@"For this STYLE the fourth and the fifth have jobs of their own. The FOURTH is the shortest of them "
                     "all: one line, still in this style. The FIFTH is the most direct: no setup and no detour. Where a "
@@ -236,8 +251,8 @@ static NSString *const kWMExtraEmoji =
                     "first words, unless this style says what to do with such a question), and where nothing is being "
                     "answered it is the simplest telling of this message. Neither of the two makes a move one of the "
                     "first three made: not the same tease, the same dodge or the same question."
-                    stringByAppendingString:kWMTasteAnswers]
-                    stringByAppendingString:(mode == WMReplyModeFormal ? @"" : kWMExtraEmoji)];
+                    stringByAppendingString:taste]
+                    stringByAppendingString:[swiped stringByAppendingString:(mode == WMReplyModeFormal ? @"" : kWMExtraEmoji)]];
     }
 }
 
@@ -2231,6 +2246,9 @@ static NSString *const kWMAlreadyTold =
 
     NSInteger count = [self replyCountForMode:mode];
     NSString *word = WMCountWord(count);
+    // the message of theirs I swiped to reply to, when the standing above told of it (1.0.97)
+    NSString *picked = transcript.length ? [self _standingOf:transcript][@"picked"] : nil;
+    BOOL swiped = [picked hasPrefix:@"THEM: "] && [target containsString:@"I swiped to reply to one message of theirs"];
     [p appendFormat:@"Write exactly %ld different %@, separated by a line containing "
                      "only ~~~ as described above.", (long)count, notes ? @"cards" : @"replies"];
     // Every brief is written for three replies, and many hand each of the three its own job. More than three asked
@@ -2242,11 +2260,17 @@ static NSString *const kWMAlreadyTold =
                          "opening, its own angle and its own words, and no reply says another one again.", (long)count];
         // Not in a second round: its jobs are switched off there anyway, and told them, the small models still gave
         // a fifth reply the sincere note Rizz's own fifth has (2 of 2 paid runs, 2026-12-19).
-        NSString *own = (gWMRefine.length && !notes) ? nil : [self _extraRepliesForMode:mode count:count];
+        NSString *own = (gWMRefine.length && !notes) ? nil
+                      : [self _extraRepliesForMode:mode count:count swiped:(swiped ? picked : nil)];
         if (own.length) { [p appendString:@" "]; [p appendString:own]; }
     }
-    // 'Make the three different' was being met by answering three different messages.
-    if (target.length && [self _answersOneMessage:mode])
+    // 'Make the three different' was being met by answering three different messages. A message I swiped is the
+    // one all of them answer, whatever the style (1.0.97: told 'the one named under WHAT THE REPLY ANSWERS', the
+    // replies went to the later question that block names first).
+    if (swiped)
+        [p appendFormat:@" All %@ answer the message I swiped to reply to: %@ different ways of answering it, never "
+                         "replies to %@ different messages.", word, word, word];
+    else if (target.length && [self _answersOneMessage:mode])
         [p appendFormat:@" In a chat, all %@ answer the same message, the one named under WHAT THE REPLY "
                          "ANSWERS: %@ different ways of answering it, never replies to %@ different "
                          "messages.", word, word, word];
@@ -2869,6 +2893,34 @@ static NSString *const kWMAlreadyTold =
           && [banter5 containsString:@"Replies 4 to 5 keep every rule above in full"]
           && [banter5 containsString:kWMTasteAnswers] && [five containsString:kWMTasteAnswers] && ![match5 containsString:kWMTasteAnswers]
           && [five containsString:@"never from swapping who did what"]);
+    // 1.0.97: a message of theirs I swiped is answered by the fourth and the fifth too; a later taste question only
+    // beside it, unless the swiped message is that question
+    NSString *swipedChat = @"THEM: okay so I finally tried that ramen place\nME: and?\nTHEM: you were right\n"
+                            "THEM: what do you usually order there?\n"
+                            "PICKED (shown over the box I type in, not a new message): THEM: okay so I finally tried that ramen place";
+    NSString *swipedAsks = @"THEM: okay so I finally tried that ramen place\nME: and?\nTHEM: you were right\n"
+                            "THEM: what do you usually order there?\n"
+                            "PICKED (shown over the box I type in, not a new message): THEM: what do you usually order there?";
+    gWMReplyCount = 5;
+    NSString *swiped5 = [self userPromptForMode:WMReplyModeJustMe length:WMReplyLengthShort context:@"" transcript:swipedChat
+                                      hasImages:NO canSearch:NO];
+    NSString *swipedRizz5 = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:swipedChat
+                                          hasImages:NO canSearch:NO];
+    NSString *swipedAsks5 = [self userPromptForMode:WMReplyModeJustMe length:WMReplyLengthShort context:@"" transcript:swipedAsks
+                                          hasImages:NO canSearch:NO];
+    gWMReplyCount = 0;
+    NSString *swipedGreet3 = [self userPromptForMode:WMReplyModeGreetings length:WMReplyLengthShort context:@""
+                                          transcript:swipedChat hasImages:NO canSearch:NO];
+    check(@"a message of theirs I swiped: the fourth and the fifth answer it too, a later taste question only beside it, "
+          "and every vibe's replies answer it",
+          [swiped5 containsString:kWMSwipedExtra] && [swiped5 containsString:kWMTasteBeside]
+          && ![swiped5 containsString:kWMTasteAnswers] && [swiped5 containsString:@"All five answer the message I swiped to reply to"]
+          && ![swiped5 containsString:@"the one named under WHAT THE REPLY ANSWERS"]
+          && [swipedRizz5 containsString:kWMSwipedExtra] && [swipedRizz5 containsString:kWMTasteBeside]
+          && [swipedAsks5 containsString:kWMSwipedExtra] && [swipedAsks5 containsString:kWMTasteAnswers]
+          && ![five containsString:kWMSwipedExtra] && ![banter5 containsString:kWMTasteBeside]
+          && [swipedGreet3 containsString:@"All three answer the message I swiped to reply to"]
+          && ![swipedGreet3 containsString:kWMSwipedExtra]);
     // 1.0.88: an emoji in every reply. No brief lets a reply go without one ('up to three' let fifteen vibes send
     // none), and the fourth and the fifth are told to keep theirs, in every vibe but Formal, which sends none.
     BOOL emojiEach = YES;
