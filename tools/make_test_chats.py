@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Made-up chats drawn as phone screenshots, for the on-phone checks (`ocrfile` and `gen` in WPSelfTest.m).
 
-    python tools/make_test_chats.py <out dir> [--set reader|vibes|frames|upset] [--keyboards <dir>]
+    python tools/make_test_chats.py <out dir> [--set reader|vibes|frames|upset|whatsapp] [--keyboards <dir>]
 
 Every picture is 1290 x 2796 (an iPhone Pro Max screen) in the look of WhatsApp, Hinge, Instagram or iMessage,
 with or without the keyboard up. Beside the pictures go
@@ -18,6 +18,8 @@ whole-screen picture <tag>.png with <tag>.json beside it: {"screen": [w, h], "ke
 (what the CI job "Keyboard pictures (Simulator)" saves), and optionally "look": "light" | "dark" | "any" and
 "bar": false for a keyboard without its row of suggested words. Tags used: ios18_light, ios18_dark,
 ios18_light_nobar, ios18_dark_nobar, ios27_light, ios27_dark, themed (any of them may be missing).
+--set whatsapp draws WhatsApp's extras around the bubbles (the reply bar over the box, Edited, the UNREAD
+MESSAGES banner, reactions, the scroll-down button's count), none of which is a message.
 Nothing here is a real conversation."""
 import glob, io, json, os, sys
 from PIL import Image, ImageDraw, ImageFont
@@ -164,7 +166,8 @@ def emoji_keyboard(d, top, dark):
 NO_WORDS = "[a bubble my phone could not read: a photo, a sticker, a voice note or emoji]"      # WMOCR kWMNoWords
 
 
-def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", "I'm"), cut_top=False, cut_bottom=0):
+def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", "I'm"), cut_top=False, cut_bottom=0,
+           extra=None):
     """msgs: (who, text) with who 'me' / 'them' / 'date', or (who, text, (name, words)) for a quoted reply as
     WhatsApp draws one: a box at the top of the bubble, the name ('You' for my words) over the quoted words.
     Drawn bottom up, the last message just above the box
@@ -172,9 +175,16 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
     real keyboard. draft: what is typed in the box and not sent, "\n" between its lines.
     cut_top: the bubble that no longer fits is drawn too, with the bar over its first lines, as a chat scrolled
     anywhere looks. cut_bottom: that many lines of the last bubble are under the box to type in.
+    extra: what WhatsApp draws besides the bubbles, none of it a message: "reply_bar": (name, words), what I swiped
+    to answer, shown over the box ('You' for my own words); "edited": places in msgs whose time says Edited;
+    "unread": how many messages at the end come under an UNREAD MESSAGES banner; "badge": the number on the
+    scroll-down button; "react": {place in msgs: emoji} under a bubble.
     Returns the picture, the messages that are on it, and where the keyboard and the box begin (0-1). A message
     has "i", its place in msgs; one that is cut has only the lines that show as "text", and "cut"."""
     st = STYLES[style]
+    extra = extra or {}
+    reply = extra.get("reply_bar")
+    reacts = extra.get("react", {})
     img = Image.new("RGB", (W, H), st["bg"])
     d = ImageDraw.Draw(img)
     pt, lh = st["pt"], st["pt"] * 1.30
@@ -184,7 +194,7 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
     else:
         kb_top = (932 - 346) if kb else 932 - 34
     typed_lines = draft.split("\n") if draft else []
-    input_h = st["input_h"] + 21 * max(0, len(typed_lines) - 1)
+    input_h = st["input_h"] + 21 * max(0, len(typed_lines) - 1) + (54 if reply else 0)
     box_top = kb_top - input_h
 
     # the conversation, bottom up
@@ -202,12 +212,16 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
             y -= 12
             continue
         mine = who == "me"
+        if i in reacts:
+            y -= 16                                # the reaction hangs under the bubble
         under = cut_bottom if i == len(msgs) - 1 else 0
         if mine and i == last_me and st["label"] and label and i == len(msgs) - 1 and not under:
             y -= 18
             d.text(((430 - st["me_right"] - 2) * S - text_w(st["label"], 12), y * S), st["label"], font=font(12), fill="#8A8A8E")
             y -= 3
         stamp = ("9:%02d PM" % (10 + i)) if st["times"] else ""
+        if stamp and i in extra.get("edited", ()):
+            stamp = "Edited " + stamp
         stamp_w = (text_w(stamp, 11) / S + (22 if mine else 8)) if stamp else 0
         maxw = 430 * st["maxw"] - 2 * st["pad_x"]
         lines = wrap(text, pt, maxw * S)
@@ -276,8 +290,19 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
             a = st["avatar"]
             d.ellipse([14 * S, (y - a) * S, (14 + a) * S, y * S], fill="#C9A27E")
         shown.append({"who": "ME" if mine else "THEM", "text": text, "i": i})
+        if i in reacts:                            # a small pill over the bubble's lower edge
+            px = (x0 + bw - 46) if mine else (x0 + 8)
+            d.rounded_rectangle([px * S, (y - 4) * S, (px + 38) * S, (y + 22) * S], radius=13 * S,
+                                fill=st["bar"], outline=st["bg"], width=2 * S)
+            d.text(((px + 9) * S, (y - 1) * S), reacts[i], font=font(15, emoji=True), embedded_color=True)
         nxt = msgs[i - 1][0] if i > 0 else None
         y = top - (st["gap_same"] if nxt == who else st["gap_other"])
+        if extra.get("unread") and i == len(msgs) - extra["unread"]:
+            y -= 4
+            words_u = "%d UNREAD MESSAGE%s" % (extra["unread"], "S" if extra["unread"] > 1 else "")
+            d.rectangle([0, (y - 30) * S, W, y * S], fill="#182229" if st["dark"] else "#E9EDEF")
+            d.text((W / 2 - text_w(words_u, 12) / 2, (y - 23) * S), words_u, font=font(12), fill="#8696A0")
+            y -= 30 + 8
     shown.reverse()
 
     # header
@@ -298,6 +323,18 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
 
     # the box to type in, and the keyboard
     d.rectangle([0, box_top * S, W, H], fill=st["bar"])
+    if reply:                                      # what I swiped to answer: a box over the one I type in
+        qx0, qy0, qx1, qy1 = 8, box_top + 6, 422, box_top + 52
+        d.rounded_rectangle([qx0 * S, qy0 * S, qx1 * S, qy1 * S], radius=8 * S, fill="#111B21" if st["dark"] else "#F0F2F5")
+        d.rectangle([qx0 * S, (qy0 + 3) * S, (qx0 + 4) * S, (qy1 - 3) * S], fill="#06CF9C" if reply[0] == "You" else "#53BDEB")
+        d.text(((qx0 + 12) * S, (qy0 + 4) * S), reply[0], font=font(14, True), fill="#06CF9C" if reply[0] == "You" else "#53BDEB")
+        words_r = reply[1]
+        while text_w(words_r + "\u2026", 14) / S > qx1 - qx0 - 60 and len(words_r) > 4:
+            words_r = words_r[:-1]
+        draw_text(d, (qx0 + 12) * S, (qy0 + 23) * S, words_r + ("" if words_r == reply[1] else "\u2026"), 14, "#8696A0")
+        d.text(((qx1 - 26) * S, (qy0 + 12) * S), "\u2715", font=ImageFont.truetype(FONTS + "seguisym.ttf", 16 * S), fill="#8696A0")
+        box_top += 54
+        input_h -= 54
     field = [52 * S, (box_top + 8) * S, (430 - 56) * S, (box_top + input_h - 8) * S]
     d.rounded_rectangle(field, radius=18 * S, outline="#3A3A3C" if st["dark"] else "#C7C7CC", width=S,
                         fill="#1C1C1E" if st["dark"] else "#FFFFFF")
@@ -305,6 +342,13 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
     for k, typed in enumerate(typed_lines or ([st["hint"]] if st["hint"] else [])):
         d.text((field[0] + 12 * S, (box_top + st["input_h"] / 2 - 12 + 21 * k) * S), typed, font=font(16),
                fill=(st["me_fg"] if st["dark"] else "#000000") if draft else "#8A8A8E")
+    if extra.get("badge"):
+        cy = box_top - (54 if reply else 0) - 40
+        d.ellipse([382 * S, (cy - 18) * S, 418 * S, (cy + 18) * S], fill=st["bar"])
+        d.text((392 * S, (cy - 14) * S), "\u2304", font=ImageFont.truetype(FONTS + "seguisym.ttf", 18 * S), fill="#8696A0")
+        d.ellipse([374 * S, (cy - 26) * S, 394 * S, (cy - 6) * S], fill="#25D366")
+        n = str(extra["badge"])
+        d.text((384 * S - text_w(n, 11, True) / 2, (cy - 24) * S), n, font=font(11, True), fill="#0B141A")
     if real:
         img.paste(real["img"], (0, H - real["img"].size[1]))
         if real["bar"] and words:
@@ -318,7 +362,7 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
         keyboard(d, kb_top, st["dark"])
     else:
         d.rounded_rectangle([146 * S, 918 * S, 284 * S, 923 * S], radius=3 * S, fill="#FFFFFF" if st["dark"] else "#000000")
-    return img, shown, (kb_top / 932 if kb else 1.0), box_top / 932
+    return img, shown, (kb_top / 932 if kb else 1.0), (box_top - (54 if reply else 0)) / 932
 
 
 # Older lines that fill the screen, as a real chat does. Every picture ends with one of the tails below.
@@ -465,6 +509,27 @@ def reader_set():
     return out
 
 
+def whatsapp_set():
+    """WhatsApp as it really looks, beyond the bubbles: none of these extras is a message, and none may change who
+    spoke last or what is open."""
+    three = FILLER + TAILS["three_in_a_row"]
+    mine = FILLER + TAILS["mine_last"]
+    n3, nm = len(three), len(mine)
+    out = []
+    for kb, tag in ((None, ""), ("drawn", "_kb")):
+        out += [("wa_reply_hers%s" % tag, three, kb, dict(reply_bar=("Maya", "The spicy miso was unreal"))),
+                ("wa_reply_hers_old%s" % tag, three, kb, dict(reply_bar=("Maya", "Okay so I finally tried that ramen place you told me about"))),
+                ("wa_reply_mine%s" % tag, mine, kb, dict(reply_bar=("You", "Ever done a sunrise trek?"))),
+                ("wa_reply_mine_open%s" % tag, three, kb, dict(reply_bar=("You", "And? Was I right or was I right"))),
+                ("wa_edited%s" % tag, three, kb, dict(edited={n3 - 1, n3 - 4})),
+                ("wa_unread%s" % tag, three, kb, dict(unread=3)),
+                ("wa_badge%s" % tag, three, kb, dict(badge=3)),
+                ("wa_react%s" % tag, three, kb, dict(react={n3 - 4: "\u2764\ufe0f", n3 - 2: "\U0001F602"})),
+                ("wa_react_mine_last%s" % tag, mine, kb, dict(react={nm - 3: "\U0001F44D"})),
+                ("wa_all%s" % tag, three, kb, dict(unread=3, edited={n3 - 1}, react={n3 - 4: "\u2764\ufe0f"}, badge=2))]
+    return out
+
+
 def vibe_set():
     """The chats every vibe is run on: she spoke last (three in a row, the newest a question to me), with the
     keyboard up when a real one was given; I spoke last, keyboard down; she asks what I do for work, which
@@ -593,6 +658,18 @@ def main():
         make_frames(out)
         return
     expected, tops = {}, []
+    if which == "whatsapp":
+        for name, msgs, kb, extra in whatsapp_set():
+            img, shown, kb_top, box_top = render("whatsapp", "Maya", msgs, kb=kb, extra=extra)
+            img.save(os.path.join(out, name + ".png"))
+            expected[name + ".png"] = shown
+            tops.append("%s.png %.4f" % (name, kb_top))
+        with io.open(os.path.join(out, "expected.json"), "w", encoding="utf-8") as f:
+            json.dump(expected, f, ensure_ascii=False, indent=1)
+        with io.open(os.path.join(out, "keyboard.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(tops) + "\n")
+        print(len(expected), "pictures in", out)
+        return
     for name, style, msgs, kb, draft, box_inside in (vibe_set() if which == "vibes" else upset_set() if which == "upset" else reader_set()):
         img, shown, kb_top, box_top = render(style, "Maya", msgs, kb=kb, draft=draft,
                                              words=DRAFT_WORDS if draft else ("I", "The", "I'm"))

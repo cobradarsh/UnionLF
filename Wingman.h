@@ -187,6 +187,8 @@ static NSInteger const kWMQuickReplyCount = 5;
 + (WMAppKind)kindForBundleID:(NSString *)bundleID;   // reads settings
 + (WMAppKind)currentKind;
 + (NSString *)currentAppName;
++ (BOOL)currentIsMessaging;                          // an app that only ever shows chats (WhatsApp, Telegram, Messages)
++ (void)setTestFrontApp:(NSString *)bundleID;        // self-test: the app a made-up chat is in; nil for the real one
 @end
 
 // ── per-app quick replies (stored in each app's own defaults) ─

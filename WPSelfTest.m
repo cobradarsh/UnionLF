@@ -484,6 +484,9 @@ static NSArray<NSString *> *gWPLastGen;     // "gen ... again": what the last ge
     for (NSString *o in opts) if ([o hasPrefix:@"hour="]) hour = [[o substringFromIndex:5] integerValue];
     NSInteger count = 0;                    // "count=5": how many replies are asked for (0: the three of old)
     for (NSString *o in opts) if ([o hasPrefix:@"count="]) count = [[o substringFromIndex:6] integerValue];
+    NSString *app = nil;                    // "app=whatsapp": the prompt is told the chat is in that app
+    for (NSString *o in opts) if ([o hasPrefix:@"app="]) app = [o substringFromIndex:4];
+    NSString *appID = [app isEqualToString:@"whatsapp"] ? @"net.whatsapp.WhatsApp" : (app.length ? app : nil);
     WMRefine refineHow = [opts containsObject:@"shorter"] ? WMRefineShorter : [opts containsObject:@"bolder"] ? WMRefineBolder
                        : [opts containsObject:@"like"] ? WMRefineLike : WMRefineNone;
     NSString *refineText = nil;             // a second round on a made-up reply, as the sheet's Refine does it
@@ -533,6 +536,7 @@ static NSArray<NSString *> *gWPLastGen;     // "gen ... again": what the last ge
                              completion:^(NSString *t, NSInteger linesRead) {
                 [WMPrompts setTestBrief:testBrief forMode:mode];
                 [WMPrompts setTestHour:hour];
+                [WMApps setTestFrontApp:appID];
                 [WMPrompts setReplyCount:count];     // the option (up to 1.0.76 the reader's own count, of the same name, hid it)
                 [WMPrompts setRefine:refineText how:refineHow];
                 [WMPrompts setShown:shown];
@@ -552,9 +556,11 @@ static NSArray<NSString *> *gWPLastGen;     // "gen ... again": what the last ge
             if (got.count) gWPLastGen = shown.count ? [got arrayByAddingObjectsFromArray:shown] : [got copy];  // newest first
             [WMPrompts setTestBrief:nil forMode:mode];
             [WMPrompts setTestHour:-1];
+            [WMApps setTestFrontApp:nil];
             [WMPrompts setReplyCount:0];
             [report appendFormat:@"=== %@ | %@ | %@%@ | %.0f s%@\n%@\n\n", label, name, longer ? @"long" : @"short",
-             [NSString stringWithFormat:@"%@%@%@%@%@", testBrief ? @" | test brief" : @"",
+             [NSString stringWithFormat:@"%@%@%@%@%@%@", testBrief ? @" | test brief" : @"",
+              appID ? [NSString stringWithFormat:@" | in %@", appID] : @"",
               hour >= 0 ? [NSString stringWithFormat:@" | told it is %ld:30", (long)hour] : @"",
               count > 0 ? [NSString stringWithFormat:@" | %ld asked for, %lu came", (long)count, (unsigned long)got.count] : @"",
               refineHow == WMRefineShorter ? @" | second round, shorter" : refineHow == WMRefineBolder ? @" | second round, bolder"

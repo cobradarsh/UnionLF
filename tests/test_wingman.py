@@ -376,10 +376,14 @@ check("a blank small picture keeps its warning across refreshes",
 # ───────────────────────── 7. which message a reply answers ─────────────────────────
 def standing_of(transcript):
     """+[WMPrompts _standingOf:] line for line: who spoke last, what is still open."""
-    who, text = [], []
+    who, text, picked = [], [], None
     for raw in (transcript or "").split("\n"):
         line = raw.strip(" \t")
         if not line: continue
+        if line.startswith("PICKED ("):            # the message I swiped to answer (WMOCR): no message of its own
+            what = line.split("): ", 1)[1] if "): " in line else ""
+            if what.startswith("ME: ") or what.startswith("THEM: "): picked = what
+            continue
         w = -1
         if line.startswith("ME: ") or line.startswith("ME (replying to "): w = 1
         elif line.startswith("THEM: ") or line.startswith("THEM (replying to "): w = 0
@@ -413,14 +417,38 @@ def standing_of(transcript):
                 body = body.lower()
                 if not any(min(len(q), 24) >= 4 and body.startswith(q[:min(len(q), 24)]) for q in quotes):
                     skipped.append(l)
-    return {"last": "me" if last_me == n - 1 else "them", "open": opened, "mine": mine, "skipped": skipped,
-            "anyMine": last_me >= 0}
+    out = {"last": "me" if last_me == n - 1 else "them", "open": opened, "mine": mine, "skipped": skipped,
+           "anyMine": last_me >= 0}
+    if picked: out["picked"] = picked
+    return out
+
+_WH = {"what", "how", "where", "when", "why", "who", "which", "whats", "hows", "wheres", "whos"}
+_AUX = {"is", "are", "am", "was", "were", "do", "does", "did", "can", "could", "would", "will", "should", "have", "has", "had"}
+_SUBJ = {"you", "u", "i", "we", "they", "he", "she", "it", "there", "this", "that", "your", "ur"}
+_LEAD = {"also", "so", "and", "but", "okay", "ok", "btw", "wait", "hey", "oh", "haha", "lol", "well", "anyway", "then"}
+
+def built_as_question(body):
+    """WMBuiltAsQuestion: a sentence built as a question, whatever it ends with (the fast reader takes many a
+    question mark for a full stop)."""
+    for sentence in re.split(r"[.!\n]", body.lower()):
+        words = [w for w in re.split(r"[^a-z]+", sentence) if w]
+        k = 0
+        while k < 2 and k < len(words) and words[k] in _LEAD: k += 1
+        if len(words) < k + 3: continue
+        a, b = words[k], words[k + 1]
+        if a in _WH and (b in _AUX or b in ("s", "about")): return True
+        if a in _AUX and b in _SUBJ: return True
+    return False
 
 def asks_something(lines):
-    """WMAsksSomething: a question mark in a message's own words, not in a quote it carries."""
+    """WMAsksSomething: a question mark in a message's own words, not in a quote it carries, or a sentence built as
+    a question."""
     for l in lines:
         cut = l.find('"): ')
-        if "?" in (l[cut + 4:] if cut >= 0 else l): return True
+        body = l[cut + 4:] if cut >= 0 else l
+        if body.startswith("ME: "): body = body[4:]
+        elif body.startswith("THEM: "): body = body[6:]
+        if "?" in body or built_as_question(body): return True
     return False
 
 print("\n7. Which message a reply answers")
@@ -691,7 +719,7 @@ check("1.0.92: Greetings: the afternoon, evening and night lines each hand the F
        "the wish that she rests and sleeps well" in _gparts["NIGHT"],
        [w for w in ("real rest", "a kind one", "The FIRST is simplest", "The FIRST is the simplest and warmest",
                     "gives the most room to our conversations", "it is the one that names it") if w in _gr],
-       bool(re.search(r'what she has on and what we "\s*"talked about\. On a profile', _prompts))),
+       bool(re.search(r'what she has on and what we (?:"\s*")?talked about\. On a profile', _prompts))),
       ([], True, True, True, [], True))
 # 1.0.93: on 1.0.92 every hook landed, but the lists' words came back in most of a set ('on my mind' in all five
 # evening texts) and two night texts dropped that she is special; each such word, and her name, in one reply at most
@@ -723,11 +751,14 @@ check("Greetings is named, sits after ThinkingOfYou on the sheet, and the self-t
        "if (gWMTestHour >= 0)" in _prompts, "[WMPrompts setTestHour:hour];" in _read("WPSelfTest.m"),
        "[WMPrompts setTestHour:-1];" in _read("WPSelfTest.m")), (True, True, True, True, True, True))
 check("MatchME has its own short and long length", (_short("WMReplyModeMatchMe"), _long("WMReplyModeMatchMe")), (1, 1))
-check("MatchME is read as a profile (with Icebreaker and Photo Opener), gets no craft block and no chat standing",
-      ("if (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe) {" in _user,
+check("MatchME is read as a profile (with Icebreaker and Photo Opener) except in an app that only shows chats, gets no "
+      "craft block, and no chat standing on a profile",
+      ("BOOL profileVibe = (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe)\n"
+       "                    && ![WMApps currentIsMessaging];" in _user, "    if (profileVibe) {" in _user,
        _craft_all.index("case WMReplyModeMatchMe:") < _craft_all.index("return nil;"),
-       len(re.findall(r"case WMReplyModeIcebreaker: case WMReplyModePhotoOpener:[^\n]*\n\s*case WMReplyModeMatchMe:\s*return nil;", _target))),
-      (True, True, 1))
+       len(re.findall(r"case WMReplyModeIcebreaker: case WMReplyModePhotoOpener:[^\n]*\n\s*case WMReplyModeMatchMe:\s*"
+                      r"if \(!\[WMApps currentIsMessaging\]\) return nil;\s*break;", _target))),
+      (True, True, True, 1))
 check("MatchME keeps to the dating character limit whatever app is in front",
       "if (!notes && (kind == WMAppKindDating || mode == WMReplyModeMatchMe)) {" in _user, True)
 check("MatchME is named MatchME, sits after Photo Opener on the sheet, and Claude gets room to think for it",
@@ -1382,6 +1413,64 @@ check("1.0.75: the pages' Back and Reset take the palette's colour; a paid test 
       ("nav.navigationBar.tintColor = WP_LINK;" in _sheet, "[WMPrompts setReplyCount:count];" in _self,
        _self.index("[WMPrompts setReplyCount:count];") < _self.index("[WMPrompts setReplyCount:0];")), (True, True, True))
 check("the new file is built", "WPStyle.m" in re.search(r"WingmanPlus_FILES\s*=\s*(.*)", _read("Makefile")).group(1), True)
+
+# ───────────────────────── 1.0.95: who said what on WhatsApp ─────────────────────────
+print("\n1.0.95: who said what on WhatsApp")
+_wselftest = _read("WPSelfTest.m")
+_apps = _read("WMApps.m")
+check("the reader takes WhatsApp's reply bar (what I swiped to answer) off the chat, and says what it shows on a line "
+      "of its own that is no message",
+      ("WMSpeakerQuoteName, WMSpeakerBar };" in _ocr, "|| [lc hasPrefix:@\"replying to \"]) { barAt = i; break; }" in _ocr,
+       "if ([self _isTimeOnly:ln[@\"t\"]] || noWords[@(j)] != nil) { isBar = NO; break; }" in _ocr,
+       "|| fabs([ln[@\"minX\"] doubleValue] - x) > 0.008) { isBar = NO; break; }" in _ocr,
+       "if (bar) [msgs addObject:bar];" in _ocr,
+       _ocr.index("perFrame[i] = [msgs subarrayWithRange:NSMakeRange(0, msgs.count - 1)];") < _ocr.index("[boiled addObject:WMBoiled(msgs)];"),
+       '@"\\nPICKED (shown over the box I type in, not a new message): %@: %@"' in _ocr),
+      (True, True, True, True, True, True, True))
+st = standing_of('THEM: okay so I finally tried that ramen place\nME: and?\nTHEM: you were right\n'
+                 'THEM: what do you usually order there?\n'
+                 'PICKED (shown over the box I type in, not a new message): THEM: okay so I finally tried that ramen place')
+check("the PICKED line is no message: they spoke last with two, and the picked one is known",
+      (st["last"], len(st["open"]), st.get("picked")), ("them", 2, "THEM: okay so I finally tried that ramen place"))
+st = standing_of('THEM: mountains\nME: ever done a sunrise trek?\n'
+                 'PICKED (shown over the box I type in, not a new message): ME: ever done a sunrise trek?')
+check("my own message picked: I still spoke last", (st["last"], st["mine"], st.get("picked")),
+      ("me", ["ME: ever done a sunrise trek?"], "ME: ever done a sunrise trek?"))
+check("the standing answers the picked message of theirs, keeps a picked message of mine mine, and leaves a picked "
+      "message out of what else is open",
+      ('if (pickedTheirs) {' in _prompts, "I swiped to reply to one message of theirs" in _prompts,
+       "I swiped to reply to a message of MY OWN" in _prompts,
+       _prompts.count("[s appendString:pickedTheirs ? pickedOver : fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet"),
+       "if (!pickedTheirs && WMAsksSomething(open)) [s appendString:question];" in _prompts),
+      (True, True, True, 3, True))
+check("a question the reader took the mark off is still a question; an exclamation or a statement is not",
+      [asks_something([l]) for l in ("THEM: What is your idea of a perfect Sunday.", "THEM: How was the trip.",
+                                     "THEM: Also are you free on Saturday.", "THEM: so what are you up to",
+                                     "THEM: What a day.", "THEM: How lovely.", "THEM: The spicy miso was unreal",
+                                     "THEM: good. somewhere quiet this time", "THEM: I am more of a mountains person")],
+      [True, True, True, True, False, False, False, False, False])
+check("the self-check's made-up chat has no question, as its checks expect",
+      ('NSString *chat = @"THEM: are you free on friday\\nME: I think so\\nTHEM: good. somewhere quiet this time";' in _prompts,
+       asks_something(["THEM: good. somewhere quiet this time"])), (True, False))
+check("in WhatsApp and the like (apps that only show chats) the profile vibes read a chat; the self-check reads every "
+      "prompt as if Settings were in front and a paid test can say the chat is in WhatsApp",
+      ("+ (BOOL)currentIsMessaging {" in _apps, '@"whatsapp", @"telegra"' in _apps,
+       "return [self kindForBundleID:[self _frontID]];" in _apps,
+       '[WMApps setTestFrontApp:@"com.apple.Preferences"];   // as if Settings were in front' in _prompts,
+       "[WMApps setTestFrontApp:appID];" in _wselftest, "[WMApps setTestFrontApp:nil];" in _wselftest),
+      (True, True, True, True, True, True))
+check("Greetings answers a live message of hers first, then greets; a closing line from earlier is still left alone",
+      ("a greeting that walks past a live message of theirs is wrong" in _prompts,
+       "WHAT THE REPLY ANSWERS: nothing." in _prompts, "A good night, a goodbye or a closing line from earlier is finished" in _prompts),
+      (True, False, True))
+check("never ask her for what her messages already tell; ATS builds on it; a fresh text never answers my own lines; "
+      "she never gets to be smug about my being right",
+      ("static NSString *const kWMAlreadyTold =" in _prompts, _prompts.count("[s appendString:kWMAlreadyTold];"),
+       "it builds on that" in _prompts, "Lines of mine on the screen are my own words: never answer them" in _prompts,
+       "telling them they get to be smug about it" in _prompts), (True, 1, True, True, True))
+check("the test drawer draws WhatsApp's extras around the bubbles, none of them a message",
+      all(w in _read("tools/make_test_chats.py") for w in ('"reply_bar"', '"edited"', '"unread"', '"badge"', '"react"',
+                                                            "def whatsapp_set():")), True)
 
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)

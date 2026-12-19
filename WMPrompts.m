@@ -1489,12 +1489,47 @@ static NSString *WMQuoteLines(NSArray<NSString *> *lines, NSUInteger most) {
     return s;
 }
 
-// YES when one of these messages asks something: a question mark in its own words, not in a quote it carries.
+// A sentence built as a question, whatever it ends with ('What is your idea of a perfect Sunday.'). The fast reader
+// takes a question mark after a letter that hangs below the line (y, p, g) for a full stop: 17 of 191 questions on
+// made-up chats lost theirs (1.0.95), and with it the line that tells the model I was asked something.
+static BOOL WMBuiltAsQuestion(NSString *body) {
+    static NSSet<NSString *> *wh, *aux, *subject, *lead;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        wh = [NSSet setWithArray:@[@"what", @"how", @"where", @"when", @"why", @"who", @"which", @"whats", @"hows",
+                                   @"wheres", @"whos"]];
+        aux = [NSSet setWithArray:@[@"is", @"are", @"am", @"was", @"were", @"do", @"does", @"did", @"can", @"could",
+                                    @"would", @"will", @"should", @"have", @"has", @"had"]];
+        subject = [NSSet setWithArray:@[@"you", @"u", @"i", @"we", @"they", @"he", @"she", @"it", @"there", @"this",
+                                        @"that", @"your", @"ur"]];
+        lead = [NSSet setWithArray:@[@"also", @"so", @"and", @"but", @"okay", @"ok", @"btw", @"wait", @"hey", @"oh",
+                                     @"haha", @"lol", @"well", @"anyway", @"then"]];
+    });
+    NSCharacterSet *stops = [NSCharacterSet characterSetWithCharactersInString:@".!\n"];
+    NSCharacterSet *notLetter = [[NSCharacterSet letterCharacterSet] invertedSet];
+    for (NSString *sentence in [body.lowercaseString componentsSeparatedByCharactersInSet:stops]) {
+        NSMutableArray<NSString *> *words = [NSMutableArray array];
+        for (NSString *w in [sentence componentsSeparatedByCharactersInSet:notLetter]) if (w.length) [words addObject:w];
+        NSUInteger k = 0;
+        while (k < 2 && k < words.count && [lead containsObject:words[k]]) k++;
+        if (words.count < k + 3) continue;                     // 'how was it' at the least
+        NSString *a = words[k], *b = words[k + 1];
+        if ([wh containsObject:a] && ([aux containsObject:b] || [b isEqualToString:@"s"] || [b isEqualToString:@"about"]))
+            return YES;                                        // what is, how was, what's, how about
+        if ([aux containsObject:a] && [subject containsObject:b]) return YES;      // are you, did it, is that
+    }
+    return NO;
+}
+
+// YES when one of these messages asks something: a question mark in its own words, not in a quote it carries, or a
+// sentence built as a question.
 static BOOL WMAsksSomething(NSArray<NSString *> *lines) {
     for (NSString *l in lines) {
         NSRange cut = [l rangeOfString:@"\"): "];
         NSString *body = cut.location != NSNotFound ? [l substringFromIndex:NSMaxRange(cut)] : l;
-        if ([body rangeOfString:@"?"].location != NSNotFound) return YES;
+        if ([body hasPrefix:@"ME: "]) body = [body substringFromIndex:4];
+        else if ([body hasPrefix:@"THEM: "]) body = [body substringFromIndex:6];
+        if ([body rangeOfString:@"?"].location != NSNotFound || WMBuiltAsQuestion(body)) return YES;
     }
     return NO;
 }
@@ -1512,7 +1547,9 @@ static NSString *const kWMQuestionHandedBack =
     @"- There is a question to ME in there. That is the question this style hands back: each of the three asks "
      "THEM that same question, about them, with charm. My own answer is given only if MY CONTEXT holds it: then "
      "every one of the three says it first, in a few words, and asks after it. Otherwise none of the three gives "
-     "an answer of mine and none is made up.\n";
+     "an answer of mine and none is made up. Asked back, it fits what they have already told me: where their "
+     "messages already answer it for them (what they had, where they went, what they thought), it builds on that "
+     "(is it their usual now, would they pick it again) instead of asking as if they had said nothing.\n";
 // 1.0.81: a question of taste gets a different believable answer in every reply here too. Told only to answer
 // playfully, Rizz and Banter gave the one dish she had named in four or five replies of five on a made-up chat, while
 // JustMe (told the plain way, below) gave five different ones.
@@ -1539,7 +1576,8 @@ static NSString *const kWMStandingFresh =
     @"- Whether these still need an answer is settled by what is said above under WHAT THE REPLY ANSWERS. A "
      "message that events have overtaken (a plan we have since carried out, a good night, a goodbye) is finished "
      "and gets no answer. One that is still live (something they wrote after we met, a question I never "
-     "answered) is answered inside my text.\n";
+     "answered) is answered inside my text. Lines of mine on the screen are my own words: never answer them, "
+     "and never say them again.\n";
 static NSString *const kWMQuestionMaybeStale =
     @"- There is a question in there. If it is still live, each of the three answers it in a few words, as me. "
      "If events have overtaken it (it was about getting to the date, or it belonged to last night), leave it.\n";
@@ -1579,7 +1617,8 @@ static NSString *const kWMWhoDidWhat =
     @"- Keep straight who did what. In their messages 'you' means ME and 'I' means THEM; in mine it is the other "
      "way round. Whatever they credit me with (I was right, I told them about it, I picked it, I did it) stays "
      "mine in every reply, and what they did stays theirs. A reply that hands my part back to them, saying THEY "
-     "were the one who was right or who found it, or that talks as if they did what I did, is wrong. So is one "
+     "were the one who was right or who found it, telling them they get to be smug about it, or talking as if "
+     "they did what I did, is wrong. So is one "
      "that turns something I did without them into something we did together, or has them along on it.\n";
 
 // Several messages of theirs in a row (1.0.84). On a made-up chat where she sent 'Okay wait, I just realised
@@ -1593,6 +1632,13 @@ static NSString *const kWMInARow =
      "and take it as told. A reply that asks them to share, spill or explain what they noticed, realised or meant, "
      "when a later message of theirs already says it, is wrong: it shows I did not read them.\n";
 
+// Asking her for what she has just told (1.0.95). On a made-up WhatsApp chat where she wrote that the spicy miso was
+// unreal, Icebreaker asked 'What did you get?', Real Talk 'I'd like to know what you went for' and Eloquence 'Which
+// bowl won your heart?', and ATS asked her usual order there after her first visit.
+static NSString *const kWMAlreadyTold =
+    @"- Never ask them for something their messages already tell (what they had, where they went, what they made "
+     "of it): a reply that does shows I did not read them, and is wrong.\n";
+
 // Reads the transcript the way WMOCR writes it: one message per line, "ME: ", "THEM: " or
 // "ME (replying to THEM's "..."): ". nil when no line carries a speaker.
 //   open     their messages after my last one (all of them when none of mine is on screen)
@@ -1600,12 +1646,21 @@ static NSString *const kWMInARow =
 //   skipped  when every message of mine after theirs is a quoted reply: those of their last run that none of my
 //            replies quotes (a quoted reply answers only the message it quotes)
 //   anyMine  at least one message of mine is on screen
+//   picked   the message I swiped to answer, "THEM: ..." or "ME: ...": WMOCR's PICKED line, shown over the box I
+//            type in (no message of its own)
 + (NSDictionary *)_standingOf:(NSString *)transcript {
     NSMutableArray<NSNumber *> *who = [NSMutableArray array];        // 1 me, 0 them
     NSMutableArray<NSString *> *text = [NSMutableArray array];       // each message as the transcript shows it
+    NSString *picked = nil;
     for (NSString *raw in [transcript componentsSeparatedByString:@"\n"]) {
         NSString *line = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
         if (line.length == 0) continue;
+        if ([line hasPrefix:@"PICKED ("]) {
+            NSRange r = [line rangeOfString:@"): "];
+            NSString *what = r.location != NSNotFound ? [line substringFromIndex:NSMaxRange(r)] : @"";
+            if ([what hasPrefix:@"ME: "] || [what hasPrefix:@"THEM: "]) picked = what;
+            continue;
+        }
         NSInteger w = -1;
         if ([line hasPrefix:@"ME: "] || [line hasPrefix:@"ME (replying to "]) w = 1;
         else if ([line hasPrefix:@"THEM: "] || [line hasPrefix:@"THEM (replying to "]) w = 0;
@@ -1661,8 +1716,10 @@ static NSString *const kWMInARow =
             }
         }
     }
-    return @{ @"last": lastMe == n - 1 ? @"me" : @"them", @"open": open, @"mine": mine, @"skipped": skipped,
-              @"anyMine": @(lastMe >= 0) };
+    NSMutableDictionary *out = [@{ @"last": lastMe == n - 1 ? @"me" : @"them", @"open": open, @"mine": mine,
+                                   @"skipped": skipped, @"anyMine": @(lastMe >= 0) } mutableCopy];
+    if (picked) out[@"picked"] = picked;
+    return out;
 }
 
 // `plain`: the vibe is a serious one, so a question to me is never met with a playful way out.
@@ -1675,6 +1732,8 @@ static NSString *const kWMInARow =
     NSDictionary *st = transcript.length ? [self _standingOf:transcript] : nil;
     if (!st) return nil;
     NSArray<NSString *> *open = st[@"open"], *mine = st[@"mine"], *skipped = st[@"skipped"];
+    NSString *picked = st[@"picked"];
+    BOOL pickedTheirs = [picked hasPrefix:@"THEM: "], pickedMine = [picked hasPrefix:@"ME: "];
     BOOL fresh = (use == WMStandingUseFresh), quiet = (use == WMStandingUseQuiet);
     NSString *question = fresh ? kWMQuestionMaybeStale
         : quiet ? @""
@@ -1694,34 +1753,57 @@ static NSString *const kWMInARow =
         : @"My phone reads only the words inside the bubbles: a photo, a sticker, a voice note or a message that "
            "is only emoji is missing from this list. Where a screenshot plainly shows otherwise, the screenshot "
            "wins):\n"];
+    // The message I swiped to answer (1.0.95). Picked by hand, it is answered whatever the style says of older
+    // messages, and a question in it is mine to answer as in any chat.
+    if (pickedTheirs) {
+        [s appendFormat:@"- I swiped to reply to one message of theirs, so the app shows it over the box I type in "
+                         "(the PICKED line: not a new message, they did not send it again):\n  %@\n- That is the "
+                         "message every reply answers, even if it is not their latest, inside whatever this style "
+                         "writes. The rest below is what else is on the screen.\n", picked];
+        if (WMAsksSomething(@[picked]))
+            [s appendString:handBack ? kWMQuestionHandedBack
+                           : [kWMQuestionToMe stringByAppendingString:plain ? kWMUnknownPlain : kWMUnknownPlayful]];
+    } else if (pickedMine) {
+        [s appendFormat:@"- I swiped to reply to a message of MY OWN, so the app shows it over the box I type in (the "
+                         "PICKED line: my words, not theirs, and not a new message):\n  %@\n- Every reply comes back "
+                         "to that message of mine: it adds to it, follows it up or asks it again in new words, as me, "
+                         "and still answers whatever of theirs is open. It is never answered as if they had said "
+                         "it.\n", picked];
+    }
+    NSString *pickedOver = @"- These are background to the picked message above, unless they add to it.\n";
     if (open.count > 0 && [st[@"anyMine"] boolValue]) {
         [s appendFormat:@"- They spoke last. After my last message they sent %lu message%@ that I have not "
                          "answered yet:\n%@", (unsigned long)open.count, open.count == 1 ? @"" : @"s",
                          WMQuoteLines(open, 4)];
-        [s appendString:fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
+        [s appendString:pickedTheirs ? pickedOver : fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
                        : @"- That is what my reply answers (when there are several, everything still open in one "
                           "natural reply, the latest above all). Whatever came before my last message is "
                           "background, already dealt with.\n"];
         if (open.count > 1) [s appendString:kWMInARow];
-        if (WMAsksSomething(open)) [s appendString:question];
+        if (!pickedTheirs && WMAsksSomething(open)) [s appendString:question];
+        [s appendString:kWMAlreadyTold];
     } else if (open.count > 0) {
         [s appendFormat:@"- No message of mine is on the screen. Their latest:\n%@", WMQuoteLines(open, 3)];
-        [s appendString:fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
+        [s appendString:pickedTheirs ? pickedOver : fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
                        : @"- If this is a chat, my reply answers these, the last one above all.\n"];
         if (open.count > 1) [s appendString:kWMInARow];
-        if (handBack && WMAsksSomething(open)) [s appendString:question];      // her first message asks me something
+        if (!pickedTheirs && handBack && WMAsksSomething(open)) [s appendString:question];   // her first message asks me something
     } else if (skipped.count > 0) {
         [s appendFormat:@"- I spoke last, with quoted replies. A quoted reply answers only the message it quotes, "
                          "and I did not quote these of theirs, so they may still be open:\n%@",
                          WMQuoteLines(skipped, 3)];
-        [s appendString:fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
+        [s appendString:pickedTheirs ? pickedOver : fresh ? kWMStandingFresh : quiet ? kWMStandingQuiet
                        : @"- If they are still unanswered, my reply answers them, not the message I already "
                           "replied to. If my replies did cover them, write my natural next message instead.\n"];
-        if (WMAsksSomething(skipped)) [s appendString:question];
+        if (!pickedTheirs && WMAsksSomething(skipped)) [s appendString:question];
     } else {
         [s appendFormat:@"- I spoke last. My latest, already sent (these are MY words; they did not say them, so "
                          "never react to them as if they had):\n%@", WMQuoteLines(mine, 3)];
-        if (use == WMStandingUseChase) {
+        if (pickedTheirs) {
+            [s appendString:@"- Nothing of theirs comes after it, but I picked a message of theirs to answer all the "
+                             "same (above): every reply answers that one, picked up lightly, and never repeats or "
+                             "answers these lines of mine.\n"];
+        } else if (use == WMStandingUseChase) {
             [s appendString:@"- Nothing of theirs comes after it. Whatever I asked for or they promised earlier is "
                              "still outstanding: my new message returns to it in new words (never the same "
                              "sentence again) and makes it easy to answer.\n"];
@@ -1757,7 +1839,8 @@ static NSString *const kWMInARow =
     switch (mode) {
         case WMReplyModeIcebreaker: case WMReplyModePhotoOpener:     // framed as her profile further up
         case WMReplyModeMatchMe:
-            return nil;
+            if (![WMApps currentIsMessaging]) return nil;
+            break;                                                    // WhatsApp and the like: always a chat
         case WMReplyModePhoneConvo: case WMReplyModeHilarify:
             // Call notes and stand-up bits answer no message, but they do draw on the chat: what she told me
             // must come from HER bubbles. Up to 1.0.65 these two were told nothing about whose words are whose.
@@ -1803,11 +1886,12 @@ static NSString *const kWMInARow =
     } else if (mode == WMReplyModeGreetings) {
         use = WMStandingUseFresh;
         [t appendString:
-         @"WHAT THE REPLY ANSWERS: nothing. This is a greeting for this hour of the day, a fresh touch and not the "
-          "next line of an earlier conversation. A good night, a goodbye or a closing line from earlier is finished: "
-          "never answer it now. If a real question of theirs is still unanswered, answer it inside the greeting in a "
-          "few words. Otherwise the chat is read only to know how close we are, what she has on and what we "
-          "talked about. On a profile "
+         @"WHAT THE REPLY ANSWERS: a greeting for this hour of the day, a fresh touch and not the next line of an "
+          "earlier conversation. A good night, a goodbye or a closing line from earlier is finished: never answer it "
+          "now. But when they spoke last and what they sent is still live (a question, news, anything that waits "
+          "for my word), every reply answers it first, in a few words, as me, and then greets: a greeting that walks "
+          "past a live message of theirs is wrong. Otherwise nothing in the chat is answered, and it is read only to "
+          "know how close we are, what she has on and what we talked about. On a profile "
           "there is no chat: write the greeting as my first message.\n"];
     } else if (mode == WMReplyModeStoryReply) {
         [t appendString:
@@ -1901,7 +1985,10 @@ static NSString *const kWMInARow =
         kind == WMAppKindDating ? @" (a dating app: keep it engaging, confident and "
                                    "respectful, and keep the conversation going)" : @""];
 
-    if (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe) {
+    // In an app that only ever shows chats (WhatsApp, Telegram, Messages) the profile vibes read a chat (1.0.95).
+    BOOL profileVibe = (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe)
+                    && ![WMApps currentIsMessaging];
+    if (profileVibe) {
         [p appendString:@"WHAT THIS IS: her DATING PROFILE, captured top to bottom (photos, "
                          "prompt answers, bio, interests) — NOT a conversation. There are no "
                          "messages from me, and no left/right bubbles. Ignore the chat-layout "
@@ -2363,6 +2450,7 @@ static NSString *const kWMInARow =
     NSMutableString *o = [NSMutableString string];
     NSInteger askedFor = gWMReplyCount;          // the checks below read the prompt as written for three
     gWMReplyCount = 0;
+    [WMApps setTestFrontApp:@"com.apple.Preferences"];   // as if Settings were in front, whatever app really is
     __block NSInteger bad = 0;
     void (^check)(NSString *, BOOL) = ^(NSString *name, BOOL ok) {
         if (!ok) bad++;
@@ -2370,7 +2458,7 @@ static NSString *const kWMInARow =
     };
 
     // every vibe: a name, an emoji, a brief, and the block that says which message the reply answers
-    NSString *chat = @"THEM: are you free on friday\nME: I think so\nTHEM: good. where should we go";
+    NSString *chat = @"THEM: are you free on friday\nME: I think so\nTHEM: good. somewhere quiet this time";
     NSInteger named = 0, briefed = 0, targeted = 0;
     for (NSInteger m = 0; m < WMReplyModeCount; m++) {
         WMReplyMode mode = (WMReplyMode)m;
@@ -2462,6 +2550,27 @@ static NSString *const kWMInARow =
     check(@"my own question still waiting is not answered for them",
           [s containsString:@"I spoke last"] && [s containsString:@"My last message asked THEM something"]
           && ![s containsString:@"There is a question to ME"]);
+    // 1.0.95: the fast reader turned many a question mark into a full stop; a sentence built as a question counts
+    s = [self standingForTranscript:@"ME: Sunday was mostly cricket\nTHEM: Haha sounds ideal\n"
+                                     "THEM: What is your idea of a perfect Sunday."];
+    NSString *s2 = [self standingForTranscript:@"ME: trip was long\nTHEM: Also are you free on Saturday."];
+    NSString *s3 = [self standingForTranscript:@"ME: made it home\nTHEM: What a day.\nTHEM: How lovely."];
+    check(@"a question that lost its mark to the reader is still a question; an exclamation is not",
+          [s containsString:@"There is a question to ME"] && [s2 containsString:@"There is a question to ME"]
+          && ![s3 containsString:@"There is a question to ME"]);
+    // 1.0.95: the message I swiped to answer (WMOCR's PICKED line) is no message of hers, and it is the one answered
+    s = [self standingForTranscript:@"THEM: okay so I finally tried that ramen place\nME: and?\nTHEM: you were right\n"
+                                     "THEM: what do you usually order there?\n"
+                                     "PICKED (shown over the box I type in, not a new message): THEM: okay so I finally tried that ramen place"];
+    check(@"the message I swiped to answer is the one every reply answers, and is not a new message of theirs",
+          [s containsString:@"I swiped to reply to one message of theirs"] && [s containsString:@"they sent 2 messages that"]
+          && [s containsString:@"These are background to the picked message above"]
+          && ![s containsString:@"That is what my reply answers"] && ![s containsString:@"  THEM: PICKED"]);
+    s = [self standingForTranscript:@"THEM: i am more of a mountains person\nME: respect\nME: ever done a sunrise trek?\n"
+                                     "PICKED (shown over the box I type in, not a new message): ME: ever done a sunrise trek?"];
+    check(@"my own message picked to answer stays mine and I still spoke last",
+          [s containsString:@"I swiped to reply to a message of MY OWN"] && [s containsString:@"I spoke last"]
+          && [s containsString:@"My last message asked THEM something"]);
     s = [self standingForTranscript:@"THEM: hello there\nTHEM: anyone home"];
     check(@"none of my messages on screen is said so", [s containsString:@"No message of mine"]);
     s = [self standingForTranscript:@"THEM: first part\nand its second line\nME: ok"];
@@ -2612,7 +2721,7 @@ static NSString *const kWMInARow =
           && [greetBrief containsString:@"EVENING:"] && [greetBrief containsString:@"NIGHT:"]
           && [greetBrief containsString:@"KEEP IT SMALL"] && [greetBrief containsString:@"RIGHT NOW ON MY PHONE above"]);
     check(@"Greetings is told the time, answers no old message, has no craft block and its own lengths",
-          [greet containsString:@"RIGHT NOW ON MY PHONE: "] && [greet containsString:@"WHAT THE REPLY ANSWERS: nothing"]
+          [greet containsString:@"RIGHT NOW ON MY PHONE: "] && [greet containsString:@"a greeting that walks past a live message of theirs is wrong"]
           && ![greet containsString:@"That is what my reply answers"] && ![greet containsString:@"all three answer the same message"]
           && ![greet containsString:@"CRAFT (on top of the style above"]
           && [greet containsString:@"LENGTH: SHORT. One or two short sentences, at most 100 characters counting the emoji"]
@@ -2771,7 +2880,8 @@ static NSString *const kWMInARow =
                                       hasImages:NO canSearch:NO];
     NSString *opener3 = [self userPromptForMode:WMReplyModePhotoOpener length:WMReplyLengthShort context:@"" transcript:@""
                                       hasImages:YES canSearch:NO];
-    // A question to me counts only with a question mark in it (WMAsksSomething), which `chat` above does not have.
+    // A question to me counts with a question mark in it, or a sentence built as one (WMAsksSomething): `chat` above
+    // has neither.
     NSString *asks = @"THEM: tried the ramen place you told me about\nME: and?\nTHEM: so good. what do you usually order there?";
     NSString *rizzAsks = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asks
                                        hasImages:NO canSearch:NO];
@@ -2832,6 +2942,18 @@ static NSString *const kWMInARow =
            "not even as a boring answer); what I did alone is never made something we did together",
           [rizzAsks containsString:@"gets no answer that could pass for true: no real job, place or story, not even as a boring answer"]
           && ![rizzAsks containsString:@"but answer."] && [kWMWhoDidWhat containsString:@"something I did without them into something we did together"]);
+    // 1.0.95: in an app that only ever shows chats, the profile vibes read the chat as a chat
+    [WMApps setTestFrontApp:@"net.whatsapp.WhatsApp"];
+    NSString *matchChat = [self userPromptForMode:WMReplyModeMatchMe length:WMReplyLengthShort context:@"" transcript:asks
+                                        hasImages:YES canSearch:NO];
+    NSString *iceChat = [self userPromptForMode:WMReplyModeIcebreaker length:WMReplyLengthShort context:@""
+                                     transcript:asks hasImages:YES canSearch:NO];
+    [WMApps setTestFrontApp:@"com.apple.Preferences"];
+    check(@"in WhatsApp the profile vibes read a chat as a chat: who said what, what is open, never her profile",
+          [matchChat containsString:@"WHERE THE CHAT STANDS"] && [matchChat containsString:@"There is a question to ME"]
+          && ![matchChat containsString:@"HER PROFILE TEXT"] && ![matchChat containsString:@"WHAT THIS IS: her DATING PROFILE"]
+          && [iceChat containsString:@"Keep straight who did what"] && [iceChat containsString:@"APP: WhatsApp"]
+          && [matchChat containsString:kWMAlreadyTold]);
     check(@"every chat is told to keep straight who did what (her 'you' is me), a profile is not",
           [banter3 containsString:@"Keep straight who did what"] && [three containsString:@"Keep straight who did what"]
           && [[self standingForTranscript:@"THEM: you were right\nME: told you"] hasSuffix:kWMWhoDidWhat]
@@ -2867,6 +2989,7 @@ static NSString *const kWMInARow =
           && ![bolder5 containsString:@"The FOURTH"]
           && gWMRefine == nil);
     gWMReplyCount = askedFor;
+    [WMApps setTestFrontApp:nil];
 
     [o insertString:[NSString stringWithFormat:@"vibes: %ld in all, %ld named, %ld with a brief, %ld told what to "
                      "answer, %ld checks failed\n", (long)WMReplyModeCount, (long)named, (long)briefed,

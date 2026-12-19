@@ -7,6 +7,9 @@
 
 @implementation WMApps
 
+static NSString *gWMTestFront;      // self-test only: the app a made-up chat is drawn in (WPSelfTest gen app=...)
++ (void)setTestFrontApp:(NSString *)bundleID { gWMTestFront = [bundleID copy]; }
+
 + (NSSet<NSString *> *)_chatApps {
     static NSSet *s;
     static dispatch_once_t once;
@@ -99,14 +102,34 @@
 // Hinge count as "not a dating app" (no auto-scroll) and every prompt said "APP: SpringBoard" (before 1.0.43).
 + (BOOL)_inSpringBoard { return [[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"]; }
 
+// The app the prompt is for: the self-test's stand-in, the app SpringBoard has in front, or this app itself (only
+// real apps, never extensions: keyboards, share sheets, widgets).
++ (NSString *)_frontID {
+    if (gWMTestFront.length) return gWMTestFront;
+    if ([self _inSpringBoard]) return [WPHost frontmostBundleID];
+    if (![[NSBundle mainBundle].bundlePath hasSuffix:@".app"]) return nil;
+    return [NSBundle mainBundle].bundleIdentifier;
+}
+
 + (WMAppKind)currentKind {
-    if ([self _inSpringBoard]) return [self kindForBundleID:[WPHost frontmostBundleID]];
-    // only real apps, never extensions (keyboards, share sheets, widgets)
-    if (![[NSBundle mainBundle].bundlePath hasSuffix:@".app"]) return WMAppKindNone;
-    return [self kindForBundleID:[NSBundle mainBundle].bundleIdentifier];
+    return [self kindForBundleID:[self _frontID]];
+}
+
+// Apps that only ever show chats: no dating profile is ever on their screen. The profile vibes read what is there as
+// a chat in them (1.0.95: in a made-up WhatsApp chat, MatchME took my own lines for her profile and praised her for
+// my sunrise trip, and Photo Opener wrote of 'her spicy miso' in the third person).
++ (BOOL)currentIsMessaging {
+    NSString *b = [self _frontID].lowercaseString;
+    if (b.length == 0) return NO;
+    for (NSString *t in @[@"whatsapp", @"telegra", @"org.whispersystems.signal", @"com.apple.mobilesms",
+                          @"com.facebook.messenger", @"com.viber", @"com.tencent.xin", @"jp.naver.line"])
+        if ([b containsString:t]) return YES;
+    return NO;
 }
 
 + (NSString *)currentAppName {
+    if (gWMTestFront.length)
+        return [gWMTestFront.lowercaseString containsString:@"whatsapp"] ? @"WhatsApp" : gWMTestFront;
     if ([self _inSpringBoard]) {
         NSString *name = [WPHost frontmostAppName];
         if (name.length) return name;

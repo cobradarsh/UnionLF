@@ -14,7 +14,8 @@
 #import <objc/runtime.h>
 
 // QuoteName: the contact's name (or 'You') that WhatsApp-style apps print above a quoted message.
-typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNotice, WMSpeakerQuoteName };
+// Bar: the message I swiped to answer, shown in a bar over the box I type in (never a message of its own).
+typedef NS_ENUM(NSInteger, WMSpeaker) { WMSpeakerThem, WMSpeakerMe, WMSpeakerNotice, WMSpeakerQuoteName, WMSpeakerBar };
 
 static NSMutableString *gWMDebug;     // see setDebugSink:
 
@@ -691,14 +692,64 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
         if (!owned) noWords[@(i)] = @(x1 > 0.86 ? WMSpeakerMe : WMSpeakerThem);
     }
 
+    // ── pass 2c: the message I swiped to answer ──────────
+    // Swiping a message to answer it (WhatsApp) shows the start of it in a bar over the box I type in: the name
+    // ('You' for my own words) over the quoted words (Instagram: 'Replying to ...'). Read as chat, the bar became a
+    // new message of theirs at the very end: an older message of hers came out as her newest, and every reply
+    // answered it as if she had just sent it (1.0.95, made-up WhatsApp chats). A quote INSIDE a bubble has that
+    // bubble's own words under it, starting further out to the side, with the bubble's time; the bar has nothing
+    // under it but its quoted words, right under the name, and no time.
+    NSDictionary *bar = nil;
+    NSInteger barAt = -1;
+    for (NSInteger i = n - 1; i >= 0 && i >= n - 6; i--) {
+        NSString *lc = [[lines[(NSUInteger)i][@"t"] lowercaseString]
+                        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if ([who[(NSUInteger)i] integerValue] == WMSpeakerQuoteName || [lc hasPrefix:@"replying to "]) { barAt = i; break; }
+    }
+    if (barAt >= 0) {
+        NSDictionary *head = lines[(NSUInteger)barAt];
+        CGFloat x = [head[@"minX"] doubleValue], prev = [head[@"top"] doubleValue];
+        NSMutableArray<NSNumber *> *quoted = [NSMutableArray array];
+        BOOL isBar = YES;
+        for (NSInteger j = barAt + 1; j < n && isBar; j++) {
+            NSDictionary *ln = lines[(NSUInteger)j];
+            WMSpeaker w = (WMSpeaker)[who[(NSUInteger)j] integerValue];
+            CGFloat top = [ln[@"top"] doubleValue];
+            if ([self _isTimeOnly:ln[@"t"]] || noWords[@(j)] != nil) { isBar = NO; break; }   // a time: a bubble
+            if (w == WMSpeakerNotice) continue;                                         // the bar's X, a stray mark
+            if ((w != WMSpeakerMe && w != WMSpeakerThem) || quoted.count >= 3 || top - prev >= 1.9 * lineH
+                || fabs([ln[@"minX"] doubleValue] - x) > 0.008) { isBar = NO; break; }
+            for (NSDictionary *row in timeRows)
+                if (fabs([row[@"top"] doubleValue] - top) < 0.015) isBar = NO;          // a time on its row
+            if (!isBar) break;
+            [quoted addObject:@(j)];
+            prev = top;
+        }
+        if (isBar && quoted.count) {
+            NSMutableArray<NSString *> *said = [NSMutableArray array];
+            for (NSNumber *j in quoted) {
+                [said addObject:texts[j.unsignedIntegerValue]];
+                who[j.unsignedIntegerValue] = @(WMSpeakerBar);
+            }
+            who[(NSUInteger)barAt] = @(WMSpeakerBar);
+            NSString *lc = [[head[@"t"] lowercaseString]
+                            stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            BOOL mine = [lc isEqualToString:@"you"] || [lc isEqualToString:@"replying to you"]
+                     || [lc isEqualToString:@"replying to yourself"];
+            // Which side: the bubble on the screen it quotes decides (WMOCR readFrames); this is the fallback.
+            bar = @{ @"bar": @YES, @"who": @(mine ? WMSpeakerMe : WMSpeakerThem),
+                     @"t": [said componentsJoinedByString:@" "] };
+        }
+    }
+
     if (gWMDebug) {
-        NSArray *names = @[@"THEM", @"ME", @"NOTICE", @"QNAME"];
+        NSArray *names = @[@"THEM", @"ME", @"NOTICE", @"QNAME", @"BAR"];
         for (NSInteger i = 0; i < n; i++) {
             NSNumber *blank = noWords[@(i)];
             [gWMDebug appendFormat:@"  y%.3f-%.3f x%.3f-%.3f %-6s | %@\n", [lines[i][@"top"] doubleValue],
              [lines[i][@"bottom"] doubleValue], [lines[i][@"minX"] doubleValue], [lines[i][@"maxX"] doubleValue],
              blank ? (blank.integerValue == WMSpeakerMe ? "ME*" : "THEM*")
-                   : [names[MIN((NSUInteger)[who[i] integerValue], (NSUInteger)3)] UTF8String], lines[i][@"t"]];
+                   : [names[MIN((NSUInteger)[who[i] integerValue], (NSUInteger)4)] UTF8String], lines[i][@"t"]];
         }
     }
 
@@ -733,6 +784,7 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
         }
         cur[@"top"] = ln[@"top"];                          // of its last line so far
     }
+    if (bar) [msgs addObject:bar];                         // last, and taken off again before screens are joined
     return msgs;
 }
 
@@ -944,6 +996,15 @@ static NSUInteger WMOverlap(NSArray<NSDictionary *> *above, NSArray<NSString *> 
             });
         }
         dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+        // The bar over the box (what I swiped to answer) is no message: it comes off each screen before the screens
+        // are compared and joined. Every screen of a capture shows it, so any one of them will do.
+        NSDictionary *bar = nil;
+        for (NSUInteger i = 0; i < n; i++) {
+            NSArray *msgs = perFrame[i];
+            if (![msgs.lastObject[@"bar"] boolValue]) continue;
+            bar = msgs.lastObject;
+            perFrame[i] = [msgs subarrayWithRange:NSMakeRange(0, msgs.count - 1)];
+        }
         NSMutableArray<NSArray<NSString *> *> *boiled = [NSMutableArray arrayWithCapacity:n];
         for (NSArray *msgs in perFrame) [boiled addObject:WMBoiled(msgs)];
 
@@ -995,6 +1056,25 @@ static NSUInteger WMOverlap(NSArray<NSDictionary *> *above, NSArray<NSString *> 
         // keep the latest 40 messages to bound cost
         NSArray *tail = out.count > 40 ? [out subarrayWithRange:NSMakeRange(out.count - 40, 40)] : out;
         NSString *t = tail.count ? [tail componentsJoinedByString:@"\n"] : nil;
+        if (bar && t.length) {
+            // The bubble it quotes, when it is on the screen, says whose it is and what it says in full (the bar
+            // shows only the start of it): the latest one that begins with the bar's words.
+            NSString *said = bar[@"t"], *saidN = [self _norm:said];
+            NSNumber *side = bar[@"who"];
+            if (saidN.length >= 6)
+                for (NSInteger k = (NSInteger)all.count - 1; k >= 0; k--) {
+                    NSDictionary *m = all[(NSUInteger)k];
+                    if ([m[@"blank"] boolValue] || ![allN[(NSUInteger)k] hasPrefix:saidN]) continue;
+                    said = m[@"t"];
+                    side = m[@"who"];
+                    break;
+                }
+            if (said.length > 160)
+                said = [[said substringWithRange:[said rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 160)]]
+                        stringByAppendingString:@"…"];
+            t = [t stringByAppendingFormat:@"\nPICKED (shown over the box I type in, not a new message): %@: %@",
+                 side.integerValue == WMSpeakerMe ? @"ME" : @"THEM", said];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{ done(t, tail.count, ordered); });
     });
 }
