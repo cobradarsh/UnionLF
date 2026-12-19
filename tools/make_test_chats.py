@@ -659,13 +659,20 @@ def main():
         return
     expected, tops = {}, []
     if which == "whatsapp":
+        picked = {}
         for name, msgs, kb, extra in whatsapp_set():
             img, shown, kb_top, box_top = render("whatsapp", "Maya", msgs, kb=kb, extra=extra)
             img.save(os.path.join(out, name + ".png"))
             expected[name + ".png"] = shown
             tops.append("%s.png %.4f" % (name, kb_top))
+            if extra.get("reply_bar"):          # what the PICKED line must say: the whole message the bar quotes
+                bar_name, words = extra["reply_bar"]
+                whole = next(m for m in reversed(shown) if m["text"].startswith(words))
+                picked[name + ".png"] = "%s: %s" % ("ME" if bar_name == "You" else "THEM", whole["text"])
         with io.open(os.path.join(out, "expected.json"), "w", encoding="utf-8") as f:
             json.dump(expected, f, ensure_ascii=False, indent=1)
+        with io.open(os.path.join(out, "picked.json"), "w", encoding="utf-8") as f:
+            json.dump(picked, f, ensure_ascii=False, indent=1)
         with io.open(os.path.join(out, "keyboard.txt"), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(tops) + "\n")
         print(len(expected), "pictures in", out)

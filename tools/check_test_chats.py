@@ -11,7 +11,11 @@ messages of theirs are open.
 A bubble with no words in it (emoji only) cannot be read. Where the app prints a time in every bubble the reader
 still knows the bubble is there and writes "[a bubble my phone could not read ...]" for it: that counts as right.
 Where nothing gives the bubble away it is missing from the transcript: counted apart, as a known limit (the
-prompt tells a model that sees the screenshot to look for exactly that)."""
+prompt tells a model that sees the screenshot to look for exactly that).
+
+The bar over the box that shows what I swiped to answer is no message: the reader writes it on a PICKED line of its
+own. picked.json beside expected.json (the whatsapp set) says which pictures have one and what it must say; on any
+other picture a PICKED line is wrong."""
 import difflib, io, json, re, sys
 
 
@@ -33,7 +37,8 @@ def cut_short(drawn, read):
 
 
 def parse(path):
-    out, name, lines, part = {}, None, [], 0
+    """{picture: its messages}, {picture: what its PICKED line says, as "WHO: words"}"""
+    out, picked, name, lines, part = {}, {}, None, [], 0
     for raw in io.open(path, encoding="utf-8", errors="replace").read().split("\n"):
         m = re.match(r"=== (\S+) \((\d+) messages\)", raw)
         if m:
@@ -43,13 +48,16 @@ def parse(path):
         if raw.startswith("--- "):
             part += 1
             continue
+        if name and part == 0 and raw.startswith("PICKED ("):
+            picked[name] = raw.split("): ", 1)[1] if "): " in raw else raw
+            continue
         if name and part == 0 and raw.strip():
             m = re.match(r"(ME|THEM)(?: \(replying to [^)]*\))?: (.*)", raw)
             if m:
                 lines.append({"who": m.group(1), "text": m.group(2)})
             elif lines:
                 lines[-1]["text"] += " " + raw.strip()
-    return out
+    return out, picked
 
 
 def tail(msgs):
@@ -119,7 +127,11 @@ def main():
     if sys.argv[1] == "--sets":
         return check_sets(sys.argv[2], sys.argv[3])
     want_all = json.load(io.open(sys.argv[1] + "/expected.json", encoding="utf-8"))
-    got_all = parse(sys.argv[2])
+    got_all, got_picked = parse(sys.argv[2])
+    try:
+        want_picked = json.load(io.open(sys.argv[1] + "/picked.json", encoding="utf-8"))
+    except OSError:
+        want_picked = {}
     verbose = "-v" in sys.argv
     bad, limits = 0, 0
     for name in sorted(want_all):
@@ -152,6 +164,15 @@ def main():
             for w, g in zip(want, got):
                 if readable(w) and cut_short(w["text"], g["text"]):
                     problems.append("words lost: drawn %r, read %r" % (w["text"], g["text"]))
+        wp, gp = want_picked.get(name), got_picked.get(name)
+        if wp and not gp:
+            problems.append("the bar over the box (%s) was not read as what I swiped to answer" % wp)
+        elif gp and not wp:
+            problems.append("a PICKED line where nothing was swiped: %s" % gp)
+        elif wp and (wp.split(":")[0] != gp.split(":")[0] or cut_short(wp.split(": ", 1)[1], gp.split(": ", 1)[1])):
+            problems.append("PICKED says %r, should say %r" % (gp, wp))
+        elif wp and verbose:
+            print("          picked: %s" % gp)
         if problems:
             bad += 1
         elif limit:
