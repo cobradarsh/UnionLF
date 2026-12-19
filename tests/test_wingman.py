@@ -1061,9 +1061,12 @@ check("1.0.82: the prompt names the replies already shown and asks for other ope
       (True, True, True, False, True, True, True, 1, 1, 1, True))
 # 1.0.84: messages of theirs in a row read as one thought; Rizz's fifth likes what is hers
 _in_a_row = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _prompts.split("static NSString *const kWMInARow =")[1].split(";\n")[0]))
-check("1.0.84: several open messages of theirs are read as one thought (an announcing one is told by the next), in both "
+check("1.0.84/1.0.85: several open messages of theirs are read as one thought (an announcing one is told by the next; "
+      "asking for it is named as wrong), in both "
       "places a standing lists their open messages; Rizz's fifth likes something she said or did, never a thing of mine",
-      ("a message that only announces something" in _in_a_row, "never ask them for what a later message of theirs already says" in _in_a_row,
+      ("a message that only announces something" in _in_a_row,
+       "A reply that asks them to share, spill or explain what they noticed, realised or meant, when a later message of "
+       "theirs already says it, is wrong" in _in_a_row,
        _prompts.count("if (open.count > 1) [s appendString:kWMInARow];"),
        bool(re.search(r"[\u2013\u2014%]|and none ", _in_a_row)) or "-" in _in_a_row[2:],
        "never a thing of mine (my trip, my plan, my pick)" in "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', _extra_fn.split("case WMReplyModeRizz:")[1].split("default:")[0]))),

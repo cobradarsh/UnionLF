@@ -1519,11 +1519,14 @@ static NSString *const kWMWhoDidWhat =
 
 // Several messages of theirs in a row (1.0.84). On a made-up chat where she sent 'Okay wait, I just realised
 // something', then that she has no idea what I do for work, then asked what I do, 7 of 15 replies asked her to share
-// the realisation her next message had already told.
+// the realisation her next message had already told. 1.0.85: told only never to ask for it, Rizz still did in one
+// run of three ('Mostly legal. Mostly. Your realisation first.'): the wrong reply is now named, as for my own open
+// question (kWMMyQuestionOpen), which is what worked there.
 static NSString *const kWMInARow =
     @"- Their messages in a row can be one thought cut into pieces: a message that only announces something (news, "
-     "a confession, something they noticed) is explained by the messages after it. Read them together and take it "
-     "as told: never ask them for what a later message of theirs already says.\n";
+     "a confession, something they noticed or realised) is explained by the messages after it. Read them together "
+     "and take it as told. A reply that asks them to share, spill or explain what they noticed, realised or meant, "
+     "when a later message of theirs already says it, is wrong: it shows I did not read them.\n";
 
 // Reads the transcript the way WMOCR writes it: one message per line, "ME: ", "THEM: " or
 // "ME (replying to THEM's "..."): ". nil when no line carries a speaker.
