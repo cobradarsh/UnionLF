@@ -137,6 +137,45 @@ static NSString *WAKeyboardsFromApps(void) {
 
 @end
 
+// ── 10. the typing keyboard (1.0.15), typing into a made-up text box ──
+NSArray<NSString *> *WASelfTestDecode(WAKeys *keys, NSString *word, uint32_t seed, double noise);   // WAKeys.m
+
+@interface WAFakeBox : NSObject <WAKeyboardHost>
+@property (nonatomic, strong) NSMutableString *text;
+@property (nonatomic, strong) UITextField *traits;
+@property (nonatomic) CGFloat height;
+@end
+
+@implementation WAFakeBox
+- (instancetype)init {
+    if ((self = [super init])) {
+        _text = [NSMutableString string];
+        _traits = [UITextField new];
+        _traits.autocapitalizationType = UITextAutocapitalizationTypeSentences;
+    }
+    return self;
+}
+- (void)panelInsert:(NSString *)t { if (t.length) [_text appendString:t]; }
+- (void)panelDeleteBackward {
+    if (_text.length) [_text deleteCharactersInRange:[_text rangeOfComposedCharacterSequenceAtIndex:_text.length - 1]];
+}
+- (void)panelReturn { [_text appendString:@"\n"]; }
+- (NSString *)panelDraft { return [_text copy]; }
+- (void)panelNextKeyboard {}
+- (BOOL)panelHasFullAccess { return NO; }
+- (NSString *)keyboardContextAfter { return @""; }
+- (void)keyboardMoveCursor:(NSInteger)offset {}
+- (id<UITextInputTraits>)keyboardTraits { return _traits; }
+- (void)keyboardWantsHeight:(CGFloat)h { _height = h; }
+- (BOOL)keyboardNeedsGlobe { return NO; }
+- (void)keyboardGlobe {}
+- (void)keyboardClick {}
+// a made-up Text Replacement and a made-up contact name, as iOS would hand them over
+- (void)keyboardLexicon:(void (^)(NSDictionary<NSString *, NSString *> *, NSArray<NSString *> *))done {
+    done(@{ @"omw": @"On my way!" }, @[ @"Zarvika" ]);
+}
+@end
+
 @implementation WASelfTest
 
 + (void)run {
@@ -153,6 +192,126 @@ static NSString *WAKeyboardsFromApps(void) {
             encoding:NSUTF8StringEncoding error:NULL];
 }
 
+// 10. The keyboard's letters: the word list, corrections, swipes read back, and typing through a made-up box.
++ (void)_typing:(NSMutableString *)o check:(void (^)(NSString *, BOOL))check {
+    WAWords *words = [WAWords shared];
+    BOOL loaded = [words waitUntilLoaded];
+    [o appendFormat:@"10. the typing keyboard: %@\n", [words note]];
+    check(@"the word list is inside the keyboard and loads", loaded);
+    if (!loaded) return;
+    check(@"it holds tens of thousands of words", [words count] >= 50000);
+    check(@"chat words and Hinglish are words", [words isWord:@"lol"] && [words isWord:@"yaar"] && [words isWord:@"nahi"]);
+
+    CGSize screen = [UIScreen mainScreen].bounds.size;
+    CGFloat W = MIN(screen.width, screen.height);
+    WAFakeBox *box = [WAFakeBox new];
+    WAKeyboard *kb = [[WAKeyboard alloc] initWithHost:box];
+    kb.frame = CGRectMake(0, 0, W, [WAKeys heightForWidth:W]);
+    [kb keyboardWillAppear];
+    [kb layoutIfNeeded];
+    WAKeys *keys = kb.keys;
+    [keys layoutIfNeeded];
+    WAKeyGeom g = keys.geometry;
+    [o appendFormat:@"   the letters: %.0f x %.0f points, keys %.0f apart\n", W, box.height, g.pitchX];
+    check(@"the letters open first, at their own height", !kb.showingVibes && box.height == [WAKeys heightForWidth:W]);
+    check(@"q to p spans the width", g.x['p' - 'a'] - g.x['q' - 'a'] > W * 0.8);
+    check(@"a name iOS hands the keyboard becomes a word", [words isWord:@"Zarvika"]);
+
+    NSDictionary<NSString *, NSString *> *typos = @{ @"helo": @"hello", @"dont": @"don't", @"tomorow": @"tomorrow",
+        @"becuase": @"because", @"recieve": @"receive", @"teh": @"the", @"wierd": @"weird", @"im": @"I'm",
+        @"thnks": @"thanks", @"beautful": @"beautiful", @"freind": @"friend", @"realy": @"really" };
+    NSInteger right = 0;
+    NSMutableArray<NSString *> *wrong = [NSMutableArray array];
+    CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+    for (NSString *typo in typos) {
+        NSString *sure = nil;
+        [words fixesFor:typo geometry:g sure:&sure];
+        if ([sure isEqualToString:typos[typo]]) right++;
+        else [wrong addObject:[NSString stringWithFormat:@"%@ -> %@", typo, sure ?: @"(left)"]];
+    }
+    double fixMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000 / typos.count;
+    [o appendFormat:@"   space fixes %ld of %lu typos, %.2f ms each%@%@\n", (long)right, (unsigned long)typos.count, fixMs,
+        wrong.count ? @"; not: " : @"", [wrong componentsJoinedByString:@", "]];
+    check(@"at least 11 of 12 typos are fixed by space", right >= 11);
+    NSString *keep = nil;
+    [words fixesFor:@"lol" geometry:g sure:&keep];
+    NSString *keep2 = nil;
+    [words fixesFor:@"biryani" geometry:g sure:&keep2];
+    check(@"chat words are left alone", keep == nil && keep2 == nil);
+    check(@"cant becomes can't, its stays its", [[words apostropheFormOf:@"cant"] isEqualToString:@"can't"]
+          && [words apostropheFormOf:@"its"] == nil);
+
+    // made-up swipes of common words, on these keys: a little off each letter, corners cut, uneven, shaky
+    NSArray<NSString *> *swipeWords = [@"hello there thanks tonight tomorrow weekend coffee dinner really maybe actually "
+        "honestly beautiful amazing awesome perfect sounds great love like what when where about with your that this have "
+        "just know think want going doing good nice cute funny sorry please okay sure yeah right time today later morning "
+        "night work home movie music travel food pizza drink plan free busy friday saturday sunday call text meet date "
+        "smile laugh pretty gorgeous lovely sweet hope miss told said would could should still always never again every "
+        "other place first last long little people thing before after because something anything nothing everything "
+        "someone together already almost enough probably definitely interesting favorite tell talk walk take make come "
+        "back over down only even much many more most some them they their these those than then into also from were "
+        "been being here which while water dance party holiday dream happy crazy honest kind smart drive train plane "
+        "beach city cake chocolate weather family friends visit picture photo week month year birthday excited tired "
+        "early hungry chill vibe fun yaar kya nahi acha" componentsSeparatedByString:@" "];
+    double noises[4] = { 0.18, 0.22, 0.26, 0.30 };
+    NSInteger first = 0, top3 = 0, n = 0;
+    NSMutableArray<NSString *> *missed = [NSMutableArray array];
+    t0 = CFAbsoluteTimeGetCurrent();
+    for (NSString *w in swipeWords) {
+        NSArray<NSString *> *got = WASelfTestDecode(keys, w, (uint32_t)(n + 1), noises[n % 4]);
+        n++;
+        NSUInteger at = NSNotFound;
+        for (NSUInteger i = 0; i < got.count; i++) if ([got[i] caseInsensitiveCompare:w] == NSOrderedSame) { at = i; break; }
+        if (at == 0) first++;
+        if (at != NSNotFound && at < 3) top3++;
+        if (at != 0 && missed.count < 12) [missed addObject:[NSString stringWithFormat:@"%@ (%@)", w, got.firstObject ?: @"-"]];
+    }
+    double swipeMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000 / MAX(1, n);
+    [o appendFormat:@"   %ld swipes read back: right first time %.1f%%, among the three on the bar %.1f%%, %.1f ms each\n"
+                     "   first misses: %@\n", (long)n, 100.0 * first / n, 100.0 * top3 / n, swipeMs,
+        [missed componentsJoinedByString:@", "]];
+    check(@"at least 85% of swipes come out right first time", first * 100 >= 85 * n);
+    check(@"at least 95% are on the bar", top3 * 100 >= 95 * n);
+    check(@"a swipe is read in under 20 ms", swipeMs < 20);
+
+    // typing as taps would, into the made-up box
+    NSArray<NSArray<NSString *> *> *typed = @[
+        @[ @"helo ", @"Hello " ], @[ @"i think so ", @"I think so " ], @[ @"dont ", @"Don't " ],
+        @[ @"ok  see you ", @"Ok. See you " ], @[ @"omw ", @"On my way! " ], @[ @"cant wait ", @"Can't wait " ],
+        @[ @"at 5 pm ", @"At 5 pm " ], @[ @"yaar kya scene ", @"Yaar kya scene " ] ];
+    for (NSArray<NSString *> *pair in typed) {
+        [box.text setString:@""];
+        [kb keyboardWillAppear];
+        [keys selfTestType:pair[0]];
+        BOOL ok = [box.text isEqualToString:pair[1]];
+        check([NSString stringWithFormat:@"typing \"%@\" gives \"%@\"%@", pair[0], pair[1],
+               ok ? @"" : [NSString stringWithFormat:@" (got \"%@\")", box.text]], ok);
+    }
+    [box.text setString:@""];
+    [kb keyboardWillAppear];
+    [keys selfTestType:@"helo \b"];
+    check([NSString stringWithFormat:@"delete straight after a fix offers the word as typed (bar: %@)",
+           [keys.barWords componentsJoinedByString:@" | "]], [box.text isEqualToString:@"Hello"] && [keys.barWords containsObject:@"Helo"]);
+
+    [box.text setString:@""];
+    [kb keyboardWillAppear];
+    [keys selfTestType:@"hey "];
+    NSString *got = [keys selfTestSwipe:@"there" seed:3];
+    BOOL swiped = [box.text isEqualToString:@"Hey there"];
+    [keys selfTestType:@"\b"];
+    check([NSString stringWithFormat:@"a swipe types its word (%@), delete takes the whole word back (\"%@\")", got, box.text],
+          swiped && [box.text isEqualToString:@"Hey "]);
+    [box.text setString:@""];
+    [kb keyboardWillAppear];
+    [keys selfTestSwipe:@"how" seed:4];
+    [keys selfTestSwipe:@"are" seed:5];
+    [keys selfTestSwipe:@"you" seed:6];
+    [keys selfTestType:@"?"];
+    check([NSString stringWithFormat:@"swipes in a row get spaces and a capital (\"%@\")", box.text],
+          [box.text isEqualToString:@"How are you?"]);
+    [kb keyboardDidDisappear];
+}
+
 + (void)_run {
     NSMutableString *o = [NSMutableString string];
     __block NSInteger fails = 0;
@@ -163,6 +322,12 @@ static NSString *WAKeyboardsFromApps(void) {
 
     [o appendFormat:@"WINGMAN SELF-TEST %@ (%@), iOS %@\n", WA_VERSION, [NSBundle mainBundle].bundleIdentifier,
         [UIDevice currentDevice].systemVersion];
+    // the keyboard's letters are checked first (all on this thread) and reported last, as section 10
+    NSMutableString *typingOut = [NSMutableString string];
+    [self _typing:typingOut check:^(NSString *name, BOOL ok) {
+        [typingOut appendFormat:@"  %@  %@\n", ok ? @"ok  " : @"FAIL", name];
+        if (!ok) fails++;
+    }];
 
     // 1. the store
     [o appendFormat:@"1. store: %@, group %@, free memory %lu MB\n", [WAStore sharingNote], [WAStore groupID] ?: @"none",
@@ -321,6 +486,7 @@ static NSString *WAKeyboardsFromApps(void) {
                 // Only told, not judged: iOS looks for the keyboards of apps once a keyboard is on screen, and
                 // none has been here. The keyboard check (-wa-screen keyboard) is where that is settled.
                 [o appendFormat:@"9. the keyboard, before any keyboard was on screen: %@\n", WAKeyboardReport(NULL, NULL)];
+                [o appendString:typingOut];
                 [o appendFormat:@"%@\n", fails ? [NSString stringWithFormat:@"%ld FAILED", (long)fails] : @"ALL PASSED"];
                 [self _finish:o];
             }];

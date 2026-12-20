@@ -13,9 +13,10 @@
 @interface WAHomeVC : UIViewController
 @end
 
-// the keyboard panel inside the app: screenshot, replies, copy
+// the keyboard inside the app: the vibes (screenshot, replies, copy) and the letters
 @interface WATryVC : UIViewController
 @property (nonatomic) BOOL demoReplies;      // self-test: show three sample replies for a picture of the list
+@property (nonatomic) BOOL demoTyping;       // self-test: the letters, with words typed and a swipe drawn
 @end
 
 // self-test: a text box that asks for the Wingman keyboard, to see iOS open it

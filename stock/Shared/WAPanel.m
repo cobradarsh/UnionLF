@@ -1,11 +1,14 @@
-/*  WAPanel.m — the Wingman keyboard, as one view.
+/*  WAPanel.m — the Wingman keyboard's vibes: the screen it reads, the vibes, the replies.
 
     Top row     the screenshot it will read (picture, age) and how many to use: Typed, 1, 2 or 3
     Second row  Short / Longer, and Dating / Chat (a keyboard is not told which app it is in)
     Middle      the vibes, or the three replies once they are written
-    Bottom row  back to your own keyboard, delete, return, and the button that does the work
+    Bottom row  back to the letters (ABC), delete, return, and the button that does the work
     Camera      the round button over the vibes: takes the screen as it is now, through Wingman's screen
                 broadcast when one is running (WACapture.h). iOS lets a keyboard take no screenshot itself.
+                The button at the top right of the letters (WAKeys.m) does the same, then opens this view.
+
+    Since 1.0.15 it wears the look of the letters, the OLED Keyboard tweak's: black, gold, rims that glow.
 
     "Typed" writes from the words in the text box alone, with no screenshot. That is the way in for screens an
     app will not let anyone capture (Hinge profiles in India): type what her profile shows, pick a vibe.
@@ -28,7 +31,37 @@ static NSString *const kWAModeKey   = @"wa.mode";
 static NSString *const kWAKindKey   = @"wa.dating";
 static NSString *const kWACountKey  = @"wa.count";
 static NSString *const kWAPStyleKey = @"wa.photoStyle";
-static NSString *const kWAVisKey    = @"wa.visible";     // when the keyboard was on screen: [[from, to], ...]
+static NSString *const kWAVisKey    = @"wa.visible";     // when the keyboard was on screen: [[from, to, height], ...]
+
+// the OLED look: gold on black
+static UIColor *WKGold(CGFloat alpha) { return [WA_GOLD colorWithAlphaComponent:alpha]; }
+#define WK_INK  WA_GOLD
+#define WK_SUB  WKGold(0.62)
+#define WK_OK   WAHex(0x9BE7A8)
+#define WK_ERR  WAHex(0xFF8A80)
+#define WK_WARN WAHex(0xFFC46B)
+
+// A gold glow around a view's edge: its layer's shadow, drawn from a path so it costs next to nothing.
+static void WKGlow(UIView *v, CGFloat radius, CGFloat opacity) {
+    v.layer.shadowColor = WA_GOLD.CGColor;
+    v.layer.shadowRadius = radius;
+    v.layer.shadowOpacity = (float)opacity;
+    v.layer.shadowOffset = CGSizeZero;
+    v.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:v.bounds cornerRadius:v.layer.cornerRadius].CGPath;
+}
+
+static void WKGlowPath(UIView *v) {
+    if (v.layer.shadowOpacity > 0)
+        v.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:v.bounds cornerRadius:v.layer.cornerRadius].CGPath;
+}
+
+// Letters that glow, as on the keys.
+static void WKTextGlow(UIView *v, CGFloat radius, CGFloat opacity) {
+    v.layer.shadowColor = WA_GOLD.CGColor;
+    v.layer.shadowRadius = radius;
+    v.layer.shadowOpacity = (float)opacity;
+    v.layer.shadowOffset = CGSizeZero;
+}
 
 static NSString *WAAge(NSDate *d) {
     NSTimeInterval s = MAX(0, -[d timeIntervalSinceNow]);
@@ -45,15 +78,136 @@ static NSUInteger WAComposedLength(NSString *s) {
     return n;
 }
 
+// ── segments in gold: a rim that glows, the chosen one filled ──
+@interface WASeg : UIControl
+@property (nonatomic) NSInteger selectedSegmentIndex;
+- (instancetype)initWithItems:(NSArray<NSString *> *)items;
+- (void)setWidth:(CGFloat)width forSegmentAtIndex:(NSUInteger)index;      // 0: share what is left
+@end
+
+@implementation WASeg {
+    NSArray<UILabel *> *_labels;
+    NSMutableArray<NSNumber *> *_widths;
+    CAShapeLayer *_rim;
+    UIView *_thumb;
+}
+
+- (instancetype)initWithItems:(NSArray<NSString *> *)items {
+    self = [super initWithFrame:CGRectZero];
+    if (!self) return nil;
+    self.backgroundColor = UIColor.blackColor;
+    self.layer.cornerRadius = 9;
+    _rim = [CAShapeLayer layer];
+    _rim.fillColor = nil;
+    _rim.strokeColor = WKGold(0.35).CGColor;
+    _rim.lineWidth = 1;
+    _rim.shadowColor = WA_GOLD.CGColor;
+    _rim.shadowRadius = 3;
+    _rim.shadowOpacity = 0.6;
+    _rim.shadowOffset = CGSizeZero;
+    [self.layer addSublayer:_rim];
+    _thumb = [UIView new];
+    _thumb.backgroundColor = WA_GOLD;
+    _thumb.layer.cornerRadius = 7;
+    _thumb.userInteractionEnabled = NO;
+    [self addSubview:_thumb];
+    NSMutableArray<UILabel *> *labels = [NSMutableArray array];
+    _widths = [NSMutableArray array];
+    for (NSString *t in items) {
+        UILabel *l = [UILabel new];
+        l.text = t;
+        l.textAlignment = NSTextAlignmentCenter;
+        l.userInteractionEnabled = NO;
+        l.adjustsFontSizeToFitWidth = YES;
+        l.minimumScaleFactor = 0.8;
+        [self addSubview:l];
+        [labels addObject:l];
+        [_widths addObject:@0];
+    }
+    _labels = labels;
+    [self _restyle];
+    return self;
+}
+
+- (void)setWidth:(CGFloat)width forSegmentAtIndex:(NSUInteger)index {
+    if (index < _widths.count) _widths[index] = @(width);
+    [self setNeedsLayout];
+}
+
+- (CGRect)_segmentRect:(NSUInteger)i {
+    CGFloat W = self.bounds.size.width, fixed = 0;
+    NSUInteger shared = 0;
+    for (NSNumber *w in _widths) { if (w.doubleValue > 0) fixed += w.doubleValue; else shared++; }
+    CGFloat each = shared ? MAX(0, (W - fixed) / shared) : 0, x = 0;
+    for (NSUInteger k = 0; k < _widths.count; k++) {
+        CGFloat w = _widths[k].doubleValue > 0 ? _widths[k].doubleValue : each;
+        if (k == i) return CGRectMake(x, 0, w, self.bounds.size.height);
+        x += w;
+    }
+    return CGRectZero;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _rim.frame = self.bounds;
+    _rim.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.bounds, 0.5, 0.5) cornerRadius:9].CGPath;
+    for (NSUInteger i = 0; i < _labels.count; i++) _labels[i].frame = CGRectInset([self _segmentRect:i], 4, 0);
+    _thumb.frame = CGRectInset([self _segmentRect:(NSUInteger)MAX(0, _selectedSegmentIndex)], 2, 2);
+    _thumb.hidden = _selectedSegmentIndex < 0 || _selectedSegmentIndex >= (NSInteger)_labels.count;
+}
+
+- (void)_restyle {
+    for (NSUInteger i = 0; i < _labels.count; i++) {
+        UILabel *l = _labels[i];
+        BOOL sel = ((NSInteger)i == _selectedSegmentIndex);
+        l.font = [UIFont systemFontOfSize:12.5 weight:(sel ? UIFontWeightSemibold : UIFontWeightMedium)];
+        l.textColor = sel ? UIColor.blackColor : WK_INK;
+        WKTextGlow(l, 3, sel ? 0 : 0.75);
+        l.accessibilityTraits = UIAccessibilityTraitButton | (sel ? UIAccessibilityTraitSelected : 0);
+    }
+}
+
+- (void)setSelectedSegmentIndex:(NSInteger)i {
+    _selectedSegmentIndex = i;
+    [self _restyle];
+    [self setNeedsLayout];
+}
+
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { return YES; }
+
+- (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    CGPoint p = [touch locationInView:self];
+    if (!CGRectContainsPoint(CGRectInset(self.bounds, -10, -10), p)) return;
+    for (NSUInteger i = 0; i < _labels.count; i++) {
+        if (p.x < CGRectGetMaxX([self _segmentRect:i]) || i == _labels.count - 1) {
+            if ((NSInteger)i != _selectedSegmentIndex) {
+                [UIView animateWithDuration:0.16 animations:^{
+                    self.selectedSegmentIndex = (NSInteger)i;
+                    [self layoutIfNeeded];
+                }];
+                [self sendActionsForControlEvents:UIControlEventValueChanged];
+            }
+            return;
+        }
+    }
+}
+
+@end
+
+// the keyboard on screen since then (seconds since 1970), this tall; 0 = not on screen. The keyboard process only.
+static NSTimeInterval gOnFrom;
+static CGFloat gOnHeight;
+
 @implementation WAPanel {
     __weak id<WAPanelHost> _host;
     UIImageView *_thumb;
     UILabel *_line1, *_line2;
-    UISegmentedControl *_countSeg, *_lengthSeg, *_kindSeg;
+    WASeg *_countSeg, *_lengthSeg, *_kindSeg;
     UIScrollView *_scroll;
     UIView *_content;                 // everything in the scroll view lives in here, so it can be swapped whole
+    CAGradientLayer *_fade;           // the vibes fade into black above the bottom row
     UIButton *_abc, *_del, *_ret, *_back, *_go, *_cam;
-    UIImage *_captured;               // the screen taken with the camera button, keyboard already cut off
+    UIImage *_captured;               // the screen taken with a camera button, keyboard already cut off
     NSDate *_capturedAt;
     BOOL _capturing;
 
@@ -70,8 +224,8 @@ static NSUInteger WAComposedLength(NSString *s) {
     NSString *_lastInserted, *_draftUsed;
     NSString *_status;
     UIColor *_statusColor;
+    BOOL _keepStatus;                 // said while out of sight: still shown the next time the panel opens
     CGFloat _builtWidth;
-    NSDate *_shownAt;
 }
 
 // Plus and Pro Max screens (926 points tall and up, held upright) have room for a taller panel, so more of the
@@ -81,11 +235,44 @@ static NSUInteger WAComposedLength(NSString *s) {
     return (s.height >= 926 && s.height > s.width) ? 372 : 324;
 }
 
+// The keyboard came on screen: the app's status page shows that it ran and whether it has Full Access.
++ (void)noteKeyboardOpened:(BOOL)fullAccess {
+    if (![WAStore isExtension]) return;
+    NSUserDefaults *ud = [WAStore defaults];
+    [ud setBool:fullAccess forKey:@"wa.kbFullAccess"];
+    [ud setDouble:[NSDate date].timeIntervalSince1970 forKey:@"wa.kbSeen"];
+    static BOOL logged;
+    if (!logged) {
+        logged = YES;
+        [WAStore log:[NSString stringWithFormat:@"keyboard opened: full access %@, photos %@, %@, %@",
+                      fullAccess ? @"on" : @"off", [WAShots statusText],
+                      [WAStore isShared] ? @"store shared" : @"store not shared", [WAEngine readerNote]]];
+    }
+}
+
+// From now the keyboard covers this much of the bottom of the screen (0: it is gone). A screenshot taken while it
+// was up has it in the picture, and as tall as it was then: the letters are shorter than the vibes.
++ (void)noteKeyboardHeight:(CGFloat)height {
+    if (![WAStore isExtension]) return;
+    if (gOnFrom > 0 && fabs(height - gOnHeight) < 0.5) return;
+    NSTimeInterval now = [NSDate date].timeIntervalSince1970;
+    if (gOnFrom > 0) {
+        NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+        NSMutableArray *spans = [([ud arrayForKey:kWAVisKey] ?: @[]) mutableCopy];
+        [spans addObject:@[ @(gOnFrom), @(now), @(gOnHeight) ]];
+        while (spans.count > 16) [spans removeObjectAtIndex:0];
+        [ud setObject:spans forKey:kWAVisKey];
+    }
+    gOnFrom = height > 0 ? now : 0;
+    gOnHeight = height > 0 ? height : 0;
+}
+
 - (instancetype)initWithHost:(id<WAPanelHost>)host {
     self = [super initWithFrame:CGRectMake(0, 0, 390, [WAPanel preferredHeight])];
     if (!self) return nil;
     _host = host;
-    self.backgroundColor = WA_BG;
+    self.backgroundColor = UIColor.blackColor;
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.clipsToBounds = YES;
 
     NSUserDefaults *ud = [WAStore defaults];
@@ -101,21 +288,22 @@ static NSUInteger WAComposedLength(NSString *s) {
     _thumb.contentMode = UIViewContentModeScaleAspectFill;
     _thumb.clipsToBounds = YES;
     _thumb.layer.cornerRadius = 5;
-    _thumb.backgroundColor = WA_CARD;
+    _thumb.backgroundColor = UIColor.blackColor;
     _thumb.layer.borderWidth = 1;
-    _thumb.layer.borderColor = WA_STROKE.CGColor;
+    _thumb.layer.borderColor = WKGold(0.35).CGColor;
     [self addSubview:_thumb];
 
     _line1 = [UILabel new];
     _line1.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    _line1.textColor = WA_TEXT;
+    _line1.textColor = WK_INK;
     _line1.adjustsFontSizeToFitWidth = YES;
     _line1.minimumScaleFactor = 0.8;
+    WKTextGlow(_line1, 2.5, 0.6);
     [self addSubview:_line1];
 
     _line2 = [UILabel new];
     _line2.font = [UIFont systemFontOfSize:11.5];
-    _line2.textColor = WA_SUBTEXT;
+    _line2.textColor = WK_SUB;
     _line2.numberOfLines = 2;
     _line2.adjustsFontSizeToFitWidth = YES;
     _line2.minimumScaleFactor = 0.85;
@@ -136,7 +324,11 @@ static NSUInteger WAComposedLength(NSString *s) {
     _scroll = [UIScrollView new];
     _scroll.alwaysBounceVertical = YES;
     _scroll.showsVerticalScrollIndicator = YES;
+    _scroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     [self addSubview:_scroll];
+    _fade = [CAGradientLayer layer];
+    _fade.colors = @[ (id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)UIColor.blackColor.CGColor ];
+    [self.layer insertSublayer:_fade above:_scroll.layer];
 
     _abc  = [self _key:@"ABC" action:@selector(_next)];
     _del  = [self _key:@"⌫" action:@selector(_delete)];
@@ -147,24 +339,18 @@ static NSUInteger WAComposedLength(NSString *s) {
     [_del addGestureRecognizer:hold];
 
     _go = [UIButton buttonWithType:UIButtonTypeCustom];
-    _go.backgroundColor = WA_ACCENT;
+    _go.backgroundColor = WA_GOLD;
     _go.layer.cornerRadius = kBottomH / 2;
-    _go.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
-    [_go setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    _go.titleLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightBold];
+    [_go setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
     [_go addTarget:self action:@selector(_goTapped) forControlEvents:UIControlEventTouchUpInside];
+    WKGlow(_go, 6, 0.45);
     [self addSubview:_go];
 
     _cam = [UIButton buttonWithType:UIButtonTypeCustom];
-    [_cam setTitle:@"📸" forState:UIControlStateNormal];
-    _cam.titleLabel.font = [UIFont systemFontOfSize:22];
-    _cam.backgroundColor = WA_CARD;
+    [_cam setImage:WACaptureIconImage() forState:UIControlStateNormal];
+    _cam.backgroundColor = UIColor.blackColor;
     _cam.layer.cornerRadius = 24;
-    _cam.layer.borderWidth = 1.5;
-    _cam.layer.borderColor = WA_ACCENT.CGColor;
-    _cam.layer.shadowColor = UIColor.blackColor.CGColor;
-    _cam.layer.shadowOpacity = 0.22;
-    _cam.layer.shadowRadius = 5;
-    _cam.layer.shadowOffset = CGSizeMake(0, 2);
     _cam.accessibilityLabel = @"Capture the screen";
     [_cam addTarget:self action:@selector(_captureTapped) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_cam];
@@ -173,15 +359,8 @@ static NSUInteger WAComposedLength(NSString *s) {
     return self;
 }
 
-- (UISegmentedControl *)_segment:(NSArray<NSString *> *)items action:(SEL)action {
-    UISegmentedControl *s = [[UISegmentedControl alloc] initWithItems:items];
-    s.selectedSegmentTintColor = WA_ACCENT;
-    [s setTitleTextAttributes:@{ NSForegroundColorAttributeName: WA_TEXT,
-                                 NSFontAttributeName: [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium] }
-                     forState:UIControlStateNormal];
-    [s setTitleTextAttributes:@{ NSForegroundColorAttributeName: UIColor.whiteColor,
-                                 NSFontAttributeName: [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold] }
-                     forState:UIControlStateSelected];
+- (WASeg *)_segment:(NSArray<NSString *> *)items action:(SEL)action {
+    WASeg *s = [[WASeg alloc] initWithItems:items];
     [s addTarget:self action:action forControlEvents:UIControlEventValueChanged];
     [self addSubview:s];
     return s;
@@ -190,12 +369,15 @@ static NSUInteger WAComposedLength(NSString *s) {
 - (UIButton *)_key:(NSString *)title action:(SEL)action {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
     [b setTitle:title forState:UIControlStateNormal];
-    [b setTitleColor:WA_TEXT forState:UIControlStateNormal];
-    b.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    b.backgroundColor = WA_CARD;
+    [b setTitleColor:WK_INK forState:UIControlStateNormal];
+    [b setTitleColor:WKGold(0.45) forState:UIControlStateHighlighted];
+    b.titleLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightSemibold];
+    WKTextGlow(b.titleLabel, 3, 0.8);
+    b.backgroundColor = UIColor.blackColor;
     b.layer.cornerRadius = 9;
     b.layer.borderWidth = 1;
-    b.layer.borderColor = WA_STROKE.CGColor;
+    b.layer.borderColor = WKGold(0.45).CGColor;
+    WKGlow(b, 3, 0.55);
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:b];
     return b;
@@ -226,9 +408,14 @@ static NSUInteger WAComposedLength(NSString *s) {
     _back.hidden = !_showingReplies;
     if (_showingReplies) { _back.frame = CGRectMake(x, yb, 62, kBottomH); x += 62 + 6; }
     _go.frame = CGRectMake(x, yb, W - kPad - x, kBottomH);
+    for (UIView *v in @[ _abc, _del, _ret, _back, _go ]) WKGlowPath(v);
 
     CGFloat ym = y2 + kRowH + 6;
     _scroll.frame = CGRectMake(0, ym, W, MAX(40, yb - 6 - ym));
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _fade.frame = CGRectMake(0, CGRectGetMaxY(_scroll.frame) - 14, W, 14);
+    [CATransaction commit];
     _cam.frame = CGRectMake(W - kPad - 48, yb - 6 - 48 - 2, 48, 48);     // over the vibes, bottom right
     _cam.hidden = _showingReplies || _countSeg.selectedSegmentIndex == 0;
     [self bringSubviewToFront:_cam];
@@ -253,7 +440,7 @@ static NSUInteger WAComposedLength(NSString *s) {
     [_scroll addSubview:_content];
     CGFloat W = self.bounds.size.width;
     _builtWidth = W;
-    CGFloat y = 2;
+    CGFloat y = 4;
     if (_showingReplies) y = [self _addReplies:y];
     else {
         y = [self _addNotices:y];
@@ -271,7 +458,7 @@ static NSUInteger WAComposedLength(NSString *s) {
         UILabel *foot = [[UILabel alloc] initWithFrame:CGRectMake(kPad + 2, y, W - 2 * kPad - 4, 30)];
         foot.numberOfLines = 2;
         foot.font = [UIFont systemFontOfSize:10.5];
-        foot.textColor = WA_SUBTEXT;
+        foot.textColor = WKGold(0.45);
         foot.text = [NSString stringWithFormat:@"Wingman %@ · %@ · Photos: %@ · %@", WA_VERSION,
                      [WAStore isShared] ? @"settings shared with the app" : @"settings not shared",
                      [WAShots statusText], [WAEngine readerNote]];
@@ -286,7 +473,7 @@ static NSUInteger WAComposedLength(NSString *s) {
     UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(kPad + 2, y, self.bounds.size.width - 2 * kPad, 15)];
     l.text = t;
     l.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightBold];
-    l.textColor = WA_SUBTEXT;
+    l.textColor = WKGold(0.6);
     [_content addSubview:l];
     return y + 19;
 }
@@ -300,27 +487,30 @@ static NSUInteger WAComposedLength(NSString *s) {
     return [self _addChips:titles tags:modes selected:_mode action:@selector(_modeTapped:) at:y];
 }
 
-// One wrapping grid of pill chips. Returns the y below it.
+// One wrapping grid of pill chips with gold rims; the chosen one filled gold. Returns the y below it.
 - (CGFloat)_addChips:(NSArray<NSString *> *)titles tags:(NSArray<NSNumber *> *)tags selected:(NSInteger)selected
               action:(SEL)action at:(CGFloat)y {
     CGFloat W = self.bounds.size.width, h = 32, gap = 6, cx = kPad, cy = y;
     UIFont *font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
+    UIFont *bold = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
     for (NSUInteger i = 0; i < titles.count; i++) {
         NSInteger tag = tags[i].integerValue;
-        CGFloat w = ceil([titles[i] sizeWithAttributes:@{ NSFontAttributeName: font }].width) + 24;
+        BOOL sel = (tag == selected);
+        CGFloat w = ceil([titles[i] sizeWithAttributes:@{ NSFontAttributeName: (sel ? bold : font) }].width) + 24;
         w = MIN(w, W - 2 * kPad);
         if (cx + w > W - kPad && cx > kPad) { cx = kPad; cy += h + gap; }
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
         b.frame = CGRectMake(cx, cy, w, h);
         b.tag = tag;
-        b.titleLabel.font = font;
+        b.titleLabel.font = sel ? bold : font;
         [b setTitle:titles[i] forState:UIControlStateNormal];
-        BOOL sel = (tag == selected);
-        b.backgroundColor = sel ? WA_ACCENT : WA_CARD;
-        [b setTitleColor:(sel ? UIColor.whiteColor : WA_TEXT) forState:UIControlStateNormal];
+        b.backgroundColor = sel ? WA_GOLD : UIColor.blackColor;
+        [b setTitleColor:(sel ? UIColor.blackColor : WK_INK) forState:UIControlStateNormal];
+        [b setTitleColor:(sel ? [UIColor colorWithWhite:0 alpha:0.5] : WKGold(0.45)) forState:UIControlStateHighlighted];
         b.layer.cornerRadius = h / 2;
         b.layer.borderWidth = sel ? 0 : 1;
-        b.layer.borderColor = WA_STROKE.CGColor;
+        b.layer.borderColor = WKGold(0.4).CGColor;
+        WKGlow(b, sel ? 5 : 2.5, sel ? 0.6 : 0.4);
         [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
         [_content addSubview:b];
         cx += w + gap;
@@ -356,22 +546,23 @@ static NSUInteger WAComposedLength(NSString *s) {
                                       attributes:@{ NSFontAttributeName: font } context:nil].size.height);
     CGFloat h = 10 + th + 10 + (offerImport ? 38 : 0);
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake(kPad, y, W - 2 * kPad, h)];
-    card.backgroundColor = WA_CARD;
+    card.backgroundColor = UIColor.blackColor;
     card.layer.cornerRadius = 12;
     card.layer.borderWidth = 1;
-    card.layer.borderColor = WA_WARN.CGColor;
+    card.layer.borderColor = [WK_WARN colorWithAlphaComponent:0.8].CGColor;
     UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(10, 10, tw, th)];
     l.numberOfLines = 0;
     l.font = font;
-    l.textColor = WA_TEXT;
+    l.textColor = WKGold(0.92);
     l.text = text;
     [card addSubview:l];
     if (offerImport) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
         b.frame = CGRectMake(10, 10 + th + 8, 150, 30);
-        b.backgroundColor = WA_ACCENT;
+        b.backgroundColor = WA_GOLD;
         b.layer.cornerRadius = 15;
         b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        [b setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
         [b setTitle:@"Import settings" forState:UIControlStateNormal];
         [b addTarget:self action:@selector(_import) forControlEvents:UIControlEventTouchUpInside];
         [card addSubview:b];
@@ -393,16 +584,17 @@ static NSUInteger WAComposedLength(NSString *s) {
         UIButton *card = [UIButton buttonWithType:UIButtonTypeCustom];
         card.frame = CGRectMake(kPad, y, W - 2 * kPad, h);
         card.tag = (NSInteger)i;
-        card.backgroundColor = WA_CARD;
+        card.backgroundColor = UIColor.blackColor;
         card.layer.cornerRadius = 14;
         card.layer.borderWidth = 1;
-        card.layer.borderColor = WA_STROKE.CGColor;
+        card.layer.borderColor = WKGold(0.42).CGColor;
+        WKGlow(card, 3, 0.45);
         [card addTarget:self action:@selector(_useReply:) forControlEvents:UIControlEventTouchUpInside];
 
         UILabel *txt = [[UILabel alloc] initWithFrame:CGRectMake(12, 10, tw, th)];
         txt.numberOfLines = 0;
         txt.font = font;
-        txt.textColor = WA_TEXT;
+        txt.textColor = WK_INK;
         txt.text = r;
         txt.userInteractionEnabled = NO;
         [card addSubview:txt];
@@ -411,7 +603,7 @@ static NSUInteger WAComposedLength(NSString *s) {
         hint.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
         hint.userInteractionEnabled = NO;
         BOOL over = cap > 0 && (NSInteger)r.length > cap;
-        hint.textColor = over ? WA_WARN : WA_ACCENT;
+        hint.textColor = over ? WK_WARN : WKGold(0.6);
         hint.text = over ? [NSString stringWithFormat:@"Tap to type it · %lu characters, over %ld",
                             (unsigned long)r.length, (long)cap]
                          : [NSString stringWithFormat:@"Tap to type it · %lu characters", (unsigned long)r.length];
@@ -428,6 +620,7 @@ static NSUInteger WAComposedLength(NSString *s) {
 - (void)_say:(NSString *)text color:(UIColor *)color {
     _status = text;
     _statusColor = color;
+    if (self.hidden || !self.window) _keepStatus = YES;     // said while the letters show: kept for when this opens
     [self _refreshLabels];
 }
 
@@ -444,7 +637,7 @@ static NSUInteger WAComposedLength(NSString *s) {
     NSString *ident = first.asset.localIdentifier;
     if (!first) { _thumb.image = nil; _thumbID = nil; _thumbProblem = nil; }
     else if (![ident isEqualToString:_thumbID]) {
-        _status = nil;                              // a new screenshot clears the previous capture error
+        if (!_keepStatus) _status = nil;            // a new screenshot clears the previous capture error
         _thumbID = ident;
         _thumbProblem = nil;
         __weak WAPanel *weak = self;
@@ -463,7 +656,7 @@ static NSUInteger WAComposedLength(NSString *s) {
 - (void)_refreshLabels {
     NSInteger want = _countSeg.selectedSegmentIndex;
     WAShot *first = _shots.firstObject;
-    UIColor *c1 = WA_TEXT;
+    UIColor *c1 = WK_INK;
     NSString *t1, *hint;
     _thumb.alpha = (want == 0) ? 0.35 : 1;
     if (want == 0) {
@@ -474,14 +667,14 @@ static NSUInteger WAComposedLength(NSString *s) {
         hint = @"Pick a vibe and tap Get replies. Typed words are used as a hint.";
     } else if (![WAShots canRead]) {
         t1 = @"Photos access needed";
-        c1 = WA_WARN;
+        c1 = WK_WARN;
         hint = @"Open the Wingman app to allow it, or use Typed.";
     } else if (!first) {
         t1 = @"No screenshot yet";
         hint = @"Take a screenshot of the chat, or tap 📸 with screen capture on.";
     } else if (first.loadProblem.length || _thumbProblem.length) {
         t1 = @"Screenshot cannot be used";
-        c1 = WA_ERROR;
+        c1 = WK_ERR;
         hint = first.loadProblem.length ? first.loadProblem : _thumbProblem;
     } else {
         NSString *noun = first.isScreenshot ? @"Screenshot" : @"Latest picture";
@@ -490,36 +683,24 @@ static NSUInteger WAComposedLength(NSString *s) {
                first.isScreenshot ? @"screenshots" : @"pictures", WAAge(first.date)]
             : [NSString stringWithFormat:@"%@ · %@", noun, WAAge(first.date)];
         BOOL stale = -[first.date timeIntervalSinceNow] > kStaleAfter;
-        if (stale) c1 = WA_WARN;
+        if (stale) c1 = WK_WARN;
         hint = stale ? @"That one is old. Take a new screenshot, or tap 📸."
                      : @"Pick a vibe and tap Get replies. Typed words are used as a hint.";
     }
     _line1.text = t1;
     _line1.textColor = c1;
     _line2.text = _status ?: hint;
-    _line2.textColor = _status ? (_statusColor ?: WA_SUBTEXT) : WA_SUBTEXT;
+    _line2.textColor = _status ? (_statusColor ?: WK_SUB) : WK_SUB;
 }
 
 #pragma mark - appearing
 
 - (void)panelWillAppear {
-    _shownAt = [NSDate date];
     _lengthSeg.selectedSegmentIndex = 0;                 // Short every time; Longer only when tapped
-    _status = nil;
+    if (!_keepStatus) _status = nil;
     [[WMSettings shared] reload];
-    NSUserDefaults *ud = [WAStore defaults];
-    if ([WAStore isExtension]) {
-        [ud setBool:[_host panelHasFullAccess] forKey:@"wa.kbFullAccess"];
-        [ud setDouble:[NSDate date].timeIntervalSince1970 forKey:@"wa.kbSeen"];
-        static BOOL logged;
-        if (!logged) {
-            logged = YES;
-            [WAStore log:[NSString stringWithFormat:@"keyboard opened: full access %@, photos %@, %@, %@",
-                          [_host panelHasFullAccess] ? @"on" : @"off", [WAShots statusText],
-                          [WAStore isShared] ? @"store shared" : @"store not shared", [WAEngine readerNote]]];
-        }
-    }
     [self _refreshShots];
+    _keepStatus = NO;
     [self _rebuildMiddle];
     [self _styleBottom];
     [_tick invalidate];
@@ -539,33 +720,29 @@ static NSUInteger WAComposedLength(NSString *s) {
     _tick = nil;
     [_delRepeat invalidate];
     _delRepeat = nil;
-    if (_shownAt && [WAStore isExtension]) {
-        NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
-        NSMutableArray *spans = [([ud arrayForKey:kWAVisKey] ?: @[]) mutableCopy];
-        [spans addObject:@[ @(_shownAt.timeIntervalSince1970), @([NSDate date].timeIntervalSince1970) ]];
-        while (spans.count > 12) [spans removeObjectAtIndex:0];
-        [ud setObject:spans forKey:kWAVisKey];
-    }
-    _shownAt = nil;
 }
 
-// Was this keyboard on screen when that screenshot was taken? Then the bottom of the picture is the keyboard.
-- (BOOL)_wasVisibleAt:(NSDate *)d {
-    if (![WAStore isExtension] || !d) return NO;
+// How tall this keyboard was on screen when that screenshot was taken; 0 = it was not up. Then the bottom of the
+// picture is the keyboard: the letters (273 points on a Pro Max) or the vibes (372).
+- (CGFloat)_heightAt:(NSDate *)d {
+    if (![WAStore isExtension] || !d) return 0;
     NSTimeInterval t = d.timeIntervalSince1970;
-    if (_shownAt && t >= _shownAt.timeIntervalSince1970 - 0.5) return YES;
+    if (gOnFrom > 0 && t >= gOnFrom - 0.5) return gOnHeight;
+    CGFloat found = 0;
     for (NSArray *span in [[NSUserDefaults standardUserDefaults] arrayForKey:kWAVisKey]) {
-        if (![span isKindOfClass:[NSArray class]] || span.count != 2) continue;
-        if (t >= [span[0] doubleValue] - 0.5 && t <= [span[1] doubleValue] + 0.5) return YES;
+        if (![span isKindOfClass:[NSArray class]] || span.count < 2) continue;
+        if (t >= [span[0] doubleValue] - 0.5 && t <= [span[1] doubleValue] + 0.5)      // the later span wins
+            found = span.count > 2 ? (CGFloat)[span[2] doubleValue] : [WAPanel preferredHeight];   // 1.0.14 kept no height
     }
-    return NO;
+    return found;
 }
 
-- (CGFloat)_keyboardShareOfScreen {
+// The part of a screenshot a keyboard this tall covers, with the system's own row under it on Face ID phones.
+- (CGFloat)_shareForHeight:(CGFloat)height {
     CGFloat screenH = MAX([UIScreen mainScreen].bounds.size.height, [UIScreen mainScreen].bounds.size.width);
-    if (screenH < 400) return 0;
-    CGFloat below = screenH >= 800 ? 84 : 0;             // the system's own row under a keyboard on Face ID phones
-    return MIN(0.6, (self.bounds.size.height + below) / screenH);
+    if (screenH < 400 || height <= 0) return 0;
+    CGFloat below = screenH >= 800 ? 84 : 0;
+    return MIN(0.6, (height + below) / screenH);
 }
 
 #pragma mark - controls
@@ -614,8 +791,8 @@ static NSUInteger WAComposedLength(NSString *s) {
 }
 
 - (void)_import {
-    if ([WAStore importSettingsFromClipboard]) [self _say:@"Settings imported." color:WA_OK];
-    else [self _say:@"Nothing to import: tap Copy settings to the keyboard in the Wingman app first." color:WA_ERROR];
+    if ([WAStore importSettingsFromClipboard]) [self _say:@"Settings imported." color:WK_OK];
+    else [self _say:@"Nothing to import: tap Copy settings to the keyboard in the Wingman app first." color:WK_ERR];
     [self _rebuildMiddle];
 }
 
@@ -649,21 +826,21 @@ static NSUInteger WAComposedLength(NSString *s) {
     if (_busy) return;
     if (![_host panelHasFullAccess]) {
         [self _showVibes];
-        [self _say:@"Allow Full Access is off: see the note below." color:WA_ERROR];
+        [self _say:@"Allow Full Access is off: see the note below." color:WK_ERR];
         return;
     }
     WMSettings *s = [WMSettings shared];
     [s reload];
     if ([s keyForProvider:s.provider].length == 0) {
         [self _showVibes];
-        [self _say:@"No API key yet: see the note below." color:WA_ERROR];
+        [self _say:@"No API key yet: see the note below." color:WK_ERR];
         return;
     }
     NSInteger want = _countSeg.selectedSegmentIndex;
     NSString *draft = [self _draft];
     if (want == 0) {
         if (!draft.length) {
-            [self _say:@"Type a few words in the box first: what she wrote, or what her profile shows." color:WA_ERROR];
+            [self _say:@"Type a few words in the box first: what she wrote, or what her profile shows." color:WK_ERR];
             return;
         }
         [self _runWithFrames:@[] draft:draft];
@@ -671,13 +848,12 @@ static NSUInteger WAComposedLength(NSString *s) {
     }
     [self _refreshShots];
     if (_captured) { [self _runWithFrames:@[ _captured ] draft:draft]; return; }
-    if (![WAShots canRead]) { [self _say:@"Photos access is needed: open the Wingman app, or use Typed." color:WA_ERROR]; return; }
-    if (!_shots.count) { [self _say:@"No screenshot found. Take one of the chat first." color:WA_ERROR]; return; }
+    if (![WAShots canRead]) { [self _say:@"Photos access is needed: open the Wingman app, or use Typed." color:WK_ERR]; return; }
+    if (!_shots.count) { [self _say:@"No screenshot found. Take one of the chat first." color:WK_ERR]; return; }
 
     _busy = YES;
     [self _styleBottom];
-    [self _say:@"Opening the screenshot…" color:WA_SUBTEXT];
-    CGFloat share = [self _keyboardShareOfScreen];
+    [self _say:@"Opening the screenshot…" color:WK_SUB];
     [WAShots loadImagesFor:_shots completion:^(NSArray<WAShot *> *loaded) {
         NSMutableArray<UIImage *> *frames = [NSMutableArray array];
         NSInteger cut = 0;
@@ -685,7 +861,8 @@ static NSUInteger WAComposedLength(NSString *s) {
             UIImage *img = shot.image;
             shot.image = nil;
             if (!img) continue;
-            if (share > 0 && [self _wasVisibleAt:shot.date]) { img = [WAShots image:img withoutBottom:share]; cut++; }
+            CGFloat share = [self _shareForHeight:[self _heightAt:shot.date]];     // this keyboard was up when it was taken
+            if (share > 0) { img = [WAShots image:img withoutBottom:share]; cut++; }
             NSString *problem = [WAShots validationProblemForImage:img];
             if (problem) { shot.loadProblem = problem; continue; }
             [frames addObject:img];
@@ -701,7 +878,7 @@ static NSUInteger WAComposedLength(NSString *s) {
             self->_busy = NO;
             [self _styleBottom];
             [self _say:(problem.length ? problem : @"Could not open the screenshot. Try taking it again, or use Typed.")
-                 color:WA_ERROR];
+                 color:WK_ERR];
             return;
         }
         self->_thumbProblem = nil;                  // the full-size picture opened and is not blank: that decides
@@ -715,16 +892,26 @@ static NSUInteger WAComposedLength(NSString *s) {
     }];
 }
 
-#pragma mark - the camera button
+#pragma mark - the camera buttons
+
+// The one over the vibes: the vibes themselves are the keyboard in the picture.
+- (void)_captureTapped {
+    [self captureScreenWithKeyboardHeight:self.bounds.size.height done:nil];
+}
 
 // Asks Wingman's screen broadcast for the screen as it is now. The frame comes back as a file in the App Group
 // within a moment; with no broadcast running nothing comes, and the way to start one is said instead.
-- (void)_captureTapped {
-    if (_busy || _capturing) return;
-    if (![_host panelHasFullAccess]) { [self _say:@"Allow Full Access is off: see the note below." color:WA_ERROR]; return; }
+- (void)captureScreenWithKeyboardHeight:(CGFloat)height done:(void (^)(BOOL ok))done {
+    if (_busy || _capturing) { if (done) done(NO); return; }
+    if (![_host panelHasFullAccess]) {
+        [self _say:@"Allow Full Access is off: see the note below." color:WK_ERR];
+        if (done) done(NO);
+        return;
+    }
     NSURL *file = WACaptureFile();
     if (!file) {
-        [self _say:@"This copy was signed without shared storage, so 📸 cannot work. Take a screenshot instead." color:WA_ERROR];
+        [self _say:@"This copy was signed without shared storage, so 📸 cannot work. Take a screenshot instead." color:WK_ERR];
+        if (done) done(NO);
         return;
     }
     [[NSFileManager defaultManager] removeItemAtURL:file error:NULL];
@@ -732,31 +919,32 @@ static NSUInteger WAComposedLength(NSString *s) {
     _cam.alpha = 0.5;
     [[UIImpactFeedbackGenerator new] impactOccurred];
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR(WA_CAPTURE_REQUEST), NULL, NULL, true);
-    [self _say:@"Capturing the screen…" color:WA_SUBTEXT];
-    [self _awaitCapture:file tries:0];
+    [self _say:@"Capturing the screen…" color:WK_SUB];
+    [self _awaitCapture:file tries:0 height:height done:done];
 }
 
-- (void)_awaitCapture:(NSURL *)file tries:(NSInteger)tries {
+- (void)_awaitCapture:(NSURL *)file tries:(NSInteger)tries height:(CGFloat)height done:(void (^)(BOOL ok))done {
     __weak WAPanel *weak = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         WAPanel *me = weak;
         if (!me) return;
         NSData *d = [NSData dataWithContentsOfURL:file];
         UIImage *img = d.length ? [UIImage imageWithData:d] : nil;
-        if (!img && tries < 16) { [me _awaitCapture:file tries:tries + 1]; return; }     // about two seconds
+        if (!img && tries < 16) { [me _awaitCapture:file tries:tries + 1 height:height done:done]; return; }   // about two seconds
         [[NSFileManager defaultManager] removeItemAtURL:file error:NULL];
         me->_capturing = NO;
         me->_cam.alpha = 1;
         if (!img) {
             [me _say:(WACaptureRunning() ? @"The capture did not arrive. Tap 📸 once more."
                                          : @"Screen capture is off. Start it in the Wingman app, or take a screenshot (Back Tap does it).")
-               color:WA_ERROR];
+               color:WK_ERR];
+            if (done) done(NO);
             return;
         }
-        CGFloat share = [WAStore isExtension] ? [me _keyboardShareOfScreen] : 0;
+        CGFloat share = [WAStore isExtension] ? [me _shareForHeight:height] : 0;
         if (share > 0) img = [WAShots image:img withoutBottom:share];           // this keyboard is in the picture
         NSString *problem = [WAShots validationProblemForImage:img];
-        if (problem) { [me _say:problem color:WA_ERROR]; return; }
+        if (problem) { [me _say:problem color:WK_ERR]; if (done) done(NO); return; }
         me->_captured = img;
         me->_capturedAt = [NSDate date];
         me->_thumbID = nil;
@@ -769,10 +957,32 @@ static NSUInteger WAComposedLength(NSString *s) {
             [img drawInRect:CGRectMake(0, 0, img.size.width * k, img.size.height * k)];
         }];
         [WAStore log:@"screen captured through the broadcast"];
+        if (me->_countSeg.selectedSegmentIndex == 0) [me _useScreens];       // a captured screen is there to be read
         me->_status = nil;
         [me _refreshLabels];
         [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        if (done) done(YES);
     });
+}
+
+// Typed -> 1: the camera buttons ask for the screen to be read.
+- (void)_useScreens {
+    _countSeg.selectedSegmentIndex = 1;
+    [[WAStore defaults] setInteger:1 forKey:kWACountKey];
+    [self _refreshShots];
+    [self _styleBottom];
+}
+
+// The button on the letters was tapped with no screen broadcast to take the screen: the newest screenshot is read.
+- (void)sayCaptureIsOff {
+    if (_countSeg.selectedSegmentIndex == 0) [self _useScreens];
+    if (![_host panelHasFullAccess]) { [self _say:@"Allow Full Access is off: see the note below." color:WK_ERR]; return; }
+    WAShot *first = _shots.firstObject;
+    BOOL fresh = first && -[first.date timeIntervalSinceNow] < 120;
+    NSString *how = WACaptureFile() ? @"For one tap, start screen capture in the Wingman app."
+                                    : @"This copy has no shared storage for screen capture.";
+    [self _say:[NSString stringWithFormat:@"Screen capture is off, so your newest screenshot is read. %@", how]
+         color:(fresh ? WK_SUB : WK_WARN)];
 }
 
 - (void)_runWithFrames:(NSArray<UIImage *> *)frames draft:(NSString *)draft {
@@ -783,19 +993,19 @@ static NSUInteger WAComposedLength(NSString *s) {
     WMReplyLength length = (_lengthSeg.selectedSegmentIndex == 1) ? WMReplyLengthLong : WMReplyLengthShort;
     __weak WAPanel *weak = self;
     [WAEngine repliesForFrames:frames mode:_mode length:length context:draft photoStyle:_photoStyle
-                      progress:^(NSString *status) { [weak _say:status color:WA_SUBTEXT]; }
+                      progress:^(NSString *status) { [weak _say:status color:WK_SUB]; }
                     completion:^(NSArray<NSString *> *replies, NSString *error) {
         WAPanel *me = weak;
         if (!me) return;
         me->_busy = NO;
         if (error.length || replies.count == 0) {
-            [me _say:(error.length ? error : @"No replies came back. Try again.") color:WA_ERROR];
+            [me _say:(error.length ? error : @"No replies came back. Try again.") color:WK_ERR];
             [me _styleBottom];
             return;
         }
         [me showReplies:replies];
         [me _say:([WMPrompts isTalkingPointsMode:me->_mode] ? @"Tap a card to type it." : @"Tap a reply to type it.")
-           color:WA_SUBTEXT];
+           color:WK_SUB];
     }];
 }
 
@@ -824,7 +1034,7 @@ static NSUInteger WAComposedLength(NSString *s) {
     _lastInserted = text;
     _draftUsed = nil;
     [[UISelectionFeedbackGenerator new] selectionChanged];
-    [self _say:@"Typed into the box. Tap another to swap it." color:WA_OK];
+    [self _say:@"Typed into the box. Tap another to swap it." color:WK_OK];
 }
 
 @end

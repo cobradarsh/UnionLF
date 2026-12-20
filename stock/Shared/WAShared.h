@@ -12,8 +12,9 @@
 #import "Wingman.h"
 #import <Photos/Photos.h>
 #import "WACapture.h"
+#import "wa_lex.h"
 
-#define WA_VERSION @"1.0.14"      // keep in step with MARKETING_VERSION in project.yml
+#define WA_VERSION @"1.0.15"      // keep in step with MARKETING_VERSION in project.yml
 
 // ── colours: the palette of the Wingman Plus sheet ──
 UIColor *WAHex(uint32_t rgb);
@@ -27,6 +28,8 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
 #define WA_OK      WADyn(0x7BE495, 0x2E7D32)
 #define WA_WARN    WADyn(0xFFC46B, 0xB26A00)
 #define WA_STROKE  [UIColor colorWithRed:0x80/255.0 green:0x80/255.0 blue:0x98/255.0 alpha:0x33/255.0]
+// the keyboard's own look, the OLED Keyboard tweak's: pure black, gold letters that glow, faint gold rims
+#define WA_GOLD    WAHex(0xF2CE85)
 
 // ── storage the app and the keyboard both see (an App Group when the signing kept it) ──
 @interface WAStore : NSObject
@@ -110,4 +113,72 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
 - (void)panelDidDisappear;
 - (void)showReplies:(NSArray<NSString *> *)replies;      // also used by the self-test for a picture of the list
 + (CGFloat)preferredHeight;
+// The screen as it is now, through Wingman's screen broadcast, with a keyboard this tall cut off the bottom.
+// done(YES) once the picture is in; done(NO) when none came (the panel says why).
+- (void)captureScreenWithKeyboardHeight:(CGFloat)height done:(void(^)(BOOL ok))done;
+- (void)sayCaptureIsOff;                                 // the top row explains that the newest screenshot is used
++ (void)noteKeyboardOpened:(BOOL)fullAccess;             // the keyboard came on screen (the app's status shows it)
++ (void)noteKeyboardHeight:(CGFloat)height;              // from now the keyboard is this tall on screen; 0 = gone
 @end
+
+// ── the typing keyboard (stock 1.0.15): letters, swipe, suggestions, and the button that captures the screen ──
+@protocol WAKeyboardHost <WAPanelHost>
+- (NSString *)keyboardContextAfter;                      // the text after the cursor, or nil
+- (void)keyboardMoveCursor:(NSInteger)offset;
+- (id<UITextInputTraits>)keyboardTraits;                 // what the text box asks for: capitals, return key, kind
+- (void)keyboardWantsHeight:(CGFloat)height;
+- (BOOL)keyboardNeedsGlobe;                              // phones with a Home button: the keyboard shows its own globe
+- (void)keyboardGlobe;
+- (void)keyboardClick;                                   // the key click, when the phone has keyboard clicks on
+// names from Contacts and your Text Replacements (iOS hands them to a keyboard); main queue
+- (void)keyboardLexicon:(void(^)(NSDictionary<NSString *, NSString *> *replacements, NSArray<NSString *> *names))done;
+@end
+
+@class WAKeys;
+
+// The whole keyboard: the letters (WAKeys) or the vibes (WAPanel), one at a time. It opens on the letters.
+@interface WAKeyboard : UIView <WAPanelHost>
+- (instancetype)initWithHost:(id<WAKeyboardHost>)host;
+@property (nonatomic, readonly) CGFloat wantedHeight;
+@property (nonatomic, readonly) BOOL showingVibes;
+@property (nonatomic, readonly) WAPanel *panel;          // made the first time the vibes open
+@property (nonatomic, readonly) WAKeys *keys;
+- (void)showTyping;
+- (void)showVibes;
+- (void)captureThenShowVibes;                            // the button at the top right of the letters
+- (void)keyboardWillAppear;
+- (void)keyboardDidDisappear;
+- (void)textDidChange;                                   // the app changed the text or moved the cursor
+@end
+
+@interface WAKeys : UIView
+- (instancetype)initWithKeyboard:(WAKeyboard *)keyboard host:(id<WAKeyboardHost>)host;
++ (CGFloat)heightForWidth:(CGFloat)width;
+- (void)keysWillAppear;
+- (void)keysDidDisappear;
+- (void)textDidChange;
+@property (nonatomic) BOOL capturing;                    // the button pulses while the screen is being taken
+- (WAKeyGeom)geometry;                                   // where the letter keys are, for the swipe decoder
+// self-test (the Simulator only): type as taps would, swipe a made-up path, draw a trail for a picture
+- (void)selfTestType:(NSString *)text;
+- (NSString *)selfTestSwipe:(NSString *)word seed:(uint32_t)seed;
+- (void)selfTestShowTrail:(NSString *)word;
+- (NSArray<NSString *> *)barWords;
+@end
+
+// The word list behind swipes and suggestions (Keyboard/wa_words_en.txt), and the words you keep.
+@interface WAWords : NSObject
++ (instancetype)shared;                                  // starts loading the list on first use
+- (BOOL)waitUntilLoaded;                                 // NO: the list is missing from this copy
+- (NSString *)note;                                      // how many words, from where, how long it took
+- (NSInteger)count;                                      // words in the list now, yours and names included
+- (NSArray<NSString *> *)swipe:(const float *)points count:(int)count geometry:(WAKeyGeom)geometry;   // best first
+- (NSArray<NSString *> *)completionsOf:(NSString *)prefix max:(NSInteger)max;
+- (NSArray<NSString *> *)fixesFor:(NSString *)typed geometry:(WAKeyGeom)geometry sure:(NSString **)sure;
+- (BOOL)isWord:(NSString *)word;
+- (NSString *)apostropheFormOf:(NSString *)word;         // "cant" -> "can't" when that is far more common, else nil
+- (void)learn:(NSString *)word;                          // kept on this phone; swipes and corrections know it from now
+- (void)addNames:(NSArray<NSString *> *)names;
+@end
+NSString *WAMatchCase(NSString *typed, NSString *word);   // "Helo" -> "Hello", "HELO" -> "HELLO"
+UIImage *WACaptureIconImage(void);                       // the camera in a ring, on the letters and the vibes

@@ -1601,6 +1601,75 @@ check("the chat checklist sorts out who is doing what right now, before the repl
        bool(re.search(r"[\u2013\u2014%]", _step)), "containsString:@\"Sort out who is doing what right now\"]" in _prompts),
       (True, True, True, True, False, True))
 
+# ───────────────────────── stock 1.0.15: the Wingman keyboard types ─────────────────────────
+print("\nstock 1.0.15: the Wingman keyboard types, swipes, and captures the screen for the vibes")
+_wl = _read("stock/Keyboard/wa_words_en.txt")
+_wl_rows = [l.split("\t") for l in _wl.split("\n") if l and not l.startswith("#")]
+check("the word list says where it comes from and under which licence",
+      ("Android Open Source Project" in _wl.split("\n")[1], "Apache License 2.0" in _wl.split("\n")[1]), (True, True))
+check("it holds tens of thousands of words, each once, with a frequency of 0 to 255",
+      (len(_wl_rows) >= 50000, all(len(r) == 2 and r[1].isdigit() and 0 <= int(r[1]) <= 255 for r in _wl_rows),
+       len({r[0] for r in _wl_rows}) == len(_wl_rows)), (True, True, True))
+_wl_words = {r[0] for r in _wl_rows}
+check("chat words, Hinglish and the apostrophe words are in; rare surnames are not",
+      (all(w in _wl_words for w in ("lol", "yaar", "nahi", "biryani", "don't", "I'm", "can't")),
+       any(w in _wl_words for w in ("O'Toole", "McGrath", "DuPont"))), (True, False))
+_lexc, _keys, _kbd, _words = (_read("stock/Shared/wa_lex.c"), _read("stock/Shared/WAKeys.m"),
+                              _read("stock/Shared/WAKeyboard.m"), _read("stock/Shared/WAWords.m"))
+_kbvc, _tryvc = _read("stock/Keyboard/KeyboardViewController.m"), _read("stock/App/WATryVC.m")
+check("the word engine is plain C (the same file is tested on any computer by stock/tools/lex_test.c)",
+      ("#import" in _lexc, "UIKit" in _lexc, os.path.exists(os.path.join(ROOT, "stock/tools/lex_test.c"))), (False, False, True))
+check("words the list marks offensive are known (typed, left alone) but never offered by a swipe, completion or fix",
+      ("if (!lex->freq[id]) continue;                  // known, never offered" in _lexc,
+       "if (lex->freq[id]) wa_best_put(&best, id, -(float)lex->freq[id]);" in _lexc,
+       "if (!f->lex->freq[id]) continue;                // known, never offered" in _lexc,
+       any(r[1] == "0" for r in _wl_rows), 'blocked.add(w)' in _read("stock/tools/make_words.py")),
+      (True, True, True, True, True))
+def _const(name):
+    return float(re.search(r"\b" + name + r" = ([0-9.]+)", _keys).group(1))
+_kb_h = _const("kBarH") + 6 + 4 * _const("kKeyH") + 3 * _const("kGapY") + _const("kBottom")
+_kw = (440 - 2 * _const("kSide") - 9 * _const("kGapX")) / 10
+check("on the iPhone 18 Pro Max (440 points) the letters are 273 points tall, keys 38 wide and 45 tall",
+      (_kb_h, _kw, _const("kKeyH")), (273.0, 38.0, 45.0))
+check("the keys wear the OLED Keyboard tweak's gold and glow",
+      ("#define WA_GOLD    WAHex(0xF2CE85)" in _read("stock/Shared/WAShared.h"),
+       "CGContextSetShadowWithColor(c, CGSizeZero, 3.0 * scale, [gold colorWithAlphaComponent:0.9].CGColor);" in _keys,
+       "CGContextSetShadowWithColor(c, CGSizeZero, 4.0 * scale, [gold colorWithAlphaComponent:0.95].CGColor);" in _keys,
+       "[gold colorWithAlphaComponent:0.45] setStroke]" in _keys), (True, True, True, True))
+check("the extension hosts the whole keyboard, opens on the letters and plays the key click",
+      ("[[WAKeyboard alloc] initWithHost:self]" in _kbvc, "UIInputViewAudioFeedback" in _kbvc,
+       "[_kb keyboardWillAppear]" in _kbvc, "// every time it opens: the letters first" in _kbd), (True, True, True, True))
+check("the button at the top right takes the screen with the letters' height cut off, then opens the vibes",
+      ("captureScreenWithKeyboardHeight:_keys.bounds.size.height" in _kbd, "[me showVibes]" in _kbd,
+       "CGFloat share = [WAStore isExtension] ? [me _shareForHeight:height] : 0;" in _panel,
+       "[self _say:@\"Capturing the screen…\"" in _panel), (True, True, True, True))
+check("a screenshot is cut by the height the keyboard had when it was taken",
+      ("[spans addObject:@[ @(gOnFrom), @(now), @(gOnHeight) ]];" in _panel,
+       "CGFloat share = [self _shareForHeight:[self _heightAt:shot.date]];" in _panel,
+       "[WAPanel noteKeyboardHeight:self.wantedHeight]" in _kbd), (True, True, True))
+check("names and Text Replacements stay in memory: nothing about them is written down or logged",
+      ("[WAStore log:" in _kbvc, "log:" in _words, "setObject:" in _words.split("- (void)addNames:")[1]), (False, False, False))
+check("the list is read from the keyboard's own folder, also when the app's self-test reads it",
+      ("[[NSBundle mainBundle] pathForResource:@\"wa_words_en\" ofType:@\"txt\"]" in _words,
+       "[[WAStore keyboardBundle] pathForResource:@\"wa_words_en\" ofType:@\"txt\"]" in _words,
+       os.path.exists(os.path.join(ROOT, "stock/App/wa_words_en.txt"))), (True, True, False))
+check("autocorrect leaves typed words alone in email and web addresses, and when the text box turns it off",
+      ("UITextAutocorrectionTypeNo) return NO;" in _keys, "_type == UIKeyboardTypeEmailAddress || _type == UIKeyboardTypeURL" in _keys),
+      (True, True))
+check("the Simulator self-test types, swipes and photographs the letters",
+      ("10. the typing keyboard" in _read("stock/App/WASelfTest.m"), "shot 6-typing-dark dark -wa-screen typing" in _read("stock/selftest.sh"),
+       "t.demoTyping = [screen isEqualToString:@\"typing\"];" in _read("stock/App/main.m"),
+       "[_kb.keys selfTestShowTrail:@\"tonight\"]" in _tryvc), (True, True, True, True))
+def match_case(typed, word):
+    """WAMatchCase: the case the word was typed in."""
+    if not typed or not word: return word
+    if len(typed) > 1 and any(c.isupper() for c in typed) and not any(c.islower() for c in typed): return word.upper()
+    if typed[0].isupper(): return word[0].upper() + word[1:]
+    return word
+check("a fix keeps the case it was typed in", [match_case("Helo", "hello"), match_case("HELO", "hello"),
+      match_case("helo", "hello"), match_case("im", "I'm"), match_case("Dont", "don't")],
+      ["Hello", "HELLO", "hello", "I'm", "Don't"])
+
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 
