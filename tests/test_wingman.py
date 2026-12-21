@@ -1660,6 +1660,37 @@ check("words on the page at my side right above a bubble of mine are taken for a
        "if ([guessed containsObject:@(i)]) quote[@\"guess\"] = @YES;" in _ocr,
        _ocr.index("// ── pass 2d: a quote inside a bubble") < _ocr.index("// ── pass 2e: what a reply answers")),
       (True,) * 8)
+# 1.0.102: on the phone (1.0.101) the made-up quotes came out cut: their two lines start some 0.03 apart (the bar
+# beside a quote read as a letter, or a letter lost with it), so the upper line stood in a block of its own and
+# stayed a message of mine; and the bar read as "l" kept the quote from matching her message on the screen.
+def _skel(s):
+    n = re.sub(r"[^a-z0-9]", "", s.lower())
+    return re.sub(r"[li1]", "", n)
+def _loose(q, e):
+    """_quoted:among: for a guessed quote: the skeletons share their start, the message maybe one letter longer."""
+    qs, es = _skel(q), _skel(e)
+    for lost in (0, 1):
+        ev = es[lost:]
+        cp = 0
+        while cp < min(len(qs), len(ev)) and qs[cp] == ev[cp]:
+            cp += 1
+        if len(ev) > 6 and cp * 100 >= min(len(qs), len(ev)) * 85:
+            return True
+    return False
+check("1.0.102: a quote's upper lines join it, and a guessed quote finds its message though the bar came out as a "
+      "letter or the first letter was lost (made-up words)",
+      ("NSMutableArray<NSNumber *> *q = [a mutableCopy];" in _p2e, "k >= 0 && q.count < 4; k--" in _p2e,
+       "WMOnPage(px, pw, ph, lines[(NSUInteger)k], page) < 0.25) break;" in _p2e, "for (NSNumber *k in q) {" in _p2e,
+       "if (ch != 'l' && ch != 'i' && ch != '1') [o appendFormat:@\"%C\", ch];" in _ocr,
+       "for (NSUInteger lost = 0; lost <= 1 && es.length > lost + 6; lost++) {" in _ocr,
+       _loose("Random question, what is the first thing l you do on a Sunday morning? Be honest",
+              "Random question, what is the first thing you do on a Sunday morning. Be honest"),
+       _loose("orning! The coffee machine broke so l am running on pure willpower today",
+              "Morning! The coffee machine broke so I am running on pure willpower today"),
+       _loose("Random question, what is the first thing l you do on a Sunday morning? Be honest",
+              "Ooh nice. Where to?"),
+       _loose("Pretty good, went on a long drive", "Nandi hills, left at five to catch the sunrise")),
+      (True, True, True, True, True, True, True, True, False, False))
 check("the made-up Hinge chats look like Hinge now: her bubbles 69% wide, mine 80%, the quote over my bubble",
       ("maxw=0.69, me_maxw=0.805" in _maker, "quote_above=True" in _maker,
        '("hinge_long_mine_cut", "hinge", HINGE_CUT, None, "", False, dict(cut_top=True))' in _maker,

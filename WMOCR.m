@@ -923,7 +923,18 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
                 // Letters cover much of a tight box, so words on the page show it round a third to two thirds of
                 // theirs; words in a bubble next to none (on a real Hinge screen 44 to 61%, and 0 to 2%).
                 if (least < 0.25 || under > 0.1) continue;
-                for (NSNumber *k in a) {
+                // A quote's lines need not start at one x (Hinge sets them flush right, and the bar beside them, read
+                // as a letter or lost with one, moves a line's start), so its upper lines can stand in blocks of their
+                // own: the lines right above it, at my side and on the page too, are part of it (four lines at most).
+                NSMutableArray<NSNumber *> *q = [a mutableCopy];
+                for (NSInteger k = q[0].integerValue - 1; k >= 0 && q.count < 4; k--) {
+                    if ([who[(NSUInteger)k] integerValue] != WMSpeakerMe || noWords[@(k)]
+                        || [lines[q[0].unsignedIntegerValue][@"top"] doubleValue] - [lines[(NSUInteger)k][@"top"] doubleValue]
+                           >= 1.9 * lineH
+                        || WMOnPage(px, pw, ph, lines[(NSUInteger)k], page) < 0.25) break;
+                    [q insertObject:@(k) atIndex:0];
+                }
+                for (NSNumber *k in q) {
                     who[k.unsignedIntegerValue] = @(WMSpeakerQuote);
                     quoteOf[k] = @(WMSpeakerThem);
                     [guessed addObject:k];
@@ -1044,18 +1055,37 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
     return [[s substringFromIndex:i] stringByTrimmingCharactersInSet:junk];
 }
 
+// Normalized words without the letters the reader takes the bar beside a quote for, or reads for one another
+// (l, i, 1): a quote and its message compared this way still match when the bar came out as a letter in the quote.
+static NSString *WMSkeleton(NSString *n) {
+    NSMutableString *o = [NSMutableString stringWithCapacity:n.length];
+    for (NSUInteger i = 0; i < n.length; i++) {
+        unichar ch = [n characterAtIndex:i];
+        if (ch != 'l' && ch != 'i' && ch != '1') [o appendFormat:@"%C", ch];
+    }
+    return o;
+}
+
 // The message a quote inside a bubble shows the start of, in full, when it is on the screen too: the latest one of
 // that side that begins with the quoted words. Otherwise the quoted words as they are. A quote whose side was only
-// guessed (Hinge names nobody, pass 2e) takes the side of the message it matches, either side.
+// guessed (Hinge names nobody, pass 2e) takes the side of the message it matches, either side, and is matched
+// loosely: without the letters the bar beside it is read as, and with its first letter maybe lost.
 + (NSDictionary *)_quoted:(NSDictionary *)box among:(NSArray<NSDictionary *> *)kept {
     NSString *qn = [self _norm:box[@"t"]];
     BOOL guess = [box[@"guess"] boolValue];
+    NSString *qs = guess ? WMSkeleton(qn) : nil;
     if (qn.length >= 6)
         for (NSInteger k = (NSInteger)kept.count - 1; k >= 0; k--) {
             NSDictionary *e = kept[(NSUInteger)k];
             NSString *en = e[@"n"];
             if ((!guess && ![e[@"who"] isEqual:box[@"who"]]) || en.length < 6) continue;
             if (WMCommonPrefix(qn, en) * 100 >= MIN(qn.length, en.length) * 85) return @{ @"who": e[@"who"], @"t": e[@"t"] };
+            if (!guess || qs.length < 6) continue;
+            NSString *es = WMSkeleton(en);
+            for (NSUInteger lost = 0; lost <= 1 && es.length > lost + 6; lost++) {
+                NSString *ev = [es substringFromIndex:lost];
+                if (WMCommonPrefix(qs, ev) * 100 >= MIN(qs.length, ev.length) * 85) return @{ @"who": e[@"who"], @"t": e[@"t"] };
+            }
         }
     return @{ @"who": box[@"who"], @"t": box[@"t"] };
 }
