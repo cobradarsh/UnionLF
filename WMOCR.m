@@ -87,6 +87,12 @@ static NSMutableString *gWMDebug;     // see setDebugSink:
     return NO;
 }
 
+// A piece of a line of words: letters in it, and no time, notice or banner (those stand apart from the words).
++ (BOOL)_isPieceOfWords:(NSString *)s {
+    return [s rangeOfCharacterFromSet:[NSCharacterSet letterCharacterSet]].length && ![self _isTimeOnly:s]
+        && ![self isSystemNotice:s] && ![self _isBubbleNotice:s];
+}
+
 + (NSString *)_clean:(NSString *)s {
     static NSRegularExpression *trailTime, *media;
     static dispatch_once_t once;
@@ -118,6 +124,28 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
                                                        options:NSRegularExpressionCaseInsensitive error:nil];
     });
     return s.length && [rx firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil;
+}
+
+// The same word but for one letter changed, added or dropped ("seni" for sent, "ch8t" for chat).
+static BOOL WMOneOff(NSString *a, NSString *b) {
+    NSUInteger la = a.length, lb = b.length, i = 0, j = 0, diff = 0;
+    if (la > lb + 1 || lb > la + 1) return NO;
+    while (i < la && j < lb) {
+        if ([a characterAtIndex:i] == [b characterAtIndex:j]) { i++; j++; continue; }
+        if (++diff > 1) return NO;
+        if (la > lb) i++;
+        else if (lb > la) j++;
+        else { i++; j++; }
+    }
+    return diff + (la - i) + (lb - j) <= 1;
+}
+
+// How many letters and digits a line has.
+static NSUInteger WMLetters(NSString *s) {
+    NSCharacterSet *keep = [NSCharacterSet alphanumericCharacterSet];
+    NSUInteger k = 0;
+    for (NSUInteger i = 0; i < s.length; i++) if ([keep characterIsMember:[s characterAtIndex:i]]) k++;
+    return k;
 }
 
 // One bubble, one speaker: its widest line shows which side the bubble hugs. `lead` keeps, for each of its lines,
@@ -582,6 +610,31 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
         [hs sortUsingSelector:@selector(compare:)];
         lineH = MAX(0.008, [hs[(NSUInteger)n / 2] doubleValue]);
     }
+    // One line read in pieces. Vision can cut a line where emoji stand, into pieces that overlap or stand an emoji or
+    // three apart on one row. Apart, the left piece of a long line of mine was taken for hers and the right piece of
+    // hers for mine, and a reply answered my own words as hers (1.0.103, a real Hinge screen). Pieces of words on one
+    // row, that close, are one line again. A time or a notice beside the words stays apart.
+    for (NSUInteger i = 0; i < lines.count; i++)
+        for (NSUInteger j = i + 1; j < lines.count; j++) {
+            NSDictionary *a = lines[i], *b = lines[j];
+            CGFloat at = [a[@"top"] doubleValue], bt = [b[@"top"] doubleValue];
+            if (bt - at >= 0.6 * lineH) break;
+            if (fabs((at + [a[@"bottom"] doubleValue]) - (bt + [b[@"bottom"] doubleValue])) / 2 >= 0.35 * lineH) continue;
+            BOOL aLeft = [a[@"minX"] doubleValue] <= [b[@"minX"] doubleValue];
+            NSDictionary *l = aLeft ? a : b, *r = aLeft ? b : a;
+            if ([r[@"minX"] doubleValue] - [l[@"maxX"] doubleValue] > 0.10
+                || [r[@"maxX"] doubleValue] <= [l[@"maxX"] doubleValue]
+                || ![self _isPieceOfWords:a[@"t"]] || ![self _isPieceOfWords:b[@"t"]]) continue;
+            if (gWMDebug) [gWMDebug appendFormat:@"  one line read in two pieces at y%.3f (x%.3f-%.3f and x%.3f-%.3f): "
+                           "one line again\n", MIN(at, bt), [l[@"minX"] doubleValue], [l[@"maxX"] doubleValue],
+                           [r[@"minX"] doubleValue], [r[@"maxX"] doubleValue]];
+            lines[i] = @{ @"t": [NSString stringWithFormat:@"%@ %@", l[@"t"], r[@"t"]], @"minX": l[@"minX"],
+                          @"maxX": r[@"maxX"], @"top": @(MIN(at, bt)),
+                          @"bottom": @(MAX([a[@"bottom"] doubleValue], [b[@"bottom"] doubleValue])) };
+            [lines removeObjectAtIndex:j];
+            j = i;                                                 // look again from the joined line
+        }
+    n = (NSInteger)lines.count;
     NSMutableArray<NSDictionary *> *timeRows = [NSMutableArray array];   // time stamps: the rows they sit on are bubbles
     for (NSDictionary *ln in lines) if ([self _isTimeOnly:ln[@"t"]]) [timeRows addObject:ln];
     NSMutableArray<NSNumber *> *who = [NSMutableArray arrayWithCapacity:n];
@@ -648,10 +701,17 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
         WMSpeaker w;
         if (notice)
             w = WMSpeakerNotice;
-        else if (minX > 0.6 && [@[@"sent", @"delivered", @"read", @"seen"] containsObject:word])
-            w = WMSpeakerNotice;                                   // the delivery label under my last bubble
-        else if ([ln[@"top"] doubleValue] < 0.18 && ([word isEqualToString:@"chat"] || [word isEqualToString:@"profile"]))
-            w = WMSpeakerNotice;                                   // Hinge's Chat / Profile tabs
+        else if (minX > 0.6 && ([@[@"sent", @"delivered", @"read", @"seen"] containsObject:word]
+                                || ([ln[@"bottom"] doubleValue] - [ln[@"top"] doubleValue] < 0.8 * lineH
+                                    && (WMOneOff(word, @"sent") || WMOneOff(word, @"seen") || WMOneOff(word, @"read")
+                                        || WMOneOff(word, @"delivered")))))
+            w = WMSpeakerNotice;                                   // the delivery label under my last bubble, in small
+                                                                   // print, maybe read with a letter wrong ("Seni")
+        else if ([ln[@"top"] doubleValue] < 0.18 && ([word isEqualToString:@"chat"] || [word isEqualToString:@"profile"]
+                                                    || ([word rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet]].length
+                                                        && (WMOneOff(word, @"chat") || WMOneOff(word, @"profile")))))
+            w = WMSpeakerNotice;                                   // Hinge's Chat / Profile tabs (a letter read as a
+                                                                   // digit, "Ch8t", was a message of mine)
         else if (heads)
             w = WMSpeakerQuoteName;                                // the name above a quote: not a message
         else if (symmetric[i] && !continues && ([lc containsString:@"encrypt"] || [lc containsString:@"learn more"]))
@@ -863,77 +923,74 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
     // message of mine, and when the message they quote had scrolled away her words were handed to me (1.0.101, a
     // made-up copy of a real Hinge chat). Words on the page at my side, in normal print, right above a bubble of mine,
     // are taken for such a quote: her words, unless the message they quote is on the screen and is mine (see
-    // _quoted:among:). (The quote is as wide as its own words, so it can start left of a short bubble's words.) The
-    // colour behind the words tells the page from a bubble. An app that puts no bubble round its messages has no
-    // bubble under them, and is left alone.
+    // _quoted:among:). The colour behind the words tells the page from a bubble. An app that puts no bubble round its
+    // messages has no bubble under them, and is left alone.
+    // The quote is gathered upwards from the bubble, line by line, as long as the lines stand on the page: its lines
+    // need not start at one x (the bar beside them, read as a letter or lost with one, moves a line's start), a line
+    // of nothing but emoji may not be read at all (a bigger step), and a short last line can sit near the middle and
+    // be read as a notice, like a date (1.0.103, a real Hinge screen).
     NSMutableSet<NSNumber *> *guessed = [NSMutableSet set];            // quoted lines whose side was not shown
     {
-        // Blocks: the lines of one bubble, or of one block of words on the page. Anything else between two lines is a
-        // wall (an empty block), except a stray mark: an emoji on a line of its own can be read as "..".
-        NSMutableArray<NSMutableArray<NSNumber *> *> *blocks = [NSMutableArray array];
-        NSMutableArray<NSNumber *> *cur = nil;
-        BOOL skipped = NO;
-        for (NSInteger i = 0; i < n; i++) {
-            WMSpeaker w = (WMSpeaker)[who[(NSUInteger)i] integerValue];
-            if (w == WMSpeakerNotice && ![texts[(NSUInteger)i] rangeOfCharacterFromSet:
-                                          [NSCharacterSet alphanumericCharacterSet]].length) { skipped = YES; continue; }
-            BOOL open = (w == WMSpeakerMe || w == WMSpeakerThem) && !noWords[@(i)];
-            if (open && cur.count) {
-                NSDictionary *p = lines[cur.lastObject.unsignedIntegerValue], *ln = lines[(NSUInteger)i];
-                if ([who[(NSUInteger)i] isEqual:who[cur.lastObject.unsignedIntegerValue]]
-                    && fabs([ln[@"minX"] doubleValue] - [p[@"minX"] doubleValue]) < 0.025
-                    && [ln[@"top"] doubleValue] - [p[@"top"] doubleValue] < (skipped ? 3.6 : 1.9) * lineH) {
-                    [cur addObject:@(i)];
-                    skipped = NO;
-                    continue;
-                }
-            }
-            cur = open ? [NSMutableArray arrayWithObject:@(i)] : [NSMutableArray array];
-            [blocks addObject:cur];
-            if (!open) cur = nil;
-            skipped = NO;
-        }
-        // where to look: up to four lines at my side right above a bubble of mine, with nothing between them
-        NSMutableArray<NSNumber *> *pairs = [NSMutableArray array];        // the upper block of each
-        for (NSUInteger b = 1; b < blocks.count; b++) {
-            NSArray<NSNumber *> *a = blocks[b - 1], *m = blocks[b];
-            if (!a.count || a.count > 4 || !m.count || [who[m[0].unsignedIntegerValue] integerValue] != WMSpeakerMe
-                || [who[a[0].unsignedIntegerValue] integerValue] != WMSpeakerMe) continue;
-            NSDictionary *first = lines[m[0].unsignedIntegerValue];
-            if ([first[@"top"] doubleValue] - [lines[a.lastObject.unsignedIntegerValue][@"top"] doubleValue] > 4.0 * lineH)
+        BOOL (^stray)(NSInteger) = ^BOOL(NSInteger k) {                // an emoji on a line of its own, read as ".."
+            return [who[(NSUInteger)k] integerValue] == WMSpeakerNotice
+                && ![texts[(NSUInteger)k] rangeOfCharacterFromSet:[NSCharacterSet alphanumericCharacterSet]].length;
+        };
+        // where to look: the first line of a bubble of mine, with a line of mine or a notice right above it
+        NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+        for (NSInteger i = 1; i < n; i++) {
+            if ([who[(NSUInteger)i] integerValue] != WMSpeakerMe || noWords[@(i)]) continue;
+            NSInteger j = i - 1;
+            while (j >= 0 && stray(j)) j--;
+            if (j < 0) continue;
+            WMSpeaker up = (WMSpeaker)[who[(NSUInteger)j] integerValue];
+            CGFloat step = [lines[(NSUInteger)i][@"top"] doubleValue] - [lines[(NSUInteger)j][@"top"] doubleValue];
+            if ((up != WMSpeakerMe && up != WMSpeakerNotice) || noWords[@(j)] || step > 4.0 * lineH) continue;
+            if (up == WMSpeakerMe && step < 1.9 * lineH                   // the bubble's own line above
+                && fabs([lines[(NSUInteger)i][@"minX"] doubleValue] - [lines[(NSUInteger)j][@"minX"] doubleValue]) < 0.025)
                 continue;
-            CGFloat tall = 0;                                                  // a label in small print is no quote
-            for (NSNumber *k in a)
-                tall += [lines[k.unsignedIntegerValue][@"bottom"] doubleValue] - [lines[k.unsignedIntegerValue][@"top"] doubleValue];
-            if (tall / a.count < 0.75 * lineH) continue;
-            [pairs addObject:@(b - 1)];
+            [starts addObject:@(i)];
         }
         int pw = 0, ph = 0;
         uint8_t page[4];
-        uint8_t *px = pairs.count ? WMSmallBitmap(cg, &pw, &ph) : NULL;
+        uint8_t *px = starts.count ? WMSmallBitmap(cg, &pw, &ph) : NULL;
         if (px && WMPageColour(px, pw, ph, page)) {
-            for (NSNumber *pb in pairs) {
-                NSArray<NSNumber *> *a = blocks[pb.unsignedIntegerValue], *m = blocks[pb.unsignedIntegerValue + 1];
-                CGFloat least = 1;
-                for (NSNumber *k in a) least = MIN(least, WMOnPage(px, pw, ph, lines[k.unsignedIntegerValue], page));
-                CGFloat under = WMOnPage(px, pw, ph, lines[m[0].unsignedIntegerValue], page);
-                if (gWMDebug) [gWMDebug appendFormat:@"  words right above my bubble at y%.3f: %.0f%% page round them, "
-                               "%.0f%% round the bubble's words (a quote: 25%% and more, and 10%% or less)\n",
-                               [lines[a[0].unsignedIntegerValue][@"top"] doubleValue], least * 100, under * 100];
+            for (NSNumber *start in starts) {
+                NSInteger i = start.integerValue;
+                CGFloat under = WMOnPage(px, pw, ph, lines[(NSUInteger)i], page);
                 // Letters cover much of a tight box, so words on the page show it round a third to two thirds of
                 // theirs; words in a bubble next to none (on a real Hinge screen 44 to 61%, and 0 to 2%).
-                if (least < 0.25 || under > 0.1) continue;
-                // A quote's lines need not start at one x (Hinge sets them flush right, and the bar beside them, read
-                // as a letter or lost with one, moves a line's start), so its upper lines can stand in blocks of their
-                // own: the lines right above it, at my side and on the page too, are part of it (four lines at most).
-                NSMutableArray<NSNumber *> *q = [a mutableCopy];
-                for (NSInteger k = q[0].integerValue - 1; k >= 0 && q.count < 4; k--) {
-                    if ([who[(NSUInteger)k] integerValue] != WMSpeakerMe || noWords[@(k)]
-                        || [lines[q[0].unsignedIntegerValue][@"top"] doubleValue] - [lines[(NSUInteger)k][@"top"] doubleValue]
-                           >= 1.9 * lineH
-                        || WMOnPage(px, pw, ph, lines[(NSUInteger)k], page) < 0.25) break;
+                if (under > 0.1) continue;
+                NSMutableArray<NSNumber *> *q = [NSMutableArray array];
+                CGFloat below = [lines[(NSUInteger)i][@"top"] doubleValue], least = 1, tall = 0;
+                NSUInteger mine = 0, letters = 0;
+                BOOL gap = NO;
+                for (NSInteger k = i - 1; k >= 0 && q.count < 4; k--) {
+                    if (stray(k)) { gap = YES; continue; }
+                    WMSpeaker w = (WMSpeaker)[who[(NSUInteger)k] integerValue];
+                    if ((w != WMSpeakerMe && w != WMSpeakerNotice) || noWords[@(k)]) break;
+                    CGFloat top = [lines[(NSUInteger)k][@"top"] doubleValue];
+                    if (below - top >= (q.count == 0 ? 4.0 : gap ? 3.6 : 2.8) * lineH) break;
+                    CGFloat on = WMOnPage(px, pw, ph, lines[(NSUInteger)k], page);
+                    if (on < 0.25) break;
                     [q insertObject:@(k) atIndex:0];
+                    least = MIN(least, on);
+                    if (w == WMSpeakerMe) {
+                        mine++;
+                        tall += [lines[(NSUInteger)k][@"bottom"] doubleValue] - top;
+                        letters += WMLetters(texts[(NSUInteger)k]);
+                    }
+                    below = top;
+                    gap = NO;
                 }
+                // a notice on top (a date over the quote) is not part of it
+                while (q.count && [who[q[0].unsignedIntegerValue] integerValue] == WMSpeakerNotice) [q removeObjectAtIndex:0];
+                if (!q.count) continue;
+                if (gWMDebug) [gWMDebug appendFormat:@"  words on the page right above my bubble at y%.3f: %lu lines, "
+                               "%.0f%% page round them at least, %.0f%% round the bubble's words (a quote: 25%% and "
+                               "more, and 10%% or less; in normal print, 5 letters or more)\n",
+                               [lines[q[0].unsignedIntegerValue][@"top"] doubleValue], (unsigned long)q.count,
+                               least * 100, under * 100];
+                if (!mine || tall / mine < 0.75 * lineH || letters < 5) continue;   // a label in small print, a tab
                 for (NSNumber *k in q) {
                     who[k.unsignedIntegerValue] = @(WMSpeakerQuote);
                     quoteOf[k] = @(WMSpeakerThem);

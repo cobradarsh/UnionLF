@@ -973,7 +973,8 @@ check("the name above a quote is one only at the top of a bubble with the quoted
 check("a day, a date or a banner phrase is a notice only in the middle of the screen; a bubble's next line is the bubble's",
       ("if (notice && !fixed && (continues || (fabs(c - 0.5) >= 0.08 && ![self _isBubbleNotice:t]))) notice = NO;" in _ocr,
        "BOOL fixed = t.length == 0 || [self _isTimeOnly:raw] || [self _isTimeOnly:t]" in _ocr,
-       _ocr.count("[self isSystemNotice:"), "symmetric[i] && !continues && (" in _ocr), (True, True, 2, True))
+       _ocr.count("[self isSystemNotice:"), "symmetric[i] && !continues && (" in _ocr), (True, True, 3, True))
+                                     # (the third: 1.0.103's _isPieceOfWords:, a notice beside words stays apart)
 def _bubble_notice(line):                               # WMOCR _isBubbleNotice:
     l = line.lower().strip()
     return any(p in l for p in ("waiting for this message", "this may take a while", "check your phone", "learn more.",
@@ -1653,9 +1654,10 @@ check("WMOCR.m does what the model above does",
 _p2e = _ocr.split("// ── pass 2e: what a reply answers, above the reply (Hinge)")[1].split("if (gWMDebug) {")[0]
 check("words on the page at my side right above a bubble of mine are taken for a quote of hers, a guess the "
       "message itself can overrule",
-      ("if (least < 0.25 || under > 0.1) continue;" in _p2e, "quoteOf[k] = @(WMSpeakerThem);" in _p2e,
-       "[guessed addObject:k];" in _p2e, "!= WMSpeakerMe) continue;" in _p2e,
-       "if (tall / a.count < 0.75 * lineH) continue;" in _p2e,
+      ("if (under > 0.1) continue;" in _p2e and "if (on < 0.25) break;" in _p2e, "quoteOf[k] = @(WMSpeakerThem);" in _p2e,
+       "[guessed addObject:k];" in _p2e,
+       "if ([who[(NSUInteger)i] integerValue] != WMSpeakerMe || noWords[@(i)]) continue;" in _p2e,
+       "if (!mine || tall / mine < 0.75 * lineH || letters < 5) continue;" in _p2e,
        "if ((!guess && ![e[@\"who\"] isEqual:box[@\"who\"]]) || en.length < 6) continue;" in _ocr,
        "if ([guessed containsObject:@(i)]) quote[@\"guess\"] = @YES;" in _ocr,
        _ocr.index("// ── pass 2d: a quote inside a bubble") < _ocr.index("// ── pass 2e: what a reply answers")),
@@ -1679,8 +1681,8 @@ def _loose(q, e):
     return False
 check("1.0.102: a quote's upper lines join it, and a guessed quote finds its message though the bar came out as a "
       "letter or the first letter was lost (made-up words)",
-      ("NSMutableArray<NSNumber *> *q = [a mutableCopy];" in _p2e, "k >= 0 && q.count < 4; k--" in _p2e,
-       "WMOnPage(px, pw, ph, lines[(NSUInteger)k], page) < 0.25) break;" in _p2e, "for (NSNumber *k in q) {" in _p2e,
+      ("[q insertObject:@(k) atIndex:0];" in _p2e, "k >= 0 && q.count < 4; k--" in _p2e,
+       "if (on < 0.25) break;" in _p2e, "for (NSNumber *k in q) {" in _p2e,
        "if (ch != 'l' && ch != 'i' && ch != '1') [o appendFormat:@\"%C\", ch];" in _ocr,
        "for (NSUInteger lost = 0; lost <= 1 && es.length > lost + 6; lost++) {" in _ocr,
        _loose("Random question, what is the first thing l you do on a Sunday morning? Be honest",
@@ -1691,6 +1693,77 @@ check("1.0.102: a quote's upper lines join it, and a guessed quote finds its mes
               "Ooh nice. Where to?"),
        _loose("Pretty good, went on a long drive", "Nandi hills, left at five to catch the sunrise")),
       (True, True, True, True, True, True, True, True, False, False))
+# 1.0.103: the user's real Hinge screenshots, read on the phone with 1.0.102 (only where the lines stand is kept here,
+# never their words). A line with emoji came back from Vision in two pieces on one row, so the left piece of my last
+# line looked like a short line of hers (the end of my reply became her newest message), and the right piece of a
+# line of hers looked like mine. The quote over my reply had a last line read as a notice (it sits near the middle)
+# and a line of nothing but emoji that was not read at all, and "Sent" and "Chat" were read as "Seni" and "Ch8t".
+def _merge(rows, lineH=0.019):
+    """WMOCR's 'one line read in pieces': (minX, maxX, top, bottom, words?) rows sorted by top."""
+    rows, i = [list(r) for r in rows], 0
+    while i < len(rows):
+        j = i + 1
+        while j < len(rows):
+            a, b = rows[i], rows[j]
+            if b[2] - a[2] >= 0.6 * lineH:
+                break
+            l, r = (a, b) if a[0] <= b[0] else (b, a)
+            if (abs((a[2] + a[3]) - (b[2] + b[3])) / 2 >= 0.35 * lineH or r[0] - l[1] > 0.10 or r[1] <= l[1]
+                    or not (a[4] and b[4])):
+                j += 1
+                continue
+            rows[i] = [l[0], r[1], min(a[2], b[2]), max(a[3], b[3]), True]
+            del rows[j]
+            j = i + 1
+        i += 1
+    return [(x0, x1, top) for x0, x1, top, _, _ in rows]
+_row = lambda x0, x1, top, words=True: (x0, x1, top, top + 0.018, words)
+_her2 = [_row(x0, x1, t) for x0, x1, t in ((0.165, 0.710, 0.483), (0.163, 0.805, 0.506), (0.163, 0.718, 0.535),
+                                             (0.165, 0.775, 0.562), (0.163, 0.708, 0.587), (0.165, 0.805, 0.611),
+                                             (0.165, 0.341, 0.639))]
+_reply = [_row(0.191, 0.907, 0.775), _row(0.587, 0.892, 0.798), _row(0.191, 0.610, 0.802), _row(0.191, 0.430, 0.827)]
+_her3 = [_row(x0, x1, t) for x0, x1, t in ((0.165, 0.710, 0.685), (0.163, 0.805, 0.707), (0.163, 0.718, 0.736),
+                                             (0.163, 0.775, 0.762), (0.163, 0.708, 0.788), (0.165, 0.394, 0.813),
+                                             (0.458, 0.805, 0.813), (0.165, 0.343, 0.839))]
+check("1.0.103: a line Vision read in two pieces is one line again, so my last reply stays mine and her line hers "
+      "(where the lines of the user's real screens stand)",
+      (_sides([(x0, x1, t) for x0, x1, t, _, _ in _her2 + _reply])[-2:], _sides(_merge(_her2 + _reply))[-3:],
+       _sides([(x0, x1, t) for x0, x1, t, _, _ in _her3])[6], _sides(_merge(_her3)),
+       len(_merge([_row(0.229, 0.307, 0.130), _row(0.678, 0.790, 0.130)])),                  # Hinge's two tabs
+       len(_merge([_row(0.30, 0.70, 0.50), _row(0.72, 0.80, 0.50, words=False)]))),          # words and a time
+      (["THEM", "THEM"], ["ME"] * 3, "ME", ["THEM"] * 7, 2, 2))
+def _one_off(a, b):
+    if abs(len(a) - len(b)) > 1:
+        return False
+    i = j = diff = 0
+    while i < len(a) and j < len(b):
+        if a[i] == b[j]:
+            i, j = i + 1, j + 1
+            continue
+        diff += 1
+        if diff > 1:
+            return False
+        if len(a) > len(b): i += 1
+        elif len(b) > len(a): j += 1
+        else: i, j = i + 1, j + 1
+    return diff + (len(a) - i) + (len(b) - j) <= 1
+check("1.0.103: 'Seni' in small print under my bubble is the Sent label, 'Ch8t' at the top Hinge's Chat tab; a "
+      "message 'What' or 'Send' is not",
+      (_one_off("seni", "sent"), _one_off("ch8t", "chat") and any(c.isdigit() for c in "ch8t"),
+       _one_off("what", "chat") and any(c.isdigit() for c in "what"), _one_off("send", "sent"),
+       "|| ([ln[@\"bottom\"] doubleValue] - [ln[@\"top\"] doubleValue] < 0.8 * lineH" in _ocr,
+       "&& (WMOneOff(word, @\"chat\") || WMOneOff(word, @\"profile\")))))" in _ocr),
+      (True, True, False, True, True, True))      # ('send' is one off 'sent': it takes small print too, see the rule)
+check("1.0.103: WMOCR.m joins the pieces and gathers a quote upwards across an unread emoji line and a notice",
+      ("if (bt - at >= 0.6 * lineH) break;" in _ocr, "- [l[@\"maxX\"] doubleValue] > 0.10" in _ocr,
+       "|| ![self _isPieceOfWords:a[@\"t\"]] || ![self _isPieceOfWords:b[@\"t\"]]) continue;" in _ocr,
+       "n = (NSInteger)lines.count;" in _ocr,
+       "if (below - top >= (q.count == 0 ? 4.0 : gap ? 3.6 : 2.8) * lineH) break;" in _p2e,
+       "if (stray(k)) { gap = YES; continue; }" in _p2e,
+       "if ((w != WMSpeakerMe && w != WMSpeakerNotice) || noWords[@(k)]) break;" in _p2e,
+       "while (q.count && [who[q[0].unsignedIntegerValue] integerValue] == WMSpeakerNotice) [q removeObjectAtIndex:0];" in _p2e,
+       "if ((up != WMSpeakerMe && up != WMSpeakerNotice) || noWords[@(j)] || step > 4.0 * lineH) continue;" in _p2e),
+      (True,) * 9)
 check("the made-up Hinge chats look like Hinge now: her bubbles 69% wide, mine 80%, the quote over my bubble",
       ("maxw=0.69, me_maxw=0.805" in _maker, "quote_above=True" in _maker,
        '("hinge_long_mine_cut", "hinge", HINGE_CUT, None, "", False, dict(cut_top=True))' in _maker,
