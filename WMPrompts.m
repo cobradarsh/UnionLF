@@ -1431,9 +1431,14 @@ static BOOL WMAsksSomething(NSArray<NSString *> *lines);
             // and needy. It should come out in Classy way.'
             return @"MISS U. Tell her I miss her, in a classy way, and give the reason: the mushy part is WHY I miss her, "
                     "never how much I suffer without her. Find what I really miss about her in the chat or in MY CONTEXT "
-                    "(the way she talks or laughs as her messages show it, a habit of hers, a moment we shared, something "
-                    "she said that stayed with me, how a day feels with her in it) and say it so it could only be about "
-                    "her; tender, warm and a little poetic is welcome there. Say it the way a man with a full, happy life "
+                    "(the way she talks or laughs as her messages show it, a habit of hers that her messages show, a "
+                    "moment we shared in the chat, something she said that stayed with me, how a day feels with her in "
+                    "it) and say it so it could only be about her; tender, warm and a little poetic is welcome there. "
+                    "Only what the chat shows her saying or doing counts: never a trait or habit of hers it does not "
+                    "show (that she loves to argue, that she dares me into things), however likely it sounds. What she "
+                    "credits me with stays mine: when she says I was right, a line that misses how she is right, or how "
+                    "she makes being right sound smug, hands it back to her and is wrong. "
+                    "Say it the way a man with a full, happy life "
                     "says it: my days are good, and she is the one thing they were missing, which makes it a compliment "
                     "that asks nothing of her. Never needy or desperate: no begging, no guilt, no asking whether she "
                     "misses me too, no complaint that she has been busy or quiet, no counting the days or the hours since "
@@ -1462,7 +1467,9 @@ static BOOL WMAsksSomething(NSArray<NSString *> *lines);
                     "to it or answer it (on a question of taste a believable pick of my own, a different one in every "
                     "reply; never invented hard facts about me, such as my work or my past). If I have already answered "
                     "everything and spoke last, follow on from my own last message instead, never answering her old "
-                    "messages twice. Then leave her something easy and fun to answer. On her profile instead of a chat, "
+                    "messages twice. Then leave her something easy and fun to answer. What she credits me with stays "
+                    "mine: when she says I was right, a line that tells her she was right ('you were right', even "
+                    "dressed in a rare word) hands it back to her and is wrong. On her profile instead of a chat, "
                     "start the conversation the same way from something on it. The sentence around the rare word makes "
                     "its meaning clear, so she never needs a dictionary to get the line, though she may enjoy looking it "
                     "up anyway. One rare word in a reply, two at most, and a different one in each of the three; the "
@@ -2973,7 +2980,9 @@ static NSString *const kWMAlreadyTold =
           [[self labelForMode:WMReplyModeMissU] isEqualToString:@"Miss U"] && [self isDatingMode:WMReplyModeMissU]
           && [self emojiForMode:WMReplyModeMissU].length > 0 && missBrief.length >= 900
           && [missBrief containsString:@"the mushy part is WHY I miss her"] && [missBrief containsString:@"Never needy or desperate"]
-          && [missBrief containsString:@"no asking whether she misses me too"]);
+          && [missBrief containsString:@"no asking whether she misses me too"]
+          && [missBrief containsString:@"never a trait or habit of hers it does not show"]
+          && [missBrief containsString:@"What she credits me with stays mine"]);
     check(@"Miss U answers her open message first, gets the dating craft block and its own lengths",
           [miss containsString:@"WHAT THE REPLY ANSWERS"] && [miss containsString:@"CRAFT (on top of the style above"]
           && [miss containsString:@"LENGTH: SHORT. One or two sentences, about 12 to 26 words"]
@@ -2988,7 +2997,8 @@ static NSString *const kWMAlreadyTold =
           [[self labelForMode:WMReplyModeOstentatious] isEqualToString:@"Ostentatious"]
           && [self isDatingMode:WMReplyModeOstentatious] && [self emojiForMode:WMReplyModeOstentatious].length > 0
           && showBrief.length >= 900 && [showBrief containsString:@"Every reply carries at least one uncommon word"]
-          && [showBrief containsString:@"a different one in each of the three"] && ![showBrief containsString:@"satiated"]);
+          && [showBrief containsString:@"a different one in each of the three"] && ![showBrief containsString:@"satiated"]
+          && [showBrief containsString:@"What she credits me with stays mine"]);
     check(@"Ostentatious has its own lengths and takes a word from my context",
           [show containsString:@"WHAT THE REPLY ANSWERS"]
           && [show containsString:@"LENGTH: SHORT. One or two lines, about 10 to 25 words"]

@@ -1781,12 +1781,19 @@ check("Miss U: I miss her and why (the mushy part), classy, never needy, answers
       [w for w in ("the mushy part is WHY I miss her", "Never needy or desperate", "no begging, no guilt",
                    "no asking whether she misses me too", "no counting the days or the hours", "a little poetic",
                    "In a chat it first answers her message that is still open", "if I spoke last",
-                   "On her profile", "with no pressure") if w not in _miss], [])
+                   "On her profile", "with no pressure",
+                   # 1.0.104, after the paid test: two made-up traits ('how hard you fight to win every argument',
+                   # 'how you dare me into things') and my being right handed to her
+                   "never a trait or habit of hers it does not show", "What she credits me with stays mine",
+                   "how she makes being right sound smug, hands it back to her and is wrong") if w not in _miss], [])
 check("Ostentatious: at least one uncommon word in every reply, used right, a different one in each, and the user's "
       "example word kept out of the brief",
       ([w for w in ("Every reply carries at least one uncommon word", "used correctly in its exact sense",
                     "a different one in each of the three", "never a word whose rare sense is crude",
-                    "If MY CONTEXT is a single word", "the way Banter does") if w not in _show], "satiated" in _show),
+                    "If MY CONTEXT is a single word", "the way Banter does",
+                    # 1.0.104: 'You were right, unequivocally' handed my being right back to her
+                    "What she credits me with stays mine", "('you were right', even dressed in a rare word) hands it "
+                    "back to her and is wrong") if w not in _show], "satiated" in _show),
       ([], False))
 check("both have their own lengths, the dating craft block, a name, a chip beside their kin and a context hint",
       (_short("WMReplyModeMissU"), _long("WMReplyModeMissU"), _short("WMReplyModeOstentatious"),
