@@ -9,7 +9,7 @@
 #import "WPlus.h"
 #import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.100";
+NSString *const kWPVersion = @"1.0.101";
 
 // ── palette: Classic is the Android Wingman look (purple accent, deep-night sheet / clean light sheet). The other
 // palettes, and how see-through chips and cards are on a pane of glass, are WPStyle's business (WPStyle.m).
@@ -33,8 +33,8 @@ static CGFloat const kWPSheetTopPad = 14;
 // Two chip sections, like the Android sheet: dating & flirt first (this is a dating tool), then every
 // general vibe. A chip's tag is the WMReplyMode value itself.
 static WMReplyMode const kWPDatingModes[] = {
-    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeMatchMe, WMReplyModeStoryReply, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeAskTheSame,
-    WMReplyModeGameOn,     WMReplyModeJustMe,      WMReplyModeFeelSpecial, WMReplyModeShesPissedOff, WMReplyModeRealTalk, WMReplyModeThinkingOfYou, WMReplyModeGreetings,
+    WMReplyModeIcebreaker, WMReplyModePhotoOpener, WMReplyModeMatchMe, WMReplyModeStoryReply, WMReplyModeRizz, WMReplyModePoetic, WMReplyModeCatch, WMReplyModeHookSinker, WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeOstentatious, WMReplyModeAskTheSame,
+    WMReplyModeGameOn,     WMReplyModeJustMe,      WMReplyModeFeelSpecial, WMReplyModeShesPissedOff, WMReplyModeRealTalk, WMReplyModeThinkingOfYou, WMReplyModeMissU, WMReplyModeGreetings,
     WMReplyModeReviver,    WMReplyModeUndead,      WMReplyModePhoneConvo,
     WMReplyModePlanDate,   WMReplyModeCantTurnDown, WMReplyModeRainCheck, WMReplyModeAfterTheDate, WMReplyModeRomance,     WMReplyModeSeduce,   WMReplyModeStupidLove,
     WMReplyModeHilarify,   WMReplyModeAlphaPower,  WMReplyModeFlirty,   WMReplyModeHotInHere, WMReplyModeSensual,
@@ -98,6 +98,8 @@ static NSString *WPContextHint(WMReplyMode mode) {
         case WMReplyModeMatchMe:       return @"Something about me (optional)…";
         case WMReplyModeShesPissedOff: return @"What upset her, what I can promise…";
         case WMReplyModeGreetings:     return @"Something about her day (optional)…";
+        case WMReplyModeMissU:         return @"What I miss about her (optional)…";
+        case WMReplyModeOstentatious:  return @"A word to show off (optional)…";
         default:                       return @"Context (optional): the situation, what I want to say…";
     }
 }
@@ -1859,6 +1861,8 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
         else if (mode == WMReplyModeMatchMe) busy = @"Reading her whole profile…";
         else if (mode == WMReplyModeShesPissedOff) busy = @"Making it up to her…";
         else if (mode == WMReplyModeGreetings) busy = @"Checking the time…";
+        else if (mode == WMReplyModeMissU) busy = @"Missing her, with class…";
+        else if (mode == WMReplyModeOstentatious) busy = @"Opening the thesaurus…";
         if (how != WMRefineNone) busy = @"Taking that one further…";
         self->_busyText = busy;
         if (self->_pending > 0) { self->_status.textColor = WP_SUBTEXT; self->_status.text = busy; }

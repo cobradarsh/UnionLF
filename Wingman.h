@@ -80,6 +80,8 @@ typedef NS_ENUM(NSInteger, WMReplyMode) {
     WMReplyModeMatchMe,      // MatchME: her whole profile read (photos, prompts, bio), one deep line on her beauty
     WMReplyModeShesPissedOff,// ShespissedOFF: she is upset with me; she is made to feel she matters, nothing planned today
     WMReplyModeGreetings,    // Greetings: the small greeting that fits the hour (morning, afternoon, evening, night)
+    WMReplyModeMissU,        // Miss U: I miss her and why (the mushy part), classy and never needy
+    WMReplyModeOstentatious, // Ostentatious: at least one uncommon word in every reply, used right and worn with a grin
     WMReplyModeCount
 };
 

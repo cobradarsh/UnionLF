@@ -93,10 +93,14 @@ STYLES = {
                      them_bg="#1F2C34", them_fg="#E9EDEF", me_bg="#005C4B", me_fg="#E9EDEF", them_x=10, me_right=10,
                      pad_x=11, pad_y=7, pt=17, maxw=0.80, times=True, avatar=0, label=None, hint="", input_h=56,
                      dark=True, tabs=False, radius=16, gap_same=3, gap_other=10),
+    # Hinge as it looks in 2026-12: light bubbles with dark words; hers indented for her photo and at most 69% of the
+    # screen wide, mine up to 80%, so a long message of mine starts only some 15 points right of hers. A quoted
+    # reply has its quote above the bubble, on the page: a small photo, a line down the side, the quoted words.
     "hinge": dict(bg="#FFFFFF", bar="#FFFFFF", bar_fg="#1A1A1A", header=150, name_x=0, name_y=58, name_centre=True,
-                  them_bg="#F1EFEC", them_fg="#1A1A1A", me_bg="#5A3A66", me_fg="#FFFFFF", them_x=62, me_right=16,
-                  pad_x=15, pad_y=12, pt=17, maxw=0.68, times=False, avatar=36, label="Sent", hint="Send a message",
-                  input_h=62, dark=False, tabs=True, radius=20, gap_same=6, gap_other=16),
+                  them_bg="#EFEFEF", them_fg="#1A1A1A", me_bg="#D6C7D9", me_fg="#1A1A1A", them_x=59, me_right=10,
+                  pad_x=11, pad_y=12, pt=17, maxw=0.69, me_maxw=0.805, times=False, avatar=40, label="Sent",
+                  hint="Send a message", input_h=62, dark=False, tabs=True, radius=20, gap_same=6, gap_other=16,
+                  quote_above=True),
     "instagram": dict(bg="#000000", bar="#000000", bar_fg="#F5F5F5", header=104, name_x=92, name_y=56, name_centre=False,
                       them_bg="#262626", them_fg="#F5F5F5", me_bg="#3797F0", me_fg="#FFFFFF", them_x=54, me_right=14,
                       pad_x=13, pad_y=9, pt=16, maxw=0.68, times=False, avatar=28, label="Seen", hint="Message...",
@@ -226,7 +230,11 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
         if stamp and i in extra.get("edited", ()):
             stamp = "Edited " + stamp
         stamp_w = (text_w(stamp, 11) / S + (22 if mine else 8)) if stamp else 0
-        maxw = 430 * st["maxw"] - 2 * st["pad_x"]
+        maxw = 430 * (st.get("me_maxw", st["maxw"]) if mine else st["maxw"]) - 2 * st["pad_x"]
+        above = quote if quote and st.get("quote_above") else None      # Hinge: the quote stands over the bubble
+        if above:
+            assert mine, "a quote over her bubble is not drawn"
+            quote = None
         lines = []
         for para in text.split("\n"):
             lines += wrap(para, pt, maxw * S) if para else [""]
@@ -250,6 +258,20 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
         else:
             under = 0
         top = y - bh
+        if above:                                  # small photo, a line down its side, the words on the page
+            a_lines = wrap(above[1], 16, 0.72 * 430 * S)
+            if len(a_lines) > 3:
+                a_lines = a_lines[:2] + [a_lines[2].rstrip() + "\u2026"]
+            a_right = 430 - st["me_right"] - 22
+            a_left = a_right - max(text_w(l, 16) for l in a_lines) / S
+            a_top = top - 12 - 20 * len(a_lines)
+            assert a_top > st["header"] + 6, "the quote over a bubble must fit on the screen"
+            d.ellipse([(a_left - 34) * S, a_top * S, (a_left - 12) * S, (a_top + 22) * S], fill="#C9A27E")
+            if len(a_lines) > 1:
+                d.rectangle([(a_left - 24) * S, (a_top + 26) * S, (a_left - 22) * S, (a_top + 20 * len(a_lines)) * S],
+                            fill="#CFCFCF")
+            for k, l in enumerate(a_lines):
+                draw_text(d, a_left * S, (a_top + 20 * k) * S, l, 16, "#3C3C3C")
         # A line shows if it is clear of the bar (and of the strip under it that the reader takes for the bar)
         # and of the box. One that is not is left out of the picture: half a line of letters reads as anything.
         first_y = max(st["header"], 0.115 * 932) + 6 if top < st["header"] + 6 else top
@@ -299,8 +321,9 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
         paras = [p.replace("\n", " ").strip() for p in text.split("\n\n")]
         for k in range(len(paras) - 1, -1, -1):        # (the list is turned round at the end)
             one = {"who": "ME" if mine else "THEM", "text": paras[k], "i": i}
-            if quote and k == 0:
-                one["quote"] = {"who": "ME" if quote[0] == "You" else "THEM", "text": quote[1]}
+            q = quote or above
+            if q and k == 0:
+                one["quote"] = {"who": "ME" if q[0] == "You" else "THEM", "text": q[1]}
             shown.append(one)
         if i in reacts:                            # a small pill over the bubble's lower edge
             px = (x0 + bw - 46) if mine else (x0 + 8)
@@ -308,7 +331,7 @@ def render(style, name, msgs, kb=None, draft="", label=True, words=("I", "The", 
                                 fill=st["bar"], outline=st["bg"], width=2 * S)
             d.text(((px + 9) * S, (y - 1) * S), reacts[i], font=font(15, emoji=True), embedded_color=True)
         nxt = msgs[i - 1][0] if i > 0 else None
-        y = top - (st["gap_same"] if nxt == who else st["gap_other"])
+        y = (a_top if above else top) - (st["gap_same"] if nxt == who else st["gap_other"])
         if extra.get("unread") and i == len(msgs) - extra["unread"]:
             y -= 4
             words_u = "%d UNREAD MESSAGE%s" % (extra["unread"], "S" if extra["unread"] > 1 else "")
@@ -478,8 +501,38 @@ DRAFT2 = "Honestly the tonkotsu, but only\nwhen I am really hungry"
 DRAFT_WORDS = ("\u201ctonkotsu\u201d", "tonkatsu", "tonkotsu's")
 
 
+# Hinge, my long messages (1.0.101, after a real chat): her bubbles are indented for her photo and mine can be nearly
+# as wide as the screen, so my long bubble starts only some 15 points right of hers and was taken for hers. Here my
+# long story is cut by the bar at the top, her laugh at it is still open, and my last bubble answers an OLDER message
+# of hers that has scrolled away: Hinge shows that one above my bubble, on the page.
+HINGE_CUT = FILLER + [
+    ("them", "Wait, you never told me how the road trip to Coorg went!"),
+    ("me", "Oh it was chaos from the very first hour. We left at five to beat the traffic and still got stuck behind a "
+           "herd of goats near Mysore for twenty minutes. Then the car's music system died, so my friend sang every "
+           "old Bollywood song he knows, badly, for three hours straight. The homestay made up for all of it though. "
+           "Coffee from their own estate, a cat that slept on our bonnet every night, and a waterfall nobody else "
+           "seemed to know about. We swam till our fingers went numb and ate the best pandi curry of my life. I am "
+           "already planning the next one, minus the singing."),
+    ("them", "Hahaha a goat traffic jam \U0001F602 and three hours of live music, your poor ears. The waterfall sounds "
+             "unreal though, I have always wanted to find a secret spot like that. Take me along next time, I promise "
+             "not to sing"),
+    ("me", "Willpower suits you, but I still owe you a proper coffee for that morning \u2615",
+     ("Maya", "Morning! The coffee machine broke so I am running on pure willpower today")),
+]
+# ...and the quoted message is on the screen: her question, then my long answer with her question above it.
+HINGE_QUOTE = FILLER[:4] + [
+    ("them", "Random question, what is the first thing you do on a Sunday morning? Be honest"),
+    ("me", "Honestly? I put on an old cricket match, make a masala omelette for two even though I live alone, and call "
+           "my grandmother, who tells me exactly what I am doing wrong with my life. Then a long run by the lake if the "
+           "weather is kind, and a nap I pretend I am not taking.",
+     ("Maya", "Random question, what is the first thing you do on a Sunday morning? Be honest")),
+    ("them", "A masala omelette for two when you live alone \U0001F602 that is either very hopeful or very hungry"),
+]
+
+
 def reader_set():
-    """(name, look, messages, keyboard, typed and not sent, the box counts as keyboard) for every picture:
+    """(name, look, messages, keyboard, typed and not sent, the box counts as keyboard[, what else render is told])
+    for every picture:
     each ending in each look with the keyboard down, and up in every keyboard there is. What the reader makes
     of each is compared with what was drawn."""
     out = []
@@ -512,6 +565,11 @@ def reader_set():
             out.append(("%s_three_in_a_row_kb18nobar" % style, style, msgs, real("ios18_nobar", style), "", False))
         for tail in ("three_in_a_row", "mine_last"):
             out.append(("%s_%s_kbemoji" % (style, tail), style, FILLER + TAILS[tail], "emoji", "", False))
+    # Hinge's long messages of mine and its quotes over my bubble (1.0.101)
+    out.append(("hinge_long_mine_cut", "hinge", HINGE_CUT, None, "", False, dict(cut_top=True)))
+    out.append(("hinge_quote_shown", "hinge", HINGE_QUOTE, None, "", False, {}))
+    if real("themed", "hinge"):
+        out.append(("hinge_long_mine_cut_kbt", "hinge", HINGE_CUT, real("themed", "hinge"), "", False, dict(cut_top=True)))
     # an app that makes the box part of its keyboard: SpringBoard then reports the box's top, not the keys'
     for style in ("imessage", "instagram"):
         for tail in ("three_in_a_row", "mine_last", "short_newest"):
@@ -715,9 +773,11 @@ def main():
             f.write("\n".join(tops) + "\n")
         print(len(expected), "pictures in", out)
         return
-    for name, style, msgs, kb, draft, box_inside in (vibe_set() if which == "vibes" else upset_set() if which == "upset" else reader_set()):
+    for one in (vibe_set() if which == "vibes" else upset_set() if which == "upset" else reader_set()):
+        name, style, msgs, kb, draft, box_inside = one[:6]
         img, shown, kb_top, box_top = render(style, "Maya", msgs, kb=kb, draft=draft,
-                                             words=DRAFT_WORDS if draft else ("I", "The", "I'm"))
+                                             words=DRAFT_WORDS if draft else ("I", "The", "I'm"),
+                                             **(one[6] if len(one) > 6 else {}))
         img.save(os.path.join(out, name + ".png"))
         expected[name + ".png"] = shown
         tops.append("%s.png %.4f" % (name, box_top if box_inside else kb_top))

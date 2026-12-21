@@ -1426,6 +1426,53 @@ static BOOL WMAsksSomething(NSArray<NSString *> *lines);
                     "but never by leaving a part out that its hour asks of every reply: the difference is where the "
                     "weight falls, the picture it paints and the real thing it is hung on, as the line for its part of "
                     "the day says.";
+        case WMReplyModeMissU:
+            // 1.0.101, the user: 'Miss u', that I am missing her, with mushy reasons, 'But it shouldn't seem desperate
+            // and needy. It should come out in Classy way.'
+            return @"MISS U. Tell her I miss her, in a classy way, and give the reason: the mushy part is WHY I miss her, "
+                    "never how much I suffer without her. Find what I really miss about her in the chat or in MY CONTEXT "
+                    "(the way she talks or laughs as her messages show it, a habit of hers, a moment we shared, something "
+                    "she said that stayed with me, how a day feels with her in it) and say it so it could only be about "
+                    "her; tender, warm and a little poetic is welcome there. Say it the way a man with a full, happy life "
+                    "says it: my days are good, and she is the one thing they were missing, which makes it a compliment "
+                    "that asks nothing of her. Never needy or desperate: no begging, no guilt, no asking whether she "
+                    "misses me too, no complaint that she has been busy or quiet, no counting the days or the hours since "
+                    "we talked, no saying I cannot stop thinking of her or cannot live without her, no sad or crying "
+                    "faces, no declaration of love unless the chat is already there, no pet name unless the chat already "
+                    "uses one, and nothing sexual. Match how close we are: early on it stays light and a little playful, "
+                    "missing her humour or our back and forth; once we are close it can be tender. In a chat it first "
+                    "answers her message that is still open, in a few warm words, and lets the missing her grow out of "
+                    "it; if I spoke last, it is a fresh thought of her that follows on from my own last message, never a "
+                    "second answer to her old messages. On her profile (no message bubbles) we have never met and there "
+                    "is nothing to miss yet: write a charming first message that plays with that thought instead. Never "
+                    "invent a memory, a place, a date or something she said: if nothing specific is there, miss "
+                    "something true of her that the chat shows. Never mention the app itself. Emoji: one to three soft "
+                    "ones in every reply (a warm smile, a small heart, sparkles, a moon), never a crying face, a broken "
+                    "heart or a row of hearts. Make the three different: one short and sweet that says it simply, one "
+                    "that rests on the one specific thing I miss about her, and one that turns the missing into an easy, "
+                    "unhurried plan to talk or meet soon, with no pressure.";
+        case WMReplyModeOstentatious:
+            // 1.0.101, the user: 'use atleast one uncommon word like satiated etc in the reply'. The example word stays
+            // out of the brief: a word named there turns up in every reply.
+            return @"OSTENTATIOUS. Show off a little, with words. Every reply carries at least one uncommon word: a real, "
+                    "precise word most people know only from books, used correctly in its exact sense, and the best word "
+                    "for what the sentence says, never a fancy swap for a plain one. Wear it with a grin: the showing off "
+                    "is part of the charm, confident and playful, never a lecture. Keep the conversation alive the way "
+                    "Banter does: first pick up where the chat stands. If her latest message is still unanswered, react "
+                    "to it or answer it (on a question of taste a believable pick of my own, a different one in every "
+                    "reply; never invented hard facts about me, such as my work or my past). If I have already answered "
+                    "everything and spoke last, follow on from my own last message instead, never answering her old "
+                    "messages twice. Then leave her something easy and fun to answer. On her profile instead of a chat, "
+                    "start the conversation the same way from something on it. The sentence around the rare word makes "
+                    "its meaning clear, so she never needs a dictionary to get the line, though she may enjoy looking it "
+                    "up anyway. One rare word in a reply, two at most, and a different one in each of the three; the "
+                    "rest stays plain, warm and easy, so it reads like a witty, well read man texting with a smile, not a "
+                    "thesaurus and not a Victorian letter. Never an archaic or made up word, never the jargon of a "
+                    "profession, never a word whose rare sense is crude, and never a word that makes her feel talked down "
+                    "to. If MY CONTEXT is a single word, or names a word to use, that word is the uncommon word in every "
+                    "reply, used in its exact sense. Emoji: one to three in every reply, classy ones (a monocle face, a "
+                    "sly smile, sparkles, a book). Make the three different: one that answers her with the rare word at "
+                    "its heart, one that teases her with it, and one that pays her a compliment through it.";
         default:
             return @"";
     }
@@ -2251,6 +2298,10 @@ static NSString *const kWMAlreadyTold =
             ? @"LENGTH: SHORT. One or two short sentences, at most 100 characters counting the emoji (about 10 to 18 words): the greeting for this hour and what it carries, nothing more.\n\n"
             : mode == WMReplyModeShesPissedOff
             ? @"LENGTH: SHORT. One or two sentences, about 14 to 28 words: she is right, what she deserves from me, and that it is coming soon.\n\n"
+            : mode == WMReplyModeMissU
+            ? @"LENGTH: SHORT. One or two sentences, about 12 to 26 words: that I miss her and the one thing about her I miss, nothing more.\n\n"
+            : mode == WMReplyModeOstentatious
+            ? @"LENGTH: SHORT. One or two lines, about 10 to 25 words: the reaction or the answer, with the rare word in it, nothing more.\n\n"
             : mode == WMReplyModeMatchMe
             ? @"LENGTH: SHORT. Two sentences, about 20 to 30 words: her features turned into one image with her own words in it, then that I would love to know her. Not a word spare.\n\n"
             : @"LENGTH: SHORT. One quick text, about 3 to 15 words.\n\n"];
@@ -2309,6 +2360,10 @@ static NSString *const kWMAlreadyTold =
             ? @"LENGTH: LONG. Two or three short sentences, about 24 to 40 words: the same greeting with one more warm beat. Still a small text.\n\n"
             : mode == WMReplyModeShesPissedOff
             ? @"LENGTH: LONG. Two or three sentences, about 28 to 50 words: I heard her, what she means to me and deserves, and that she will see it soon. Never a speech.\n\n"
+            : mode == WMReplyModeMissU
+            ? @"LENGTH: LONG. Two or three sentences, about 24 to 45 words: a word on where the chat stands, that I miss her and why, and one warm line to end on. Never a love letter.\n\n"
+            : mode == WMReplyModeOstentatious
+            ? @"LENGTH: LONG. Two or three sentences, about 22 to 42 words: a light take with the rare word in it, a beat of my own, then something easy to answer.\n\n"
             : mode == WMReplyModeMatchMe
             ? @"LENGTH: LONG. Two or three sentences, about 30 to 42 words: the same two moves, the image given one more beat. Never a paragraph.\n\n"
             : @"LENGTH: LONG. A fuller text of 2 to 4 sentences, about 25 to 60 "
@@ -2476,6 +2531,8 @@ static NSString *const kWMAlreadyTold =
         case WMReplyModeMatchMe:       return @"MatchME";
         case WMReplyModeShesPissedOff: return @"ShespissedOFF";
         case WMReplyModeGreetings:     return @"Greetings";
+        case WMReplyModeMissU:         return @"Miss U";
+        case WMReplyModeOstentatious:  return @"Ostentatious";
         default:                       return @"";
     }
 }
@@ -2544,6 +2601,8 @@ static NSString *const kWMAlreadyTold =
         case WMReplyModeMatchMe:       return @"\U0001F498"; // heart with arrow
         case WMReplyModeShesPissedOff: return @"\U00002764\U0000FE0F\U0000200D\U0001FA79"; // mending heart
         case WMReplyModeGreetings:     return @"\U0001F44B"; // waving hand
+        case WMReplyModeMissU:         return @"\U0001F48C"; // love letter
+        case WMReplyModeOstentatious:  return @"\U0001F9D0"; // face with monocle
         default:                       return @"";
     }
 }
@@ -2904,6 +2963,37 @@ static NSString *const kWMAlreadyTold =
     [self setTestHour:-1];
     check(@"the self-test can set the hour the prompt is told",
           [atSeven hasSuffix:@"(morning)"] && [atTen hasSuffix:@"(night)"]);
+    // 1.0.101: Miss U and Ostentatious, the user's two vibes
+    NSString *missBrief = [self _instructionForMode:WMReplyModeMissU canSearch:NO];
+    NSString *miss = [self userPromptForMode:WMReplyModeMissU length:WMReplyLengthShort context:@"" transcript:chat
+                                   hasImages:NO canSearch:NO];
+    NSString *missLong = [self userPromptForMode:WMReplyModeMissU length:WMReplyLengthLong context:@"her laugh"
+                                       transcript:chat hasImages:NO canSearch:NO];
+    check(@"Miss U is named, is a dating vibe and has a full brief: why I miss her, classy, never needy",
+          [[self labelForMode:WMReplyModeMissU] isEqualToString:@"Miss U"] && [self isDatingMode:WMReplyModeMissU]
+          && [self emojiForMode:WMReplyModeMissU].length > 0 && missBrief.length >= 900
+          && [missBrief containsString:@"the mushy part is WHY I miss her"] && [missBrief containsString:@"Never needy or desperate"]
+          && [missBrief containsString:@"no asking whether she misses me too"]);
+    check(@"Miss U answers her open message first, gets the dating craft block and its own lengths",
+          [miss containsString:@"WHAT THE REPLY ANSWERS"] && [miss containsString:@"CRAFT (on top of the style above"]
+          && [miss containsString:@"LENGTH: SHORT. One or two sentences, about 12 to 26 words"]
+          && [missLong containsString:@"LENGTH: LONG. Two or three sentences, about 24 to 45 words"]
+          && [missLong containsString:@"MY CONTEXT: \"her laugh\""]);
+    NSString *showBrief = [self _instructionForMode:WMReplyModeOstentatious canSearch:NO];
+    NSString *show = [self userPromptForMode:WMReplyModeOstentatious length:WMReplyLengthShort context:@"" transcript:chat
+                                   hasImages:NO canSearch:NO];
+    NSString *showLong = [self userPromptForMode:WMReplyModeOstentatious length:WMReplyLengthLong context:@"satiated"
+                                       transcript:chat hasImages:NO canSearch:NO];
+    check(@"Ostentatious is named, is a dating vibe and has a full brief: an uncommon word in every reply, used right",
+          [[self labelForMode:WMReplyModeOstentatious] isEqualToString:@"Ostentatious"]
+          && [self isDatingMode:WMReplyModeOstentatious] && [self emojiForMode:WMReplyModeOstentatious].length > 0
+          && showBrief.length >= 900 && [showBrief containsString:@"Every reply carries at least one uncommon word"]
+          && [showBrief containsString:@"a different one in each of the three"] && ![showBrief containsString:@"satiated"]);
+    check(@"Ostentatious has its own lengths and takes a word from my context",
+          [show containsString:@"WHAT THE REPLY ANSWERS"]
+          && [show containsString:@"LENGTH: SHORT. One or two lines, about 10 to 25 words"]
+          && [showLong containsString:@"LENGTH: LONG. Two or three sentences, about 22 to 42 words"]
+          && [showLong containsString:@"MY CONTEXT: \"satiated\""] && [showBrief containsString:@"If MY CONTEXT is a single word"]);
     NSString *other = [self userPromptForMode:WMReplyModeRizz length:WMReplyLengthShort context:@"" transcript:asked
                                     hasImages:YES canSearch:NO];
     check(@"every other vibe still answers a question to me",

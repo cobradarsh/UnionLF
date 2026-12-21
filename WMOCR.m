@@ -120,8 +120,10 @@ typedef struct { CGFloat minX, maxX, top, bottom; } WMBox;
     return s.length && [rx firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil;
 }
 
-// One bubble, one speaker: its widest line shows which side the bubble hugs.
-static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NSNumber *> *who, NSArray *lines) {
+// One bubble, one speaker: its widest line shows which side the bubble hugs. `lead` keeps, for each of its lines,
+// which line that was.
+static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NSNumber *> *who, NSArray *lines,
+                           NSInteger *lead) {
     if (bubble.count > 1) {
         NSInteger widest = [bubble[0] integerValue];
         CGFloat best = -1;
@@ -131,7 +133,10 @@ static void WMSettleBubble(NSMutableArray<NSNumber *> *bubble, NSMutableArray<NS
             if (width > best) { best = width; widest = k.integerValue; }
         }
         NSNumber *speaker = who[(NSUInteger)widest];
-        for (NSNumber *k in bubble) who[(NSUInteger)k.integerValue] = speaker;
+        for (NSNumber *k in bubble) {
+            who[(NSUInteger)k.integerValue] = speaker;
+            lead[k.integerValue] = widest;
+        }
     }
     [bubble removeAllObjects];
 }
@@ -199,6 +204,45 @@ static uint8_t *WMSmallBitmap(CGImageRef cg, int *outW, int *outH) {
     CGContextRelease(ctx);
     *outW = (int)w; *outH = (int)h;
     return buf;
+}
+
+// How much of a line's box shows the page itself (0 to 1), where `page` is the page's colour: words in a bubble have
+// the bubble's colour all round them, words on the page the page's. The small picture (WMSmallBitmap) is read.
+static CGFloat WMOnPage(const uint8_t *px, int w, int h, NSDictionary *ln, const uint8_t *page) {
+    int x0 = MAX(0, (int)([ln[@"minX"] doubleValue] * w)), x1 = MIN(w - 1, (int)([ln[@"maxX"] doubleValue] * w));
+    int y0 = MAX(0, (int)([ln[@"top"] doubleValue] * h)), y1 = MIN(h - 1, (int)([ln[@"bottom"] doubleValue] * h));
+    int all = 0, same = 0;
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x += 2) {
+            all++;
+            if (WMDiff(px + 4 * ((size_t)w * y + x), page) <= 10) same++;
+        }
+    return all ? (CGFloat)same / all : 0;
+}
+
+// The page's colour: what the screen shows at its two edges, down the middle of the chat (no bubble reaches them).
+// NO when the two edges do not agree, as on a picture or a pattern behind the chat.
+static BOOL WMPageColour(const uint8_t *px, int w, int h, uint8_t *page) {
+    int n = 0, ch[3][2][400];
+    for (int y = (int)(h * 0.18); y < (int)(h * 0.85) && n < 400; y += 2, n++)
+        for (int c = 0; c < 3; c++) {
+            ch[c][0][n] = px[4 * ((size_t)w * y + 1) + c];
+            ch[c][1][n] = px[4 * ((size_t)w * y + w - 2) + c];
+        }
+    if (n < 20) return NO;
+    int mid[2][3];
+    for (int side = 0; side < 2; side++)
+        for (int c = 0; c < 3; c++) {                               // the middle value: a stray mark does not move it
+            int *v = ch[c][side];
+            for (int i = 1; i < n; i++) for (int j = i; j > 0 && v[j - 1] > v[j]; j--) { int t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; }
+            mid[side][c] = v[n / 2];
+        }
+    for (int c = 0; c < 3; c++) {
+        if (abs(mid[0][c] - mid[1][c]) > 10) return NO;
+        page[c] = (uint8_t)((mid[0][c] + mid[1][c]) / 2);
+    }
+    page[3] = 255;
+    return YES;
 }
 
 // One row of the small picture as on and off: on is what differs from the backdrop, and the backdrop is what
@@ -424,6 +468,12 @@ static char kWMKeyboardKey;
 // Stands in for a bubble my phone can see but not read (see pass 2b).
 static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo, a sticker, a voice note or emoji]";
 
+// The quote a bubble carries: whose words, the words, and "guess" when the screen did not say whose they are.
+static NSDictionary *WMQuoteBox(NSDictionary *quote) {
+    if ([quote[@"guess"] boolValue]) return @{ @"who": quote[@"who"], @"t": quote[@"t"], @"guess": @YES };
+    return @{ @"who": quote[@"who"], @"t": quote[@"t"] };
+}
+
 + (NSArray<NSDictionary *> *)_messagesInImage:(UIImage *)img fast:(BOOL)fast {
     CGImageRef cg = img.CGImage;
     if (!cg) return @[];
@@ -537,11 +587,14 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
     NSMutableArray<NSNumber *> *who = [NSMutableArray arrayWithCapacity:n];
     NSMutableArray<NSString *> *texts = [NSMutableArray arrayWithCapacity:n];
     BOOL symmetric[n > 0 ? n : 1];
+    CGFloat reachOf[n > 0 ? n : 1];                                // how far right a line's bubble reaches (pass 1c)
+    NSInteger lead[n > 0 ? n : 1];                                 // its bubble's widest line (pass 1b)
     for (NSInteger i = 0; i < n; i++) {
         NSDictionary *ln = lines[i];
         NSString *raw = ln[@"t"];
         NSString *t = [self _clean:raw];
         [texts addObject:t];
+        lead[i] = i;
         CGFloat minX = [ln[@"minX"] doubleValue], maxX = [ln[@"maxX"] doubleValue];
         CGFloat c = (minX + maxX) / 2;
         symmetric[i] = fabs(minX - (1.0 - maxX)) < 0.07 && minX > 0.06;
@@ -555,6 +608,7 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
                     timeOnRow = YES;
                     reach = MAX(reach, [row[@"maxX"] doubleValue]);
                 }
+        reachOf[i] = reach;
 
         // Under a bubble line that starts at the same x, one line step down: the bubble's own last line. A short
         // one can land at dead centre ("...My legs / filed a complaint.") and used to be dropped as a date.
@@ -624,16 +678,22 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
             NSDictionary *p = lines[(NSUInteger)[bubble.lastObject integerValue]];
             BOOL same = fabs([lines[i][@"minX"] doubleValue] - [p[@"minX"] doubleValue]) < 0.025
                      && [lines[i][@"top"] doubleValue] - [p[@"top"] doubleValue] < 1.9 * lineH;
-            if (!same) WMSettleBubble(bubble, who, lines);
+            if (!same) WMSettleBubble(bubble, who, lines, lead);
         }
         [bubble addObject:@(i)];
     }
-    WMSettleBubble(bubble, who, lines);
+    WMSettleBubble(bubble, who, lines, lead);
 
     // ── pass 1c: their bubbles all start at the same x ────
     // Left bubbles are anchored to the left, so every line of theirs starts in one column (my bubbles are anchored
     // to the right and start further in, at varying x). Once that column is found, it decides: a one-line message of
     // mine can be nearer the left edge than the right and still isn't theirs.
+    // Close to the column it does not decide alone. Hinge indents her bubbles to make room for her photo and lets mine
+    // run nearly the width of the screen, so a long message of mine starts only some 15 points right of her column:
+    // everything within 0.04 of it was taken for hers, and the replies answered my own long message as if she had
+    // sent it (1.0.101, a made-up copy of a real Hinge chat). A line a little right of her column (more than a
+    // reading's wobble) goes by its bubble's widest line: mine when that ends clearly nearer the right edge than it
+    // starts from the left. None of hers reaches that far right: her bubbles are no wider than the screen allows.
     NSMutableArray<NSNumber *> *lefts = [NSMutableArray array];
     for (NSInteger i = 0; i < n; i++) {
         if ([who[i] integerValue] != WMSpeakerThem) continue;
@@ -649,7 +709,13 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
             for (NSInteger i = 0; i < n; i++) {
                 WMSpeaker w = (WMSpeaker)[who[i] integerValue];
                 if (w != WMSpeakerMe && w != WMSpeakerThem) continue;
-                who[i] = @([lines[i][@"minX"] doubleValue] <= column + 0.04 ? WMSpeakerThem : WMSpeakerMe);
+                CGFloat x = [lines[i][@"minX"] doubleValue];
+                WMSpeaker side = x <= column + 0.04 ? WMSpeakerThem : WMSpeakerMe;
+                if (x > column + 0.012 && side == WMSpeakerThem) {
+                    NSInteger k = lead[i];
+                    if ((1.0 - reachOf[k]) + 0.03 < [lines[(NSUInteger)k][@"minX"] doubleValue]) side = WMSpeakerMe;
+                }
+                who[i] = @(side);
             }
         }
     }
@@ -791,6 +857,82 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
         for (NSNumber *k in quoted) { quoteOf[k] = whose; who[k.unsignedIntegerValue] = @(WMSpeakerQuote); }
     }
 
+    // ── pass 2e: what a reply answers, above the reply (Hinge) ──
+    // Hinge shows the message a reply answers above the reply's bubble: a small photo of whoever wrote it, a line down
+    // its side, and its words on the page itself, in no bubble. Those words stand at my side, so they were read as a
+    // message of mine, and when the message they quote had scrolled away her words were handed to me (1.0.101, a
+    // made-up copy of a real Hinge chat). Words on the page at my side, in normal print, right above a bubble of mine,
+    // are taken for such a quote: her words, unless the message they quote is on the screen and is mine (see
+    // _quoted:among:). (The quote is as wide as its own words, so it can start left of a short bubble's words.) The
+    // colour behind the words tells the page from a bubble. An app that puts no bubble round its messages has no
+    // bubble under them, and is left alone.
+    NSMutableSet<NSNumber *> *guessed = [NSMutableSet set];            // quoted lines whose side was not shown
+    {
+        // Blocks: the lines of one bubble, or of one block of words on the page. Anything else between two lines is a
+        // wall (an empty block), except a stray mark: an emoji on a line of its own can be read as "..".
+        NSMutableArray<NSMutableArray<NSNumber *> *> *blocks = [NSMutableArray array];
+        NSMutableArray<NSNumber *> *cur = nil;
+        BOOL skipped = NO;
+        for (NSInteger i = 0; i < n; i++) {
+            WMSpeaker w = (WMSpeaker)[who[(NSUInteger)i] integerValue];
+            if (w == WMSpeakerNotice && ![texts[(NSUInteger)i] rangeOfCharacterFromSet:
+                                          [NSCharacterSet alphanumericCharacterSet]].length) { skipped = YES; continue; }
+            BOOL open = (w == WMSpeakerMe || w == WMSpeakerThem) && !noWords[@(i)];
+            if (open && cur.count) {
+                NSDictionary *p = lines[cur.lastObject.unsignedIntegerValue], *ln = lines[(NSUInteger)i];
+                if ([who[(NSUInteger)i] isEqual:who[cur.lastObject.unsignedIntegerValue]]
+                    && fabs([ln[@"minX"] doubleValue] - [p[@"minX"] doubleValue]) < 0.025
+                    && [ln[@"top"] doubleValue] - [p[@"top"] doubleValue] < (skipped ? 3.6 : 1.9) * lineH) {
+                    [cur addObject:@(i)];
+                    skipped = NO;
+                    continue;
+                }
+            }
+            cur = open ? [NSMutableArray arrayWithObject:@(i)] : [NSMutableArray array];
+            [blocks addObject:cur];
+            if (!open) cur = nil;
+            skipped = NO;
+        }
+        // where to look: up to four lines at my side right above a bubble of mine, with nothing between them
+        NSMutableArray<NSNumber *> *pairs = [NSMutableArray array];        // the upper block of each
+        for (NSUInteger b = 1; b < blocks.count; b++) {
+            NSArray<NSNumber *> *a = blocks[b - 1], *m = blocks[b];
+            if (!a.count || a.count > 4 || !m.count || [who[m[0].unsignedIntegerValue] integerValue] != WMSpeakerMe
+                || [who[a[0].unsignedIntegerValue] integerValue] != WMSpeakerMe) continue;
+            NSDictionary *first = lines[m[0].unsignedIntegerValue];
+            if ([first[@"top"] doubleValue] - [lines[a.lastObject.unsignedIntegerValue][@"top"] doubleValue] > 4.0 * lineH)
+                continue;
+            CGFloat tall = 0;                                                  // a label in small print is no quote
+            for (NSNumber *k in a)
+                tall += [lines[k.unsignedIntegerValue][@"bottom"] doubleValue] - [lines[k.unsignedIntegerValue][@"top"] doubleValue];
+            if (tall / a.count < 0.75 * lineH) continue;
+            [pairs addObject:@(b - 1)];
+        }
+        int pw = 0, ph = 0;
+        uint8_t page[4];
+        uint8_t *px = pairs.count ? WMSmallBitmap(cg, &pw, &ph) : NULL;
+        if (px && WMPageColour(px, pw, ph, page)) {
+            for (NSNumber *pb in pairs) {
+                NSArray<NSNumber *> *a = blocks[pb.unsignedIntegerValue], *m = blocks[pb.unsignedIntegerValue + 1];
+                CGFloat least = 1;
+                for (NSNumber *k in a) least = MIN(least, WMOnPage(px, pw, ph, lines[k.unsignedIntegerValue], page));
+                CGFloat under = WMOnPage(px, pw, ph, lines[m[0].unsignedIntegerValue], page);
+                if (gWMDebug) [gWMDebug appendFormat:@"  words right above my bubble at y%.3f: %.0f%% page round them, "
+                               "%.0f%% round the bubble's words (a quote: 25%% and more, and 10%% or less)\n",
+                               [lines[a[0].unsignedIntegerValue][@"top"] doubleValue], least * 100, under * 100];
+                // Letters cover much of a tight box, so words on the page show it round a third to two thirds of
+                // theirs; words in a bubble next to none (on a real Hinge screen 44 to 61%, and 0 to 2%).
+                if (least < 0.25 || under > 0.1) continue;
+                for (NSNumber *k in a) {
+                    who[k.unsignedIntegerValue] = @(WMSpeakerQuote);
+                    quoteOf[k] = @(WMSpeakerThem);
+                    [guessed addObject:k];
+                }
+            }
+        }
+        free(px);
+    }
+
     if (gWMDebug) {
         NSArray *names = @[@"THEM", @"ME", @"NOTICE", @"QNAME", @"BAR", @"QUOTE"];
         for (NSInteger i = 0; i < n; i++) {
@@ -812,10 +954,15 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
         WMSpeaker w = (WMSpeaker)[who[i] integerValue];
         NSNumber *blank = noWords[@(i)];
         if (w == WMSpeakerQuote) {
-            if (quote && [quote[@"end"] integerValue] == i - 1)
+            BOOL runsOn = quote != nil;                    // the line right after the last one, or after a stray mark
+            for (NSInteger k = [quote[@"end"] integerValue] + 1; runsOn && k < i; k++)
+                runsOn = [who[(NSUInteger)k] integerValue] == WMSpeakerNotice
+                      && ![texts[(NSUInteger)k] rangeOfCharacterFromSet:[NSCharacterSet alphanumericCharacterSet]].length;
+            if (runsOn)
                 quote[@"t"] = [quote[@"t"] stringByAppendingFormat:@" %@", texts[i]];
             else
                 quote = [@{ @"who": quoteOf[@(i)] ?: @(WMSpeakerThem), @"t": texts[i] } mutableCopy];
+            if ([guessed containsObject:@(i)]) quote[@"guess"] = @YES;
             quote[@"end"] = @(i);
             cur = nil;
             continue;
@@ -826,7 +973,7 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
             if (!([prev[@"blank"] boolValue] && [prev[@"who"] isEqual:blank] && at - [prev[@"top"] doubleValue] < 4 * lineH)) {
                 NSMutableDictionary *m = [@{ @"who": blank, @"t": kWMNoWords, @"blank": @YES, @"top": lines[i][@"top"],
                                              @"bottom": lines[i][@"bottom"] } mutableCopy];
-                if (quote) m[@"quote"] = @{ @"who": quote[@"who"], @"t": quote[@"t"] };
+                if (quote) m[@"quote"] = WMQuoteBox(quote);
                 [msgs addObject:m];
             }
             quote = nil;
@@ -843,7 +990,7 @@ static NSString *const kWMNoWords = @"[a bubble my phone could not read: a photo
             cur[@"bottom"] = ln[@"bottom"];
         } else {
             cur = [@{ @"who": @(w), @"t": texts[i], @"bottom": ln[@"bottom"] } mutableCopy];
-            if (quote) cur[@"quote"] = @{ @"who": quote[@"who"], @"t": quote[@"t"] };
+            if (quote) cur[@"quote"] = WMQuoteBox(quote);
             quote = nil;
             [msgs addObject:cur];
         }
@@ -898,17 +1045,19 @@ static NSString *WMAfterAlnum(NSString *s, NSUInteger count) {
 }
 
 // The message a quote inside a bubble shows the start of, in full, when it is on the screen too: the latest one of
-// that side that begins with the quoted words. Otherwise the quoted words as they are.
+// that side that begins with the quoted words. Otherwise the quoted words as they are. A quote whose side was only
+// guessed (Hinge names nobody, pass 2e) takes the side of the message it matches, either side.
 + (NSDictionary *)_quoted:(NSDictionary *)box among:(NSArray<NSDictionary *> *)kept {
     NSString *qn = [self _norm:box[@"t"]];
+    BOOL guess = [box[@"guess"] boolValue];
     if (qn.length >= 6)
         for (NSInteger k = (NSInteger)kept.count - 1; k >= 0; k--) {
             NSDictionary *e = kept[(NSUInteger)k];
             NSString *en = e[@"n"];
-            if (![e[@"who"] isEqual:box[@"who"]] || en.length < 6) continue;
+            if ((!guess && ![e[@"who"] isEqual:box[@"who"]]) || en.length < 6) continue;
             if (WMCommonPrefix(qn, en) * 100 >= MIN(qn.length, en.length) * 85) return @{ @"who": e[@"who"], @"t": e[@"t"] };
         }
-    return box;
+    return @{ @"who": box[@"who"], @"t": box[@"t"] };
 }
 
 + (NSArray<NSString *> *)_linesFoldingQuotes:(NSArray<NSDictionary *> *)msgs {

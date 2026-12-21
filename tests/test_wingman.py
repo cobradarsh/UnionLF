@@ -510,7 +510,7 @@ check("the new dating vibes sit in the dating block and the general ones before 
 _new_dating = ("WMReplyModeJustMe", "WMReplyModeAfterTheDate", "WMReplyModeRealTalk", "WMReplyModeThinkingOfYou",
                "WMReplyModeGameOn", "WMReplyModeRainCheck", "WMReplyModeStoryReply")
 _new_general = ("WMReplyModeGotYou", "WMReplyModeMyBad", "WMReplyModeKindNo", "WMReplyModeNudge")
-check("there are 62 vibes", len(_all), 62)
+check("there are 64 vibes", len(_all), 64)
 check("seven of the eleven new vibes sit in the dating block, four general ones before it",
       ([_all.index(m) >= _first_dating for m in _new_dating], [_all.index(m) < _first_dating for m in _new_general]),
       ([True] * 7, [True] * 4))
@@ -587,9 +587,9 @@ check("ATS hands the question back: its own question line, and the 'real answer'
 _craft = _prompts[_ib:_prompts.index("#pragma mark - which message the reply answers")]
 check("ATS gets no craft block (its one move is fixed)",
       _craft.index("case WMReplyModeAskTheSame:") < _craft.index("return nil;"), True)
-check("ATS is named ATS, sits beside Banter and Eloquence, and its context box asks for my own answer",
+check("ATS is named ATS, sits beside Banter, Eloquence and Ostentatious, and its context box asks for my own answer",
       ('case WMReplyModeAskTheSame:    return @"ATS";' in _prompts,
-       "WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeAskTheSame," in _sheet,
+       "WMReplyModeBanter, WMReplyModeEloquence, WMReplyModeOstentatious, WMReplyModeAskTheSame," in _sheet,
        'case WMReplyModeAskTheSame:    return @"My own answer (optional)…";' in _hint), (True, True, True))
 _craft_all = _prompts[_ib:_prompts.index("#pragma mark - which message the reply answers")]
 # 1.0.67: MatchME, the user's own vibe (2026-12-18): her whole profile read, one deep line on her beauty
@@ -746,7 +746,7 @@ check("Greetings has its own small lengths, no craft block, a fresh start and no
       (1, 1, True, 1, True))
 check("Greetings is named, sits after ThinkingOfYou on the sheet, and the self-test can set the hour it is told",
       ('case WMReplyModeGreetings:     return @"Greetings";' in _prompts,
-       "WMReplyModeThinkingOfYou, WMReplyModeGreetings," in _sheet,
+       "WMReplyModeThinkingOfYou, WMReplyModeMissU, WMReplyModeGreetings," in _sheet,
        'case WMReplyModeGreetings:     return @"Something about her day (optional)…";' in _hint,
        "if (gWMTestHour >= 0)" in _prompts, "[WMPrompts setTestHour:hour];" in _read("WPSelfTest.m"),
        "[WMPrompts setTestHour:-1];" in _read("WPSelfTest.m")), (True, True, True, True, True, True))
@@ -1130,7 +1130,8 @@ check("1.0.88: no brief lets a reply go without an emoji (Formal still sends non
        bool(re.search(r"[-\u2013\u2014%]|and none ", _emoji_x)),
        _extra_fn.count("kWMExtraEmoji"), 'mode == WMReplyModeFormal ? @"" : kWMExtraEmoji' in _extra_fn,
        len([m for m, b in _all_briefs.items() if "Emoji: one to three" in b or "Emoji: one in every reply" in b])),
-      ([], True, True, False, 3, True, 15 + 2))      # the fifteen that said 'up to three', and JustMe and MatchME
+      ([], True, True, False, 3, True, 15 + 2 + 2))  # the fifteen that said 'up to three', JustMe and MatchME, and
+                                                     # Miss U and Ostentatious (1.0.101)
 _poetic = _all_briefs["WMReplyModePoetic"]
 check("1.0.88: Poetic's image praises what is hers, never what she credits me with (the two lines it wrote are named)",
       ("never something she credits me with, which stays mine" in _poetic, "'being right suits you'" in _poetic,
@@ -1524,8 +1525,8 @@ check("the reader takes the words under a quote's name, at its x, for the quote,
        _ocr.index("// ── pass 2c: the message I swiped to answer") < _ocr.index("// ── pass 2d: a quote inside a bubble")),
       (True,) * 6)
 check("the next bubble carries the quote, and the transcript writes it as the quoted side's, on screen or not",
-      ('if (quote) cur[@"quote"] = @{ @"who": quote[@"who"], @"t": quote[@"t"] };' in _ocr,
-       'if (quote) m[@"quote"] = @{ @"who": quote[@"who"], @"t": quote[@"t"] };' in _ocr,
+      ('if (quote) cur[@"quote"] = WMQuoteBox(quote);' in _ocr,
+       'if (quote) m[@"quote"] = WMQuoteBox(quote);' in _ocr,
        "if (box) pending = [self _quoted:box among:kept];" in _ocr,
        "for (NSUInteger drop = 0; drop <= 2 && !quoted && !blank && !box; drop++) {" in _ocr,
        "rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 80)" in _ocr, "substringToIndex:80]" in _ocr),
@@ -1600,6 +1601,99 @@ check("the chat checklist sorts out who is doing what right now, before the repl
        _prompts.index("Note who spoke ") < _prompts.index("- Sort out who is doing what right now") < _prompts.index("ALWAYS IGNORE"),
        bool(re.search(r"[\u2013\u2014%]", _step)), "containsString:@\"Sort out who is doing what right now\"]" in _prompts),
       (True, True, True, True, False, True))
+
+# ───────────────────────── 1.0.101: Hinge, my long messages and the quote over my bubble ─────────────────────────
+print("\n1.0.101: Hinge, my long messages and the quote over my bubble")
+def _sides(lines, new=True, lineH=0.017):
+    """WMOCR passes 1, 1b and 1c on (minX, maxX, top) lines, top down: ME or THEM for each line."""
+    who = ["ME" if (1 - x1) < x0 else "THEM" for x0, x1, _ in lines]
+    lead, bubble = list(range(len(lines))), []
+    def settle():
+        if len(bubble) > 1:
+            widest = max(bubble, key=lambda k: lines[k][1] - lines[k][0])
+            for k in bubble: who[k], lead[k] = who[widest], widest
+        bubble.clear()
+    for i, (x0, x1, top) in enumerate(lines):
+        if bubble and not (abs(x0 - lines[bubble[-1]][0]) < 0.025 and top - lines[bubble[-1]][2] < 1.9 * lineH): settle()
+        bubble.append(i)
+    settle()
+    lefts = sorted(x0 for (x0, x1, _), w in zip(lines, who) if w == "THEM" and (1 - x1) - x0 > 0.05)
+    if len(lefts) >= 2:
+        column = lefts[len(lefts) // 2]
+        near = sum(abs(x - column) < 0.02 for x in lefts)
+        if near >= 2 and near * 2 > len(lefts):
+            for i, (x0, x1, _) in enumerate(lines):
+                side = "THEM" if x0 <= column + 0.04 else "ME"
+                if new and x0 > column + 0.012 and side == "THEM":
+                    k = lead[i]
+                    if (1 - lines[k][1]) + 0.03 < lines[k][0]: side = "ME"
+                who[i] = side
+    return who
+# Where the lines of a real Hinge screen stand (measured, no words): my long bubble cut by the bar, her bubble, the
+# quote over my last bubble, my last bubble. (Three lines of the long bubble lay under Wingman's button in the
+# screenshot, which the capture leaves out: their right ends are estimates.)
+_hinge = ([(0.189, 0.833, 0.158)] + [(0.199, r, 0.184 + 0.0257 * k) for k, r in enumerate((0.87, 0.88, 0.90))]
+          + [(0.201, r, 0.261 + 0.0257 * k) for k, r in enumerate((0.843, 0.896, 0.841, 0.888, 0.856, 0.790, 0.799))]
+          + [(0.163 + 0.002 * (k % 2), r, 0.484 + 0.0254 * k) for k, r in enumerate((0.708, 0.803, 0.716, 0.771, 0.706, 0.803, 0.339))]
+          + [(0.248, 0.915, 0.690), (0.248, 0.922, 0.713), (0.250, 0.767, 0.730)]
+          + [(0.191, 0.905, 0.775), (0.191, 0.890, 0.798), (0.193, 0.428, 0.827)])
+_want = ["ME"] * 11 + ["THEM"] * 7 + ["ME"] * 6
+check("on a real Hinge screen, 1.0.54's column rule gave her my long bubble and my last one", _sides(_hinge, new=False) == _want, False)
+check("...and now each bubble is the side it hugs (the quote too: pass 2e takes it from there)", _sides(_hinge), _want)
+check("WhatsApp: a long one-line message of mine whose time was not read is still mine, hers still hers",
+      _sides([(0.049, 0.80, 0.30), (0.049, 0.62, 0.325), (0.049, 0.55, 0.40), (0.22, 0.70, 0.50), (0.049, 0.70, 0.60)]),
+      ["THEM", "THEM", "THEM", "ME", "THEM"])
+check("Hinge: a line of hers read a little right of her column, as wide as hers get, is still hers",
+      _sides([(0.164, 0.70, 0.30), (0.164, 0.80, 0.40), (0.164, 0.62, 0.50), (0.192, 0.81, 0.60)]), ["THEM"] * 4)
+_p1c = _ocr.split("// ── pass 1c: their bubbles all start at the same x")[1].split("// ── pass 2: a banner")[0]
+check("WMOCR.m does what the model above does",
+      ("if (x > column + 0.012 && side == WMSpeakerThem) {" in _p1c,
+       "if ((1.0 - reachOf[k]) + 0.03 < [lines[(NSUInteger)k][@\"minX\"] doubleValue]) side = WMSpeakerMe;" in _p1c,
+       "lead[k.integerValue] = widest;" in _ocr, "reachOf[i] = reach;" in _ocr), (True,) * 4)
+_p2e = _ocr.split("// ── pass 2e: what a reply answers, above the reply (Hinge)")[1].split("if (gWMDebug) {")[0]
+check("words on the page at my side right above a bubble of mine are taken for a quote of hers, a guess the "
+      "message itself can overrule",
+      ("if (least < 0.25 || under > 0.1) continue;" in _p2e, "quoteOf[k] = @(WMSpeakerThem);" in _p2e,
+       "[guessed addObject:k];" in _p2e, "!= WMSpeakerMe) continue;" in _p2e,
+       "if (tall / a.count < 0.75 * lineH) continue;" in _p2e,
+       "if ((!guess && ![e[@\"who\"] isEqual:box[@\"who\"]]) || en.length < 6) continue;" in _ocr,
+       "if ([guessed containsObject:@(i)]) quote[@\"guess\"] = @YES;" in _ocr,
+       _ocr.index("// ── pass 2d: a quote inside a bubble") < _ocr.index("// ── pass 2e: what a reply answers")),
+      (True,) * 8)
+check("the made-up Hinge chats look like Hinge now: her bubbles 69% wide, mine 80%, the quote over my bubble",
+      ("maxw=0.69, me_maxw=0.805" in _maker, "quote_above=True" in _maker,
+       '("hinge_long_mine_cut", "hinge", HINGE_CUT, None, "", False, dict(cut_top=True))' in _maker,
+       '("hinge_quote_shown", "hinge", HINGE_QUOTE, None, "", False, {})' in _maker), (True,) * 4)
+
+_miss, _show = _brief("WMReplyModeMissU"), _brief("WMReplyModeOstentatious")
+_modes_now = [m for m in re.findall(r"WMReplyMode[A-Za-z]+", re.search(r"typedef NS_ENUM\(NSInteger, WMReplyMode\) \{(.*?)\}",
+              _header, re.S).group(1)) if m != "WMReplyModeCount"]      # (_all is reused for other things further up)
+check("Miss U and Ostentatious are dating vibes with full briefs: emoji rule, three takes, no dash, nothing invented",
+      [(m, len(b) >= 900, "Emoji: one to three" in b, "Make the three" in b, bool(re.search(r"[-\u2013\u2014]", b)),
+        bool(re.search(r"invent|made up", b)), _modes_now.index(m) >= _first_dating)
+       for m, b in (("WMReplyModeMissU", _miss), ("WMReplyModeOstentatious", _show))],
+      [(m, True, True, True, False, True, True) for m in ("WMReplyModeMissU", "WMReplyModeOstentatious")])
+check("Miss U: I miss her and why (the mushy part), classy, never needy, answers her open message first",
+      [w for w in ("the mushy part is WHY I miss her", "Never needy or desperate", "no begging, no guilt",
+                   "no asking whether she misses me too", "no counting the days or the hours", "a little poetic",
+                   "In a chat it first answers her message that is still open", "if I spoke last",
+                   "On her profile", "with no pressure") if w not in _miss], [])
+check("Ostentatious: at least one uncommon word in every reply, used right, a different one in each, and the user's "
+      "example word kept out of the brief",
+      ([w for w in ("Every reply carries at least one uncommon word", "used correctly in its exact sense",
+                    "a different one in each of the three", "never a word whose rare sense is crude",
+                    "If MY CONTEXT is a single word", "the way Banter does") if w not in _show], "satiated" in _show),
+      ([], False))
+check("both have their own lengths, the dating craft block, a name, a chip beside their kin and a context hint",
+      (_short("WMReplyModeMissU"), _long("WMReplyModeMissU"), _short("WMReplyModeOstentatious"),
+       _long("WMReplyModeOstentatious"),
+       "case WMReplyModeMissU:" in _craft_all.split("return nil;")[0], "case WMReplyModeOstentatious:" in _craft_all,
+       'case WMReplyModeMissU:         return @"Miss U";' in _prompts,
+       'case WMReplyModeOstentatious:  return @"Ostentatious";' in _prompts,
+       "WMReplyModeEloquence, WMReplyModeOstentatious," in _sheet, "WMReplyModeThinkingOfYou, WMReplyModeMissU," in _sheet,
+       'case WMReplyModeMissU:         return @"What I miss about her (optional)…";' in _hint,
+       'case WMReplyModeOstentatious:  return @"A word to show off (optional)…";' in _hint),
+      (1, 1, 1, 1, False, False, True, True, True, True, True, True))
 
 # ───────────────────────── stock 1.0.15: the Wingman keyboard types ─────────────────────────
 print("\nstock 1.0.15: the Wingman keyboard types, swipes, and captures the screen for the vibes")
