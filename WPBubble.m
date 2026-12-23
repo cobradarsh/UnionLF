@@ -167,6 +167,19 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     [self evaluateVisibility];       // make sure the bubble is back for the next tap
 }
 
+// "Add another screen" is on: the new screens go to the sheet that waits for them, from a tap and from a hold alike
+// (up to 1.0.104 a hold opened a new sheet, and the one waiting was lost with its replies). A sheet closes when you
+// leave its app: then nothing waits any more, and a new one opens (up to 1.0.104 the closed one could take the screen,
+// and the tap seemed to do nothing).
+- (BOOL)_addedToWaitingSheet:(NSArray<UIImage *> *)shots {
+    WPSheet *sheet = _pendingSheet;
+    _pendingSheet = nil;
+    if (![sheet isUp]) return NO;
+    for (UIImage *shot in shots) [sheet appendImage:shot];
+    [sheet reshowAfterAppend];
+    return YES;
+}
+
 - (void)_tap {
     if (_capturing) return;
     if ([WPHost coverOverApp]) return;                         // never a shot of the lock screen or the notifications
@@ -177,12 +190,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
                                            restore:^{ [ws _unhideBubble]; }];
     _capturing = NO;
     if (!shot) { [self _toast:@"Couldn't read the screen. Try again."]; return; }
-    if (_pendingSheet) {
-        WPSheet *sheet = _pendingSheet; _pendingSheet = nil;
-        [sheet appendImage:shot];
-        [sheet reshowAfterAppend];
-        return;
-    }
+    if ([self _addedToWaitingSheet:@[ shot ]]) return;
     WPSheet *sheet = [[WPSheet alloc] initWithImage:shot];
     [sheet presentGlobally];
 }
@@ -391,6 +399,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
         return;
     }
     if (frames.count == 0) { [self _toast:@"Nothing captured. Try again."]; return; }
+    if ([self _addedToWaitingSheet:frames]) return;
     WPSheet *sheet = [[WPSheet alloc] initWithImage:frames.firstObject];
     for (NSUInteger k = 1; k < frames.count; k++) [sheet appendImage:frames[k]];
     [sheet presentGlobally];

@@ -36,6 +36,29 @@ at the top right of the letters takes the screen as it is and opens the vibes wi
 capture running the screen is taken in one tap, the letters cut off; without it the vibes read your newest
 screenshot. ABC on the vibes goes back to the letters. The vibes wear the same gold on black.
 
+Version 1.0.20 keeps one chat out of the next, and no longer loses replies:
+
+- Two or three screenshots are read together only when they were taken within three minutes of the newest one, and
+  a small picture of every screen that will be sent is shown. An ordinary photo is used only after a tap for it.
+- When the keyboard closes, the screen taken with the camera button is dropped, the vibes are back in place of the
+  replies, and the picture in the shared folder is deleted (also when the keyboard opens, and the screen capture
+  part deletes it after five seconds if nobody read it).
+- "Last replies" above the vibes brings the last ones back for ten minutes, also ones that came in after the
+  keyboard had closed, if iOS let it finish. They are kept in the keyboard's own Caches folder, which cannot be read
+  while the phone is locked, and are deleted the first time Wingman looks at them after that.
+- The built-in Claude model is `claude-haiku-5-5`. The one before it was retired by Anthropic on 30 November 2026;
+  where it was saved, the new one is used.
+- A key typed for one provider is saved for that provider, also when another one is tapped before the key is done.
+- The API keys are kept in the Keychain in place of the settings file, which a phone backup that is not encrypted
+  holds as plain text. iOS counts an App Group as a Keychain group, so the app and the keyboard can both open them.
+  The keyboard moves them the first time it opens (with Full Access); without an App Group they stay in the settings.
+  iOS leaves Keychain items on the phone when an app is deleted: installed again, Wingman finds the keys there.
+- "Again" tells the model which replies it wrote already, and the earlier ones stay below the new ones (15 at most).
+- With the cursor inside a word the suggestions are for the whole word and take its place, and space corrects nothing.
+- Two or three screenshots are opened in the keyboard only as large as they are sent, to save memory. One interrupted
+  read no longer lowers the text reader: two in a row do, and only for a day.
+- An answer the model did not get to finish is never shown as a reply, and the error messages name buttons that exist.
+
 The words come from the Android Open Source Project's English word list (Apache License 2.0), the 60,000 most
 common, with chat words and Hinglish added (`tools/make_words.py` builds `Keyboard/wa_words_en.txt`). Words that
 list marks offensive are known but never offered: typed, they are left alone; no swipe, suggestion or
@@ -83,10 +106,12 @@ Covered: the app starts, settings are stored and read back, the clipboard hand-o
 Photos access, the chat reader on a sample screenshot, the panel's screens, and the letters: the word list loads
 from the keyboard, typos are fixed, 180 made-up swipes are read back (at least 85% right first time, 95% on the
 bar), and typing through a made-up text box gives the right text (capitals, ". ", apostrophes, a Text
-Replacement, a swipe taken back with one delete).
+Replacement, a swipe taken back with one delete). Which screenshots go together, and the last replies: still there in
+a new process, brought back, typed and swapped, gone after ten minutes.
 
 Not covered, needs a real phone: the keyboard inside other apps, real fingers on the keys and swipes, the
-one-tap capture with screen capture running, its memory limit while reading a screenshot,
+one-tap capture with screen capture running, whether iOS lets the replies finish after the keyboard closed, its
+memory limit while reading a screenshot,
 Photos access from the keyboard, and whether the signing tool keeps the shared App Group. If the group is lost,
 the app says so and offers "Copy settings to the keyboard"; the keyboard then shows "Import settings".
 
@@ -94,5 +119,6 @@ the app says so and offers "Copy settings to the keyboard"; the keyboard then sh
 
 - `-wa-selftest 1` writes `Documents/selftest.txt`
 - `-wa-screen try` opens "Try it here"; `-wa-screen replies` opens it with three sample replies;
-  `-wa-screen typing` opens it on the letters, with a few words typed and a swipe drawn
+  `-wa-screen typing` opens it on the letters, with a few words typed and a swipe drawn;
+  `-wa-screen last` opens it with made-up last replies to bring back
 - `-wa-screen keyboard` opens a text box that asks for the Wingman keyboard (the build switches it on first)

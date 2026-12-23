@@ -88,8 +88,8 @@ claude_items = [
     group("Model",
           "Easiest: open Wingman in any chat, tap Write with AI, then tap the "
           "Model row. It lists the models your key can use and saves your pick "
-          "here. You can also type a model ID. Blank = claude-sonnet-4-5-20250929."),
-    field("claudeModel", "Model", "claude-sonnet-4-5-20250929"),
+          "here. You can also type a model ID. Blank = claude-haiku-5-5."),
+    field("claudeModel", "Model", "claude-haiku-5-5"),
 
     group("What To Send",
           "Text only: Wingman reads the chat on your phone and sends just the "

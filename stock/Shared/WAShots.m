@@ -2,10 +2,15 @@
 
     A keyboard extension uses the Photos permission of its app, and it needs "Full Access" there: with
     "Limited" access iOS only shows the pictures you picked by hand, never the screenshot you just took.
-    The permission question itself can only be asked by the app, not by the keyboard.                      */
+    The permission question itself can only be asked by the app, not by the keyboard.
+
+    Only screenshots are ever taken by themselves, and a second or third one only when it was taken within three
+    minutes of the newest: an older one shows another chat. Any other picture is used only after a tap for it. */
 
 #import "WAShared.h"
 #import <string.h>
+
+static NSTimeInterval const kTogether = 180;
 
 @implementation WAShot
 @end
@@ -37,15 +42,14 @@
     }];
 }
 
-// Newest first. Screenshots when the latest pictures hold any, otherwise the latest pictures themselves
-// (an image saved from elsewhere is not marked as a screenshot).
-+ (NSArray<WAShot *> *)latest:(NSInteger)count {
-    if (count < 1 || ![self canRead]) return @[];
-    NSMutableArray<WAShot *> *shots = [NSMutableArray array], *any = [NSMutableArray array];
+// The newest pictures of any kind, newest first.
++ (NSArray<WAShot *> *)_newest:(NSUInteger)limit {
+    if (![self canRead]) return @[];
+    NSMutableArray<WAShot *> *found = [NSMutableArray array];
     @try {
         PHFetchOptions *o = [PHFetchOptions new];
         o.sortDescriptors = @[ [NSSortDescriptor sortDescriptorWithKey:@"creationDate" ascending:NO] ];
-        o.fetchLimit = 40;
+        o.fetchLimit = limit;
         PHFetchResult<PHAsset *> *r = [PHAsset fetchAssetsWithMediaType:PHAssetMediaTypeImage options:o];
         for (NSUInteger i = 0; i < r.count; i++) {
             PHAsset *a = r[i];
@@ -53,12 +57,39 @@
             s.asset = a;
             s.date = a.creationDate ?: [NSDate distantPast];
             s.isScreenshot = (a.mediaSubtypes & PHAssetMediaSubtypePhotoScreenshot) != 0;
-            if (s.isScreenshot && (NSInteger)shots.count < count) [shots addObject:s];
-            if ((NSInteger)any.count < count) [any addObject:s];
+            [found addObject:s];
         }
     } @catch (__unused id e) {}
-    return shots.count ? shots : any;
+    return found;
 }
+
+// How many of the newest screenshots go together: the newest one, and the ones before it that were taken within
+// three minutes of it. dates: newest first.
++ (NSInteger)countTogether:(NSArray<NSDate *> *)dates wanted:(NSInteger)wanted {
+    NSInteger n = 0;
+    for (NSDate *d in dates) {
+        if (n >= wanted || [dates.firstObject timeIntervalSinceDate:d] > kTogether) break;
+        n++;
+    }
+    return n;
+}
+
+// Newest first, screenshots only. Up to 1.0.19 the second and third were taken however old they were, and with no
+// screenshot among the last 40 pictures, ordinary photos were sent in their place.
++ (NSArray<WAShot *> *)latest:(NSInteger)count {
+    if (count < 1) return @[];
+    NSMutableArray<WAShot *> *shots = [NSMutableArray array];
+    NSMutableArray<NSDate *> *dates = [NSMutableArray array];
+    for (WAShot *s in [self _newest:40]) {
+        if (!s.isScreenshot) continue;
+        [shots addObject:s];
+        [dates addObject:s.date];
+    }
+    return [shots subarrayWithRange:NSMakeRange(0, (NSUInteger)[self countTogether:dates wanted:count])];
+}
+
+// The newest picture whatever it is (one saved from elsewhere is not marked as a screenshot). Only after a tap.
++ (WAShot *)latestPicture { return [self _newest:1].firstObject; }
 
 + (void)thumbnailFor:(WAShot *)shot side:(CGFloat)side completion:(void(^)(UIImage *))done {
     if (!shot.asset) { if (done) done(nil); return; }
@@ -141,7 +172,10 @@
 }
 
 // Full-size pictures, oldest first (the order WMOCR merges frames in). Blank and failed loads stay out of the result.
+// Two or three in the keyboard, which iOS ends when it takes too much memory, are asked for at the size the model is
+// sent (1568 px on the long side): some 4 MB each once opened in place of 14.
 + (void)loadImagesFor:(NSArray<WAShot *> *)shots completion:(void(^)(NSArray<WAShot *> *))done {
+    BOOL small = shots.count > 1 && [WAStore isExtension];
     NSArray<WAShot *> *ordered = [shots sortedArrayUsingComparator:^NSComparisonResult(WAShot *a, WAShot *b) {
         return [a.date compare:b.date];
     }];
@@ -153,13 +187,15 @@
                 PHImageRequestOptions *o = [PHImageRequestOptions new];
                 o.synchronous = YES;
                 o.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
-                o.resizeMode = PHImageRequestOptionsResizeModeNone;
+                o.resizeMode = small ? PHImageRequestOptionsResizeModeExact : PHImageRequestOptionsResizeModeNone;
                 o.networkAccessAllowed = YES;
                 o.version = PHImageRequestOptionsVersionCurrent;
                 __block UIImage *got = nil;
                 __block NSString *problem = nil;
-                [[PHImageManager defaultManager] requestImageForAsset:s.asset targetSize:PHImageManagerMaximumSize
-                                                          contentMode:PHImageContentModeDefault options:o
+                [[PHImageManager defaultManager] requestImageForAsset:s.asset
+                                                           targetSize:(small ? CGSizeMake(1568, 1568) : PHImageManagerMaximumSize)
+                                                          contentMode:(small ? PHImageContentModeAspectFit : PHImageContentModeDefault)
+                                                              options:o
                                                         resultHandler:^(UIImage *image, NSDictionary *info) {
                     BOOL degraded = [info[PHImageResultIsDegradedKey] boolValue];
                     BOOL cancelled = [info[PHImageCancelledKey] boolValue];

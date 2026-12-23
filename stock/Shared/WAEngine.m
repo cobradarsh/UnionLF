@@ -10,13 +10,17 @@
         0  off        the screenshot goes to the model unread
 
     Before reading, the level is written to a small file; it is removed when reading ends. If the file is
-    still there at the next start, iOS ended the process in the middle of that level, and one level lower is
-    used from then on (until the next version). Low free memory lowers the level for a single run too.      */
+    still there at the next start, iOS ended the process in the middle of that level. Once can be chance: iOS
+    ends a keyboard for other reasons too. After two in a row at a level the one below is used, for a day
+    (until the next version, and after a single one, up to 1.0.19). Low free memory lowers it for a single run. */
 
 #import "WAShared.h"
 
-static NSString *const kWACapKey = @"wa.ocrCap";         // highest level that survived, in this process's own defaults
+static NSString *const kWACapKey = @"wa.ocrCap";         // highest level used for now, in this process's own defaults
+static NSString *const kWACapAtKey = @"wa.ocrCapAt";     // since when
 static NSString *const kWACapVersionKey = @"wa.ocrCapVersion";
+// the last read at this level was cut short
+static NSString *WACutKey(NSInteger level) { return [NSString stringWithFormat:@"wa.ocrCut%ld", (long)level]; }
 
 @implementation WAEngine
 
@@ -26,29 +30,50 @@ static NSString *const kWACapVersionKey = @"wa.ocrCapVersion";
     return [dir stringByAppendingPathComponent:@"wa-reading-level"];
 }
 
-// The level allowed in this process: 2 unless an earlier read was cut short.
+// A read that was cut short left its level in the file. The second in a row at that level lowers it.
++ (void)_noteCutShort {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSString *left = [NSString stringWithContentsOfFile:[self _flagPath] encoding:NSUTF8StringEncoding error:NULL];
+    if (!left.length) return;
+    [[NSFileManager defaultManager] removeItemAtPath:[self _flagPath] error:NULL];
+    NSInteger died = MAX(1, MIN(2, left.integerValue));
+    BOOL twice = [ud boolForKey:WACutKey(died)];
+    [ud setBool:YES forKey:WACutKey(died)];
+    if (twice) {
+        [ud setInteger:died - 1 forKey:kWACapKey];
+        [ud setObject:[NSDate date] forKey:kWACapAtKey];
+    }
+    [WAStore log:[NSString stringWithFormat:@"reading at level %ld was cut short last time%@", (long)died,
+                  twice ? [NSString stringWithFormat:@", twice in a row: at most level %ld for a day", (long)died - 1] : @""]];
+}
+
+// The level allowed in this process: 2 unless two reads in a row were cut short within the last day.
 + (NSInteger)_cap {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
         if (![[ud stringForKey:kWACapVersionKey] isEqualToString:WA_VERSION]) {     // a new version starts fresh
-            [ud removeObjectForKey:kWACapKey];
+            for (NSString *key in @[ kWACapKey, WACutKey(1), WACutKey(2) ]) [ud removeObjectForKey:key];
             [ud setObject:WA_VERSION forKey:kWACapVersionKey];
         }
-        NSString *left = [NSString stringWithContentsOfFile:[self _flagPath] encoding:NSUTF8StringEncoding error:NULL];
-        if (left.length) {
-            NSInteger died = MAX(0, MIN(2, left.integerValue));
-            NSInteger cap = MAX(0, died - 1);
-            id old = [ud objectForKey:kWACapKey];
-            if (old) cap = MIN(cap, [old integerValue]);
-            [ud setInteger:cap forKey:kWACapKey];
-            [[NSFileManager defaultManager] removeItemAtPath:[self _flagPath] error:NULL];
-            [WAStore log:[NSString stringWithFormat:@"reading at level %ld was cut short last time: now at most level %ld",
-                          (long)died, (long)cap]];
-        }
+        [self _noteCutShort];
     });
-    id v = [[NSUserDefaults standardUserDefaults] objectForKey:kWACapKey];
-    return v ? MAX(0, MIN(2, [v integerValue])) : 2;
+    id v = [ud objectForKey:kWACapKey], at = [ud objectForKey:kWACapAtKey];
+    NSTimeInterval age = [at isKindOfClass:[NSDate class]] ? -[at timeIntervalSinceNow] : -1;
+    if (!v || age < 0 || age > 24 * 3600) return 2;      // (one more cut short read at the level above lowers it again)
+    return MAX(0, MIN(2, [v integerValue]));
+}
+
++ (NSInteger)selfTestCutShortAt:(NSInteger)level daysAgo:(double)days {
+    if (level > 0) [[NSString stringWithFormat:@"%ld", (long)level] writeToFile:[self _flagPath] atomically:YES
+                                                                       encoding:NSUTF8StringEncoding error:NULL];
+    [self _cap];                                         // (its own look at the file comes first)
+    [self _noteCutShort];
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    if (days > 0) [ud setObject:[NSDate dateWithTimeIntervalSinceNow:-days * 24 * 3600] forKey:kWACapAtKey];
+    NSInteger cap = [self _cap];
+    if (level <= 0) for (NSString *key in @[ kWACapKey, WACutKey(1), WACutKey(2) ]) [ud removeObjectForKey:key];
+    return cap;
 }
 
 + (NSInteger)_levelForWanted:(NSInteger)wanted {
@@ -72,6 +97,7 @@ static NSString *const kWACapVersionKey = @"wa.ocrCapVersion";
                   length:(WMReplyLength)length
                  context:(NSString *)context
               photoStyle:(NSInteger)photoStyle
+                   shown:(NSArray<NSString *> *)shown
                 progress:(void(^)(NSString *))progress
               completion:(void(^)(NSArray<NSString *> *, NSString *))done {
     // Last gate before Vision or a paid API request: a protected/blank capture is not reply context.
@@ -97,6 +123,7 @@ static NSString *const kWACapVersionKey = @"wa.ocrCapVersion";
     __block NSArray<UIImage *> *inOrder = frames;          // the screens oldest first, once the reader has seen them
     void (^ask)(NSString *) = ^(NSString *transcript) {
         if (progress) progress(@"Writing replies…");
+        [WMPrompts setShown:shown];                        // read while the request is built, which is done here and now
         @try {
             [[WMAPIClient shared] generateRepliesWithProvider:provider
                                                        frames:inOrder ?: @[]
@@ -121,6 +148,7 @@ static NSString *const kWACapVersionKey = @"wa.ocrCapVersion";
         } @catch (__unused id e) {
             if (done) done(nil, @"Something went wrong writing the replies. Try again.");
         }
+        [WMPrompts setShown:nil];
     };
 
     if (level == 0) {
@@ -139,6 +167,7 @@ static NSString *const kWACapVersionKey = @"wa.ocrCapVersion";
     [WMOCR setMaxParallelPasses:([WAStore isExtension] ? 1 : 2)];
     [WMOCR readFrames:frames fast:(level == 1) completion:^(NSString *transcript, NSInteger count, NSArray<UIImage *> *ordered) {
         [[NSFileManager defaultManager] removeItemAtPath:[self _flagPath] error:NULL];
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:WACutKey(level)];      // this one ended well
         if (ordered.count == frames.count) inOrder = ordered;
         ask(transcript);
     }];

@@ -14,7 +14,7 @@
 #import "WACapture.h"
 #import "wa_lex.h"
 
-#define WA_VERSION @"1.0.19"      // keep in step with MARKETING_VERSION in project.yml
+#define WA_VERSION @"1.0.20"      // keep in step with MARKETING_VERSION in project.yml
 
 // ── colours: the palette of the Wingman Plus sheet ──
 UIColor *WAHex(uint32_t rgb);
@@ -48,6 +48,11 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
 + (NSUInteger)freeMemoryMB;              // what this process may still allocate; 0 = unknown
 @end
 
+// ── the API keys ──
+@interface WMSettings (Stock)
+- (BOOL)wa_keysInKeychain;               // NO: in the settings (the keyboard has not moved them yet, or there is no group)
+@end
+
 // ── the app in front: a keyboard is not told which app it types into, so you say which kind ──
 @interface WMApps (Stock)
 + (void)wa_setDating:(BOOL)dating;
@@ -76,11 +81,14 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
 + (NSString *)statusText;                                // "full access", "limited", "not asked yet", "off"
 + (BOOL)canRead;
 + (void)requestAccess:(void(^)(PHAuthorizationStatus status))done;
-+ (NSArray<WAShot *> *)latest:(NSInteger)count;          // newest first; screenshots when there are any
++ (NSArray<WAShot *> *)latest:(NSInteger)count;          // newest first; only screenshots taken together (see below)
++ (NSInteger)countTogether:(NSArray<NSDate *> *)dates wanted:(NSInteger)wanted;   // newest first: how many are within 3 minutes of it
++ (WAShot *)latestPicture;                               // the newest picture of any kind, or nil: only after a tap for it
 + (void)thumbnailFor:(WAShot *)shot side:(CGFloat)side completion:(void(^)(UIImage *image))done;
 // nil = usable. Blank/near-solid images are rejected before OCR or an API request.
 + (NSString *)validationProblemForImage:(UIImage *)image;
-// Loads full-size, current, non-degraded pictures; hands back usable ones, oldest first.
+// Loads current, non-degraded pictures, full size (two or three in the keyboard: as large as they are sent); hands back
+// usable ones, oldest first.
 + (void)loadImagesFor:(NSArray<WAShot *> *)shots completion:(void(^)(NSArray<WAShot *> *loaded))done;
 + (UIImage *)image:(UIImage *)image withoutBottom:(CGFloat)fraction;   // cut the keyboard off a screenshot
 @end
@@ -92,9 +100,28 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
                   length:(WMReplyLength)length
                  context:(NSString *)context
               photoStyle:(NSInteger)photoStyle
+                   shown:(NSArray<NSString *> *)shown     // Again: the replies you have already, or nil
                 progress:(void(^)(NSString *status))progress
               completion:(void(^)(NSArray<NSString *> *replies, NSString *error))done;
 + (NSString *)readerNote;                // how screenshots are read in this process right now (status text)
+// self-test: a read at this level was cut short (0: none, and forget them all after), the limit was set so many days
+// ago; hands back the highest level allowed
++ (NSInteger)selfTestCutShortAt:(NSInteger)level daysAgo:(double)days;
+@end
+
+// ── the last replies, kept for ten minutes so that closing the keyboard does not lose them ──
+@interface WALast : NSObject
+@property (nonatomic, copy) NSArray<NSString *> *replies;
+@property (nonatomic) WMReplyMode mode;
+@property (nonatomic) BOOL longer;
+@property (nonatomic) NSInteger photoStyle;
+@property (nonatomic, strong) NSDate *at;                // when they came in
+@property (nonatomic, copy) NSString *typed;             // the one tapped last: tapping another swaps it in the text box
++ (WALast *)current;                                     // nil: none, or older than ten minutes (then they are deleted)
+- (void)keep;                                            // this is the current set from now, in memory and in a file
++ (void)forget;
++ (NSString *)path;                                      // self-test: the file
++ (void)selfTestStartAnew;                               // self-test: as if iOS had ended this process and started it again
 @end
 
 // ── the panel: the whole keyboard UI, also shown inside the app under "Try it here" ──
@@ -111,7 +138,11 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
 - (instancetype)initWithHost:(id<WAPanelHost>)host;
 - (void)panelWillAppear;
 - (void)panelDidDisappear;
+- (void)keyboardClosed;                                  // the whole keyboard went away: nothing goes along to the next chat
 - (void)showReplies:(NSArray<NSString *> *)replies;      // also used by the self-test for a picture of the list
+- (NSString *)selfTestState;                             // "vibes" or "3 replies", then what the last-replies chip says
+- (void)selfTestCallBack;                                // a tap on that chip
+- (void)selfTestTapCard:(NSInteger)index;                // a tap on a reply
 + (CGFloat)preferredHeight;
 // The screen as it is now, through Wingman's screen broadcast, with a keyboard this tall cut off the bottom.
 // done(YES) once the picture is in; done(NO) when none came (the panel says why).
@@ -161,6 +192,7 @@ UIColor *WADyn(uint32_t dark, uint32_t light);
 - (WAKeyGeom)geometry;                                   // where the letter keys are, for the swipe decoder
 // self-test (the Simulator only): type as taps would, swipe a made-up path, draw a trail for a picture
 - (void)selfTestType:(NSString *)text;
+- (void)selfTestTapBar:(NSInteger)i;                     // a tap on a suggestion
 - (NSString *)selfTestSwipe:(NSString *)word seed:(uint32_t)seed;
 - (void)selfTestShowTrail:(NSString *)word;
 - (NSArray<NSString *> *)barWords;

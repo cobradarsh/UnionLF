@@ -58,7 +58,8 @@
                bottom, scroll <points>, long, short, look, order (those two pages), back, refresh, close,
                behind <bright|dark|app> (a made-up bright or dark screen behind the glass, or the app again),
                all (unfold or fold the vibes under the favourites), cancel (the Cancel beside the status line),
-               card <n> copy|open|like|shorter|bolder (a tap on the n-th card, or its ways to refine it)
+               card <n> copy|open|like|shorter|bolder (a tap on the n-th card, or its ways to refine it),
+               last (the button that brings back the sheet closed before this one)
       sheetshot <name>   the sheet as it is on the screen, with a strip of what is behind it, half size, as
                log/<name>.jpg; Settings only, so nothing of a chat can be in it. Delete it after checking.
       set <key> <number>   one of the sheet's look settings (plusPalette, plusGlass, plusGlassBlur,

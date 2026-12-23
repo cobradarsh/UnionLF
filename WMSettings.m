@@ -251,15 +251,21 @@ static NSString *WMModelKey(WMAPIProvider p) {
     return @"claudeModel";
 }
 
+// The built-in Claude model up to 1.0.104. Anthropic retired it on 30 November 2026, so every request to it fails:
+// where it was saved, the default stands in for it.
+static NSString *const kWMRetiredClaude = @"claude-sonnet-4-5-20250929";
+
+- (NSString *)_chosenModelForProvider:(WMAPIProvider)p {
+    NSString *m = WMStr(_prefs[WMModelKey(p)], @"");
+    return (p == WMAPIProviderClaude && [m isEqualToString:kWMRetiredClaude]) ? @"" : m;
+}
 - (NSString *)modelForProvider:(WMAPIProvider)p {
-    NSString *def = @"claude-sonnet-4-5-20250929";
+    NSString *def = @"claude-haiku-5-5";
     if (p == WMAPIProviderDeepSeek) def = @"deepseek-chat";
     else if (p == WMAPIProviderKimi) def = @"kimi-latest";   // vision-capable Moonshot model
-    return WMStr(_prefs[WMModelKey(p)], def);
+    return WMStr([self _chosenModelForProvider:p], def);
 }
-- (BOOL)hasChosenModelForProvider:(WMAPIProvider)p {
-    return WMStr(_prefs[WMModelKey(p)], @"").length > 0;
-}
+- (BOOL)hasChosenModelForProvider:(WMAPIProvider)p { return [self _chosenModelForProvider:p].length > 0; }
 - (BOOL)saveModel:(NSString *)modelID forProvider:(WMAPIProvider)p {
     if (modelID.length == 0) return NO;
     return [self setValue:modelID forSettingKey:WMModelKey(p)];
@@ -272,6 +278,9 @@ static NSString *WMModelKey(WMAPIProvider p) {
     NSString *t = [key stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     return [self setValue:t forSettingKey:[self keyPrefKeyForProvider:p]];
 }
+
+// The sheet's own Settings page, which the chip with the provider's name opens.
++ (NSString *)keyPlace { return @"in Settings (tap the provider's name at the top)"; }
 
 - (NSString *)claudeModel   { return [self modelForProvider:WMAPIProviderClaude]; }
 - (NSString *)deepseekModel { return [self modelForProvider:WMAPIProviderDeepSeek]; }
@@ -294,6 +303,11 @@ static NSString *WMModelKey(WMAPIProvider p) {
             if (t.length) [out addObject:t];
     }
     return out.array;
+}
+
+- (NSArray<NSString *> *)hiddenApps {
+    id v = _prefs[@"hiddenApps"];
+    return [v isKindOfClass:[NSArray class]] ? v : @[];
 }
 
 + (NSString *)jailbreakRoot { return WMJBRoot(); }

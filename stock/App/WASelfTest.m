@@ -141,7 +141,8 @@ static NSString *WAKeyboardsFromApps(void) {
 NSArray<NSString *> *WASelfTestDecode(WAKeys *keys, NSString *word, uint32_t seed, double noise);   // WAKeys.m
 
 @interface WAFakeBox : NSObject <WAKeyboardHost>
-@property (nonatomic, strong) NSMutableString *text;
+@property (nonatomic, strong) NSMutableString *text;      // up to the cursor
+@property (nonatomic, copy) NSString *after;              // from the cursor on
 @property (nonatomic, strong) UITextField *traits;
 @property (nonatomic) CGFloat height;
 @end
@@ -163,8 +164,12 @@ NSArray<NSString *> *WASelfTestDecode(WAKeys *keys, NSString *word, uint32_t see
 - (NSString *)panelDraft { return [_text copy]; }
 - (void)panelNextKeyboard {}
 - (BOOL)panelHasFullAccess { return NO; }
-- (NSString *)keyboardContextAfter { return @""; }
-- (void)keyboardMoveCursor:(NSInteger)offset {}
+- (NSString *)keyboardContextAfter { return _after ?: @""; }
+- (void)keyboardMoveCursor:(NSInteger)offset {            // to the right is all these checks need
+    if (offset <= 0 || offset > (NSInteger)_after.length) return;
+    [_text appendString:[_after substringToIndex:(NSUInteger)offset]];
+    _after = [_after substringFromIndex:(NSUInteger)offset];
+}
 - (id<UITextInputTraits>)keyboardTraits { return _traits; }
 - (void)keyboardWantsHeight:(CGFloat)h { _height = h; }
 - (BOOL)keyboardNeedsGlobe { return NO; }
@@ -309,7 +314,115 @@ NSArray<NSString *> *WASelfTestDecode(WAKeys *keys, NSString *word, uint32_t see
     [keys selfTestType:@"?"];
     check([NSString stringWithFormat:@"swipes in a row get spaces and a capital (\"%@\")", box.text],
           [box.text isEqualToString:@"How are you?"]);
+
+    // the cursor inside a word: its suggestion takes the place of all of it, and space corrects nothing
+    [box.text setString:@"Hel"];
+    box.after = @"lo there";
+    [kb keyboardWillAppear];
+    NSArray<NSString *> *bar = keys.barWords;
+    NSUInteger at = [bar indexOfObject:@"Hello"];
+    if (at != NSNotFound) [keys selfTestTapBar:(NSInteger)at];
+    check([NSString stringWithFormat:@"with the cursor inside a word, its suggestion replaces all of it (bar: %@; \"%@|%@\")",
+           [bar componentsJoinedByString:@" | "], box.text, box.after],
+          at != NSNotFound && [box.text isEqualToString:@"Hello"] && [box.after isEqualToString:@" there"]);
+    [box.text setString:@"Helo"];
+    box.after = @"xyz";
+    [kb keyboardWillAppear];
+    [keys selfTestType:@" "];
+    check([NSString stringWithFormat:@"and space there corrects nothing (\"%@|%@\")", box.text, box.after],
+          [box.text isEqualToString:@"Helo "] && [box.after isEqualToString:@"xyz"]);
+    box.after = nil;
     [kb keyboardDidDisappear];
+}
+
+// 11. Which screenshots are read together, and the last replies: still there after the keyboard closed and after
+// iOS ended its process, offered above the vibes, gone after ten minutes.
++ (void)_lastReplies:(NSMutableString *)o check:(void (^)(NSString *, BOOL))check {
+    [o appendString:@"11. screenshots that go together, and the last replies\n"];
+    NSDate *now = [NSDate date];
+    NSInteger (^together)(NSArray<NSNumber *> *, NSInteger) = ^NSInteger(NSArray<NSNumber *> *secondsAgo, NSInteger wanted) {
+        NSMutableArray<NSDate *> *dates = [NSMutableArray array];
+        for (NSNumber *n in secondsAgo) [dates addObject:[now dateByAddingTimeInterval:-n.doubleValue]];
+        return [WAShots countTogether:dates wanted:wanted];
+    };
+    check(@"screenshots taken within three minutes of the newest are read with it",
+          together(@[ @5, @40, @180 ], 3) == 3 && together(@[ @5, @40, @60 ], 2) == 2);
+    check(@"an older one is left out", together(@[ @5, @40, @400 ], 3) == 2 && together(@[ @5, @90000, @90010 ], 3) == 1);
+    check(@"with none there is nothing to read", together(@[], 3) == 0);
+
+    WALast *mine = [WALast current];                      // whatever was there is put back at the end
+    NSArray<NSString *> *made = @[ @"A made-up reply 😄", @"Another made-up reply", @"A third one" ];
+    WALast *l = [WALast new];
+    l.replies = made;
+    l.mode = WMReplyModeRizz;
+    l.longer = YES;
+    l.photoStyle = 2;
+    l.at = now;
+    [l keep];
+    [WALast selfTestStartAnew];                           // as if iOS had ended the keyboard's process meanwhile
+    WALast *back = [WALast current];
+    check(@"the last replies are still there after iOS ended the keyboard's process",
+          back && back != l && [back.replies isEqualToArray:made] && back.mode == WMReplyModeRizz && back.longer
+          && back.photoStyle == 2 && fabs([back.at timeIntervalSinceDate:now]) < 1);
+
+    WAFakeBox *box = [WAFakeBox new];
+    WAKeyboard *(^opened)(void) = ^WAKeyboard *{          // a keyboard in a new process, with the vibes open
+        [WALast selfTestStartAnew];
+        WAKeyboard *kb = [[WAKeyboard alloc] initWithHost:box];
+        kb.frame = CGRectMake(0, 0, 440, [WAPanel preferredHeight]);
+        [kb keyboardWillAppear];
+        [kb showVibes];
+        [kb layoutIfNeeded];
+        return kb;
+    };
+    WAKeyboard *kb = opened();
+    NSString *state = [kb.panel selfTestState];
+    check([NSString stringWithFormat:@"they are offered above the vibes (%@)", state],
+          [state hasPrefix:@"vibes, "] && [state containsString:[WMPrompts labelForMode:WMReplyModeRizz]]);
+    [kb.panel selfTestCallBack];
+    check(@"a tap brings them back", [[kb.panel selfTestState] isEqualToString:@"3 replies"]);
+    [kb.panel selfTestTapCard:0];
+    check(@"a tap on one types it", [box.text isEqualToString:made[0]]);
+    [kb keyboardDidDisappear];
+    [kb keyboardWillAppear];
+    [kb showVibes];
+    check(@"after the keyboard closed, the vibes are back in place of the replies", [[kb.panel selfTestState] hasPrefix:@"vibes, "]);
+    [kb keyboardDidDisappear];
+    kb = opened();
+    [kb.panel selfTestCallBack];
+    [kb.panel selfTestTapCard:1];
+    check([NSString stringWithFormat:@"in a new process another one still swaps the one in the box (\"%@\")", box.text],
+          [box.text isEqualToString:made[1]]);
+    [kb keyboardDidDisappear];
+
+    l.at = [now dateByAddingTimeInterval:-601];
+    [l keep];
+    [WALast selfTestStartAnew];
+    check(@"after ten minutes they are gone, and their file too",
+          ![WALast current] && ![[NSFileManager defaultManager] fileExistsAtPath:[WALast path]]);
+    if (mine) [mine keep];
+}
+
+// Two or three screenshots are opened in the keyboard only as large as the model is sent them (WAShots.m), and the reader
+// gets them at that size too: it has to find the same messages in them. (The made-up sample only.)
++ (void)_smallReading:(UIImage *)sample full:(NSString *)full out:(NSMutableString *)o
+                check:(void (^)(NSString *, BOOL))check then:(void (^)(void))then {
+    CGFloat w = sample.size.width * sample.scale, h = sample.size.height * sample.scale, k = MIN(1, 1568 / MAX(w, h));
+    CGSize size = CGSizeMake(round(w * k), round(h * k));
+    UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
+    f.scale = 1; f.opaque = YES;
+    UIImage *small = [[[UIGraphicsImageRenderer alloc] initWithSize:size format:f] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        [sample drawInRect:CGRectMake(0, 0, size.width, size.height)];
+    }];
+    [WMOCR transcriptFromFrames:@[ small ] fast:NO completion:^(NSString *t, NSInteger count) {
+        check([NSString stringWithFormat:@"the chat is also read at the size of two or three screenshots (%.0f x %.0f, %ld messages)",
+               size.width, size.height, (long)count], count == 6 && [t containsString:@"complaint"]);
+        if (![t isEqualToString:full]) [o appendFormat:@"   not word for word the same there:\n%@\n", t];
+        [WMOCR transcriptFromFrames:@[ small ] fast:YES completion:^(NSString *quick, NSInteger n) {
+            [o appendFormat:@"   the quick reader finds %ld messages at that size (only told)\n", (long)n];
+            then();
+        }];
+    }];
 }
 
 + (void)_run {
@@ -325,6 +438,10 @@ NSArray<NSString *> *WASelfTestDecode(WAKeys *keys, NSString *word, uint32_t see
     // the keyboard's letters are checked first (all on this thread) and reported last, as section 10
     NSMutableString *typingOut = [NSMutableString string];
     [self _typing:typingOut check:^(NSString *name, BOOL ok) {
+        [typingOut appendFormat:@"  %@  %@\n", ok ? @"ok  " : @"FAIL", name];
+        if (!ok) fails++;
+    }];
+    [self _lastReplies:typingOut check:^(NSString *name, BOOL ok) {
         [typingOut appendFormat:@"  %@  %@\n", ok ? @"ok  " : @"FAIL", name];
         if (!ok) fails++;
     }];
@@ -352,7 +469,39 @@ NSArray<NSString *> *WASelfTestDecode(WAKeys *keys, NSString *word, uint32_t see
     BOOL imported = [WAStore importSettingsFromClipboard];
     check(@"settings travel over the clipboard", imported && [s.myCity isEqualToString:@"Testville"]);
     [s setValue:oldCity forSettingKey:@"myCity"];
+    // the API keys: in the settings until the keyboard says that it can open the Keychain item, then only there
+    NSUserDefaults *ud = [WAStore defaults];
+    BOOL noted = [ud boolForKey:@"wa.keysInKeychain"];
+    NSString *oldKey = [s keyForProvider:WMAPIProviderKimi];
+    BOOL (^plain)(void) = ^BOOL { return [[ud dictionaryForKey:@"wa.settings"][@"kimiAPIKey"] length] > 0; };
+    [ud removeObjectForKey:@"wa.keysInKeychain"];
+    [s reload];
+    [s saveKey:@"made-up-1" forProvider:WMAPIProviderKimi];
+    check(@"an API key is stored and read back", [[s keyForProvider:WMAPIProviderKimi] isEqualToString:@"made-up-1"]);
+    check(@"it stays in the settings while the keyboard has not opened the Keychain", ![s wa_keysInKeychain] && plain());
+    [ud setBool:YES forKey:@"wa.keysInKeychain"];                       // as the keyboard notes it
+    [s reload];
+    BOOL inside = !plain();                                             // a Simulator may keep its Keychain closed
+    [o appendFormat:@"   API keys: %@\n", inside ? @"the Keychain is open to this copy" : @"the Keychain is closed to this copy"];
+    check(@"the key is still there after the move", [[s keyForProvider:WMAPIProviderKimi] isEqualToString:@"made-up-1"]);
+    [s saveKey:@"made-up-2" forProvider:WMAPIProviderKimi];
+    [s setValue:oldCity forSettingKey:@"myCity"];
+    [s reload];
+    check(@"a new key replaces it, and with the Keychain open nothing of it is in the settings",
+          [[s keyForProvider:WMAPIProviderKimi] isEqualToString:@"made-up-2"] && plain() == !inside);
+    [s saveKey:@"" forProvider:WMAPIProviderKimi];
+    [s reload];
+    check(@"a key that is taken away is gone", [s keyForProvider:WMAPIProviderKimi].length == 0);
+    if (!noted) [ud removeObjectForKey:@"wa.keysInKeychain"];
+    [s reload];
+    [s saveKey:oldKey forProvider:WMAPIProviderKimi];
     check(@"default model for Claude is set", [s modelForProvider:WMAPIProviderClaude].length > 0);
+    NSString *oldModel = [s hasChosenModelForProvider:WMAPIProviderClaude] ? [s modelForProvider:WMAPIProviderClaude] : nil;
+    [s setValue:@"claude-sonnet-4-5-20250929" forSettingKey:@"claudeModel"];
+    check(@"a saved model that Anthropic has retired is not asked",
+          [[s modelForProvider:WMAPIProviderClaude] isEqualToString:@"claude-haiku-5-5"]
+          && ![s hasChosenModelForProvider:WMAPIProviderClaude]);
+    [s setValue:oldModel forSettingKey:@"claudeModel"];
     check(@"DeepSeek address is complete", [s.deepseekEndpoint hasSuffix:@"/chat/completions"]);
 
     // 3. vibes
@@ -396,6 +545,8 @@ NSArray<NSString *> *WASelfTestDecode(WAKeys *keys, NSString *word, uint32_t see
 
     // 5. Photos
     NSArray<WAShot *> *shots = [WAShots latest:3];
+    WAShot *any = shots.count ? nil : [WAShots latestPicture];     // the picture the build adds is no screenshot
+    if (any) shots = @[ any ];
     [o appendFormat:@"5. photos: %@, %lu recent picture%@", [WAShots statusText], (unsigned long)shots.count,
         shots.count == 1 ? @"" : @"s"];
     for (WAShot *sh in shots) [o appendFormat:@" [%@ %@x%@]", sh.isScreenshot ? @"screenshot" : @"picture",
@@ -466,11 +617,15 @@ NSArray<NSString *> *WASelfTestDecode(WAKeys *keys, NSString *word, uint32_t see
         check(@"both sides were told apart", [transcript containsString:@"THEM:"] && [transcript containsString:@"ME:"]);
         check(@"a short last line of my own bubble is kept", [transcript containsString:@"complaint"]);
         check(@"six messages, none split or joined", count == 6);
+        NSInteger once = [WAEngine selfTestCutShortAt:2 daysAgo:0], twice = [WAEngine selfTestCutShortAt:2 daysAgo:0],
+                  later = [WAEngine selfTestCutShortAt:0 daysAgo:1.1];
+        check([NSString stringWithFormat:@"one read cut short changes nothing, two in a row lower the reader for a day "
+               "(level %ld, %ld, %ld)", (long)once, (long)twice, (long)later], once == 2 && twice == 1 && later == 2);
 
         NSDictionary *saved = [[WAStore defaults] dictionaryForKey:@"wa.settings"];
         [[WAStore defaults] removeObjectForKey:@"wa.settings"];
         [WAEngine repliesForFrames:@[sample] mode:WMReplyModeRizz length:WMReplyLengthShort context:nil photoStyle:0
-                          progress:nil completion:^(NSArray<NSString *> *replies, NSString *error) {
+                             shown:nil progress:nil completion:^(NSArray<NSString *> *replies, NSString *error) {
             if (saved) [[WAStore defaults] setObject:saved forKey:@"wa.settings"];
             [[WMSettings shared] reload];
             [o appendFormat:@"7. asking with no key: %@\n", error ?: @"(no error)"];
@@ -483,12 +638,14 @@ NSArray<NSString *> *WASelfTestDecode(WAKeys *keys, NSString *word, uint32_t see
                     sh.image.size.height * sh.image.scale];
                 [o appendString:@"\n"];
                 if (shots.count) check(@"the newest picture opens at full size", loaded.count == shots.count);
-                // Only told, not judged: iOS looks for the keyboards of apps once a keyboard is on screen, and
-                // none has been here. The keyboard check (-wa-screen keyboard) is where that is settled.
-                [o appendFormat:@"9. the keyboard, before any keyboard was on screen: %@\n", WAKeyboardReport(NULL, NULL)];
-                [o appendString:typingOut];
-                [o appendFormat:@"%@\n", fails ? [NSString stringWithFormat:@"%ld FAILED", (long)fails] : @"ALL PASSED"];
-                [self _finish:o];
+                [self _smallReading:sample full:transcript out:o check:check then:^{
+                    // Only told, not judged: iOS looks for the keyboards of apps once a keyboard is on screen, and
+                    // none has been here. The keyboard check (-wa-screen keyboard) is where that is settled.
+                    [o appendFormat:@"9. the keyboard, before any keyboard was on screen: %@\n", WAKeyboardReport(NULL, NULL)];
+                    [o appendString:typingOut];
+                    [o appendFormat:@"%@\n", fails ? [NSString stringWithFormat:@"%ld FAILED", (long)fails] : @"ALL PASSED"];
+                    [self _finish:o];
+                }];
             }];
         }];
     }];

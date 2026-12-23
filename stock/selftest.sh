@@ -89,6 +89,7 @@ shot 4-try-light light -wa-screen try
 shot 5-home-light light
 shot 6-typing-dark dark -wa-screen typing      # 1.0.15: the letters, a few words typed and a swipe drawn
 shot 7-typing-light light -wa-screen typing
+shot 8-last-dark dark -wa-screen last          # 1.0.20: "Last replies" above the vibes
 # iOS's own word on the keyboard: the app's page in Settings has a Keyboards row when the extension is registered,
 # and (where the address still works) the list of keyboards itself.
 # The check a person would do: Settings > General > Keyboard > Keyboards > Add New Keyboard, is Wingman there?

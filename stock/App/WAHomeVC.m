@@ -18,6 +18,11 @@
     UILabel *_aiNote, *_shareNote, *_diag, *_capNote;
     UIButton *_capButton;
     RPSystemBroadcastPickerView *_picker;     // iOS's own start/stop sheet for a screen broadcast
+    WMAPIProvider _keyProvider;               // whose key is being typed: the provider picked when the field was opened
+}
+
+static NSString *WAProviderName(WMAPIProvider p) {
+    return p == WMAPIProviderDeepSeek ? @"DeepSeek" : p == WMAPIProviderKimi ? @"Kimi" : @"Claude";
 }
 
 #pragma mark - building blocks
@@ -315,8 +320,11 @@
                                            : @"not opened yet"];
     [t appendFormat:@"photos: %@\n", [WAShots statusText]];
     [t appendFormat:@"AI: %@, model %@, key %@\n",
-        s.provider == WMAPIProviderDeepSeek ? @"DeepSeek" : s.provider == WMAPIProviderKimi ? @"Kimi" : @"Claude",
-        [s modelForProvider:s.provider], [s keyForProvider:s.provider].length ? @"saved" : @"missing"];
+        WAProviderName(s.provider),
+        [s modelForProvider:s.provider], ![s keyForProvider:s.provider].length ? @"missing"
+            : [s wa_keysInKeychain] ? @"saved in the Keychain"
+            : [WAStore isShared] ? @"saved in the settings (it goes into the Keychain when the keyboard is opened)"
+            : @"saved in the settings"];
     [t appendFormat:@"app: %@\n\n", [WAEngine readerNote]];
     [t appendString:[WAStore logText]];
     return t;
@@ -343,18 +351,27 @@
     return i == 1 ? WMAPIProviderDeepSeek : i == 2 ? WMAPIProviderKimi : WMAPIProviderClaude;
 }
 
+static NSString *WATrim(NSString *s) {
+    return [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+// The switch has moved by now, and a key may still be being typed for the provider before. Ending the edit saves
+// that key, and _refresh then puts the switch back to the provider that is saved. So the pick is read first and
+// saved last. (Up to 1.0.19 the key was saved under the provider just picked, and the pick itself was undone.)
 - (void)_providerChanged {
+    WMAPIProvider picked = [self _pickedProvider], before = _keyProvider;
+    BOOL typing = _keyField.isFirstResponder && WATrim(_keyField.text).length > 0;
     [self.view endEditing:YES];
-    [[WMSettings shared] saveProvider:[self _pickedProvider]];
-    _aiNote.text = @"";
-    _aiNote.textColor = WA_SUBTEXT;
+    [[WMSettings shared] saveProvider:picked];
+    _aiNote.text = typing ? [NSString stringWithFormat:@"The key you were typing was saved for %@.", WAProviderName(before)] : @"";
+    _aiNote.textColor = typing ? WA_OK : WA_SUBTEXT;
     [self _refresh];
 }
 
-- (void)_saveKey:(NSString *)key {
-    NSString *t = [key stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+- (void)_saveKey:(NSString *)key forProvider:(WMAPIProvider)p {
+    NSString *t = WATrim(key);
     if (!t.length) return;
-    [[WMSettings shared] saveKey:t forProvider:[self _pickedProvider]];
+    [[WMSettings shared] saveKey:t forProvider:p];
     [WAStore log:@"API key saved"];
     _aiNote.textColor = WA_OK;
     _aiNote.text = @"Key saved. Tap the model to check it.";
@@ -365,12 +382,12 @@
 - (void)_pasteKey {
     [self.view endEditing:YES];
     NSString *c = [UIPasteboard generalPasteboard].string;
-    if (![c stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].length) {
+    if (!WATrim(c).length) {
         _aiNote.textColor = WA_ERROR;
         _aiNote.text = @"The clipboard is empty. Copy your API key first.";
         return;
     }
-    [self _saveKey:c];
+    [self _saveKey:c forProvider:[self _pickedProvider]];
 }
 
 - (void)_pickModel {
@@ -416,6 +433,7 @@
 - (void)_try { [self.navigationController pushViewController:[WATryVC new] animated:YES]; }
 
 - (void)_copySettings {
+    [self.view endEditing:YES];                     // saves what is still being typed
     [WAStore copySettingsForKeyboard];
     _shareNote.text = @"Copied. Now switch to the Wingman keyboard and tap Import settings (within 5 minutes).";
 }
@@ -429,9 +447,11 @@
 
 - (BOOL)textFieldShouldReturn:(UITextField *)f { [f resignFirstResponder]; return YES; }
 
+- (void)textFieldDidBeginEditing:(UITextField *)f { if (f == _keyField) _keyProvider = [self _pickedProvider]; }
+
 - (void)textFieldDidEndEditing:(UITextField *)f {
     WMSettings *s = [WMSettings shared];
-    if (f == _keyField) [self _saveKey:f.text];
+    if (f == _keyField) [self _saveKey:f.text forProvider:_keyProvider];
     else if (f == _styleField) [s setValue:(f.text ?: @"") forSettingKey:@"soundLikeMe"];
     else if (f == _cityField) [s setValue:(f.text ?: @"") forSettingKey:@"myCity"];
 }

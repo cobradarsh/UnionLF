@@ -60,28 +60,30 @@ static NSString *gWMTestFront;      // self-test only: the app a made-up chat is
     return s;
 }
 
+// One of these names is in the ID. A short one (up to five letters) counts only as a word of its own: an ID with
+// "narayana" in it is not Raya's.
++ (BOOL)_id:(NSString *)bid has:(NSArray<NSString *> *)names {
+    NSString *b = bid.lowercaseString;
+    NSArray<NSString *> *words = [b componentsSeparatedByCharactersInSet:[NSCharacterSet letterCharacterSet].invertedSet];
+    for (NSString *t in names)
+        if (t.length > 5 ? [b containsString:t] : [words containsObject:t]) return YES;
+    return NO;
+}
+
 // fallback for dating apps whose bundle IDs vary by region/version
 + (BOOL)_looksLikeDating:(NSString *)bid {
-    NSString *b = bid.lowercaseString;
-    for (NSString *t in @[@"tinder", @"bumble", @"hinge", @"okcupid", @"badoo", @"happn",
-                          @"grindr", @"feeld", @"aisle", @"trulymadly", @"quackquack",
-                          @"coffeemeetsbagel", @"hily", @"dating", @"raya", @"tantan"]) {
-        if ([b containsString:t]) return YES;
-    }
-    return NO;
+    return [self _id:bid has:@[@"tinder", @"bumble", @"hinge", @"okcupid", @"badoo", @"happn",
+                               @"grindr", @"feeld", @"aisle", @"trulymadly", @"quackquack",
+                               @"coffeemeetsbagel", @"hily", @"dating", @"raya", @"tantan"]];
 }
 
 // Same idea for chat apps: TrollStore / sideloaded builds (dual installs, tweaked IPAs) often carry a
 // changed bundle id, so an exact-id list misses them even though the app's name is right there in it.
 + (BOOL)_looksLikeChat:(NSString *)bid {
-    NSString *b = bid.lowercaseString;
-    for (NSString *t in @[@"whatsapp", @"telegra", @"instagram", @"messenger", @"snapchat", @"signal",
-                          @"discord", @"reddit", @"tiktok", @"musically", @"viber", @"wechat", @"tencent.xin",
-                          @"slack", @"chatlyio", @"skype", @"tweetie", @"twitter", @"linkedin", @"facebook",
-                          @"naver.line", @"hinge", @"bumble"]) {
-        if ([b containsString:t]) return YES;
-    }
-    return NO;
+    return [self _id:bid has:@[@"whatsapp", @"telegra", @"instagram", @"messenger", @"snapchat", @"signal",
+                               @"discord", @"reddit", @"tiktok", @"musically", @"viber", @"wechat", @"tencent.xin",
+                               @"slack", @"chatlyio", @"skype", @"tweetie", @"twitter", @"linkedin", @"facebook",
+                               @"naver.line", @"hinge", @"bumble"]];
 }
 
 + (WMAppKind)kindForBundleID:(NSString *)bid {

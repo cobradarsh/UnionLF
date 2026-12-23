@@ -4,12 +4,15 @@
     style -> Claude/DeepSeek writes 5 replies -> tap one to copy it, then paste
     it in the dating app. Settings (API key, "sound like me", which apps show the
     bubble) live behind the gear. Everything runs in SpringBoard; nothing is ever
-    injected into the dating app.                                                */
+    injected into the dating app.
+
+    A closed sheet is not gone at once: for ten minutes the next one has a "Last replies"
+    button that brings it back, also when its replies were still being written.   */
 
 #import "WPlus.h"
 #import <QuartzCore/QuartzCore.h>
 
-NSString *const kWPVersion = @"1.0.104";
+NSString *const kWPVersion = @"1.0.105";
 
 // ── palette: Classic is the Android Wingman look (purple accent, deep-night sheet / clean light sheet). The other
 // palettes, and how see-through chips and cards are on a pane of glass, are WPStyle's business (WPStyle.m).
@@ -187,6 +190,13 @@ static void WPTakeKeyboardSoon(void) {
 static BOOL gWPCovered;       // something lies over the app right now (told by the bubble's visibility check)
 static BOOL gWPCoverHid;      // the sheet window is hidden for that reason and no other
 
+// The sheet closed last. Its replies are paid for, and up to 1.0.104 they were gone with it: another app in front for
+// a second or a tap beside the sheet was enough, even while they were still being written. It is kept in memory only
+// (nothing of it is written to disk) and for ten minutes; the next sheet has a button that brings it back.
+static WPSheet *gWPLast;
+static CFAbsoluteTime gWPLastAt;                      // when it was closed, or when its last replies came in
+static NSTimeInterval const kWPLastFor = 600;
+
 static void WPShowAfterCover(void) {
     gWPCoverHid = NO;
     if (!gWPWindow) return;
@@ -214,7 +224,7 @@ static void WPApplyDark(void) {
 @implementation WPAppPickerVC {
     NSArray<NSDictionary *> *_apps;
     NSArray<NSString *> *_recent;          // exact bundle ids SpringBoard recently reported in front
-    NSMutableSet<NSString *> *_chosen;
+    NSMutableSet<NSString *> *_chosen, *_hidden;
 }
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)viewDidLoad {
@@ -224,23 +234,38 @@ static void WPApplyDark(void) {
     _apps = [WPHost installedApps];
     _recent = [WPHost recentFrontmostApps];
     _chosen = [NSMutableSet setWithArray:[WMSettings shared].manualApps];
+    _hidden = [NSMutableSet setWithArray:[WMSettings shared].hiddenApps];
     self.navigationItem.rightBarButtonItem =
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
                                                       target:self action:@selector(_done)];
 }
-- (void)_done {
-    [[WMSettings shared] setValue:_chosen.allObjects forSettingKey:@"manualApps"];
+- (void)_done { [self.navigationController popViewControllerAnimated:YES]; }     // kept as the page goes
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self _keepTyped];
+}
+// Done, Back, or the sheet closing with this page open.
+- (void)_keepTyped {
+    WMSettings *s = [WMSettings shared];
+    if (!self.isViewLoaded) return;
+    if (![_hidden isEqualToSet:[NSSet setWithArray:s.hiddenApps]]) [s setValue:_hidden.allObjects forSettingKey:@"hiddenApps"];
+    if ([_chosen isEqualToSet:[NSSet setWithArray:s.manualApps]]) return;
+    [s setValue:_chosen.allObjects forSettingKey:@"manualApps"];
     // Your picks ADD to the built-in chat/dating list. (This used to switch auto-detection OFF, so picking
     // one extra app silently hid the bubble everywhere else.)
-    [[WMSettings shared] setValue:@YES forSettingKey:@"autoDetectApps"];
-    [self.navigationController popViewControllerAnimated:YES];
+    [s setValue:@YES forSettingKey:@"autoDetectApps"];
+}
+// A chat or dating app Wingman knows by itself, and that is not one of your own picks.
+- (BOOL)_builtIn:(NSString *)bid {
+    WMAppKind kind = [WMApps kindForBundleID:bid];
+    return ![_chosen containsObject:bid] && (kind == WMAppKindChat || kind == WMAppKindDating);
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
     return s == 0 ? @"Recently in front" : @"All apps";
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
-    if (s != 0) return @"A grey tick means the bubble already shows there by itself.";
+    if (s != 0) return @"A grey tick means the bubble shows there by itself. Tap it to hide the bubble in that app. To bring it back, open this list over another app: Messages always has the bubble.";
     return _recent.count
         ? @"Exactly as SpringBoard reports them. If an app doesn't get the bubble, open it, come back here and tick it in this list: that works whatever its bundle ID is (TrollStore and dual builds often have unusual ones)."
         : @"Nothing yet. Open the app once, then come back here and tick it.";
@@ -255,20 +280,20 @@ static void WPApplyDark(void) {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c"]
         ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
     NSString *bid = [self _bidAt:ip];
-    BOOL picked = [_chosen containsObject:bid];
-    WMAppKind kind = [WMApps kindForBundleID:bid];
-    BOOL builtIn = !picked && (kind == WMAppKindChat || kind == WMAppKindDating);
+    BOOL picked = [_chosen containsObject:bid], builtIn = [self _builtIn:bid], hidden = builtIn && [_hidden containsObject:bid];
     WPThemeCell(c);
     c.textLabel.text = [self _nameFor:bid];
-    c.detailTextLabel.text = builtIn ? [bid stringByAppendingString:@"   ·  built-in"] : bid;
+    c.detailTextLabel.text = hidden ? [bid stringByAppendingString:@"   ·  hidden"]
+                           : builtIn ? [bid stringByAppendingString:@"   ·  built-in"] : bid;
     c.detailTextLabel.textColor = WP_SUBTEXT;
-    c.accessoryType = (picked || builtIn) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    c.accessoryType = (picked || (builtIn && !hidden)) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
     c.tintColor = builtIn ? WP_SUBTEXT : WP_LINK;        // grey tick = on by itself, accent = your pick
     return c;
 }
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     NSString *bid = [self _bidAt:ip];
-    if ([_chosen containsObject:bid]) [_chosen removeObject:bid]; else [_chosen addObject:bid];
+    NSMutableSet<NSString *> *set = [self _builtIn:bid] ? _hidden : _chosen;
+    if ([set containsObject:bid]) [set removeObject:bid]; else [set addObject:bid];
     [t reloadData];                       // the same app can appear in both sections
     [t deselectRowAtIndexPath:ip animated:YES];
 }
@@ -344,6 +369,7 @@ static void WPApplyDark(void) {
     UITextView  *_style;
     UILabel     *_status, *_model, *_transLabel, *_themeNote;
     UIImageView *_bubbleSample;
+    WMAPIProvider _keyOf;                  // whose key the field shows
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -370,7 +396,8 @@ static void WPApplyDark(void) {
     _key.placeholder = @"Paste API key";
     _key.secureTextEntry = YES; _key.autocapitalizationType = UITextAutocapitalizationTypeNone;
     _key.autocorrectionType = UITextAutocorrectionTypeNo; _key.delegate = self;
-    _key.text = [s keyForProvider:s.provider];
+    _keyOf = s.provider;
+    _key.text = [s keyForProvider:_keyOf];
     [sc addSubview:_key]; y += 48;
 
     // The keyboard is unreliable in a SpringBoard overlay, so offer a no-keyboard
@@ -503,12 +530,32 @@ static void WPApplyDark(void) {
     [self.navigationController setNavigationBarHidden:NO animated:animated];   // the sheet hides it
     if (_provider) _model.text = [NSString stringWithFormat:@"Model: %@", [[WMSettings shared] modelForProvider:[self _p]]];
 }
-- (void)_chooseModel {
-    WMAPIProvider p = [self _p];
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self _keepTyped];
+}
+// However the page is left: Done, Back, another page, or the sheet closing with it. (Up to 1.0.104 only Done kept it.)
+- (void)_keepTyped {
+    if (!self.isViewLoaded) return;
     WMSettings *s = [WMSettings shared];
-    NSString *typed = [_key.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (typed.length && ![typed isEqualToString:[s keyForProvider:p]]) [s saveKey:typed forProvider:p];   // list needs the key
-    [self.navigationController pushViewController:[[WPModelPickerVC alloc] initWithProvider:p] animated:YES];
+    NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSString *style = [_style.text stringByTrimmingCharactersInSet:ws] ?: @"", *city = [_city.text stringByTrimmingCharactersInSet:ws] ?: @"";
+    [self _keepKey];
+    if (![style isEqualToString:s.soundLikeMe]) [s setValue:style forSettingKey:@"soundLikeMe"];
+    if (![city isEqualToString:s.myCity]) [s setValue:city forSettingKey:@"myCity"];
+}
+// A new key, for the provider the field was showing. Only what looks like one: a stray key press empties hidden text
+// and leaves one letter, and the clipboard may hold other text. (Done and Save & verify take whatever is there.)
+- (void)_keepKey {
+    NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSString *typed = [_key.text stringByTrimmingCharactersInSet:ws];
+    if (typed.length < 20 || [typed rangeOfCharacterFromSet:ws].location != NSNotFound) return;
+    WMSettings *s = [WMSettings shared];
+    if (![typed isEqualToString:[s keyForProvider:_keyOf]]) [s saveKey:typed forProvider:_keyOf];
+}
+- (void)_chooseModel {
+    [self _keepKey];                       // the list needs the key
+    [self.navigationController pushViewController:[[WPModelPickerVC alloc] initWithProvider:[self _p]] animated:YES];
 }
 - (void)_autoScrollChanged:(UISwitch *)sw { [[WMSettings shared] setValue:@(sw.on) forSettingKey:@"autoScroll"]; }
 // The sample bubble, its transparency in words, and which theme (if any) it is drawn like.
@@ -535,7 +582,9 @@ static void WPApplyDark(void) {
 - (void)_providerChanged {
     WMSettings *s = [WMSettings shared];
     WMAPIProvider p = [self _p];
+    [self _keepKey];                    // typed for the provider before
     [s saveProvider:p];                 // the segmented control IS the active-provider picker
+    _keyOf = p;
     _key.text = [s keyForProvider:p];
     _model.text = [NSString stringWithFormat:@"Model: %@", [s modelForProvider:p]];
     _status.text = @"";
@@ -567,8 +616,13 @@ static void WPApplyDark(void) {
             self->_status.text = err ? err.localizedDescription : @"No models returned.";
             return;
         }
-        // auto-pick the first model if none chosen yet
-        if (![s hasChosenModelForProvider:p]) [s saveModel:models.firstObject[@"id"] forProvider:p];
+        // None chosen yet: the built-in default if this key has it. Only without it the first of the list, which is
+        // the newest and may be the most expensive one (up to 1.0.104 that was always the one saved).
+        if (![s hasChosenModelForProvider:p]) {
+            NSString *want = [s modelForProvider:p], *pick = models.firstObject[@"id"];
+            for (NSDictionary *m in models) if ([m[@"id"] isEqual:want]) { pick = want; break; }
+            [s saveModel:pick forProvider:p];
+        }
         self->_status.textColor = WP_OK;
         self->_status.text = [NSString stringWithFormat:@"Key OK — %lu models.", (unsigned long)models.count];
         self->_model.text = [NSString stringWithFormat:@"Model: %@", [s modelForProvider:p]];
@@ -581,9 +635,7 @@ static void WPApplyDark(void) {
     WMSettings *s = [WMSettings shared];
     [s saveProvider:[self _p]];
     [s saveKey:_key.text forProvider:[self _p]];
-    [s setValue:(_style.text ?: @"") forSettingKey:@"soundLikeMe"];
-    [s setValue:(_city.text ?: @"") forSettingKey:@"myCity"];
-    [self.navigationController popViewControllerAnimated:YES];
+    [self.navigationController popViewControllerAnimated:YES];       // the rest is kept as the page goes
 }
 @end
 
@@ -972,6 +1024,9 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 @property (nonatomic, strong) NSArray<NSDictionary *> *vibeSections;   // the vibes as shown, worked out once per showing
 @property (nonatomic) NSInteger chipRows, chipRowsFull;                // rows of vibe chips, and how many end at the right edge
 @property (nonatomic) BOOL demo;                                       // self-test: made-up replies, nothing sent to a model
+@property (nonatomic, strong) UIButton *lastChip;                      // brings back the sheet that was closed before this one
+@property (nonatomic, copy)   NSString *failText;                      // why the last batch did not come, until the next one is asked for
+@property (nonatomic) CGFloat openedOver;                              // brought back over another screen: how bright that is; below 0: not so
 @end
 
 @implementation WPSheet
@@ -986,19 +1041,31 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         _mode = WMReplyModeIcebreaker;
         _length = WMReplyLengthShort;
         _photoStyle = 0;   // Combination
+        _openedOver = -1;
     }
     return self;
 }
 - (void)appendImage:(UIImage *)shot {
     if (!shot) return;
     [_frames addObject:shot];
+    _openedOver = -1;
     [self _measureBehind];
 }
 // The newest captured screen is what lies behind the sheet: how bright it is sets how solid the glass has to be.
-- (void)_measureBehind { [WPStyle setBehind:WPBrightness(_frames.lastObject, 0.12)]; }
+- (void)_measureBehind { [WPStyle setBehind:[self _behind]]; }
+- (CGFloat)_behind { return _openedOver >= 0 ? _openedOver : WPBrightness(_frames.lastObject, 0.12); }
 
 - (void)presentGlobally {
+    WPSheet *up = [WPSheet _current];
+    if (up != self) [up _close];                     // one sheet at a time; its replies can be brought back too
+    BOOL again = self.isViewLoaded;                  // brought back: on show from now
+    if (gWPLast == self) gWPLast = nil;
+    _appeared = _animatingIn = NO;                   // slides up, and is laid out for its new window
+    _lastBounds = CGRectZero;
+    _kbHeight = 0;
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:self];
+    nav.view.backgroundColor = UIColor.clearColor;   // the app stays visible behind the sheet
+    [nav setNavigationBarHidden:YES animated:NO];    // the sheet draws its own header
     // Same iOS 13+ rule as the bubble: a UIWindow only renders when it belongs to a foreground
     // UIWindowScene. It has to be SpringBoard's main scene, the only one keyboard focus can lock to.
     UIWindowScene *scene = [WPHost mainScene];
@@ -1016,6 +1083,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         [gWPWindow makeKeyAndVisible];
         WPTakeKeyboardSoon();                        // so the context and key boxes get a keyboard
     }
+    if (again) [self _showAnew];                     // laid out again whether or not UIKit says that it appears
     [self _watchHostApp];
 }
 
@@ -1054,6 +1122,8 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     return [root isKindOfClass:[WPSheet class]] ? (WPSheet *)root : nil;
 }
 
+- (BOOL)isUp { return [WPSheet _current] == self; }
+
 + (NSString *)windowState {
     if (!gWPWindow) return @"none";
     if (!gWPWindow.hidden) return @"shown";
@@ -1083,29 +1153,106 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     if ([[WPHost frontmostBundleID] isEqualToString:_hostApp]) {
         _hostMisses = 0;
         if (gWPCoverHid && !gWPCovered) WPShowAfterCover();   // the cover has gone and the app is still here
+        [self _refreshLast];
         return;
     }
     if (++_hostMisses >= 2) [self _close];
 }
 
 - (void)_close {
-    _heldToken = 0;                                  // a batch still held back is never sent from a closed sheet
-    _heldTicket = nil;
+    [self _dropHeld:nil];                            // a batch still held back is never sent from a closed sheet
+    if (![self isUp]) return;                        // closed already (a copy closes it a moment later): not the next one
     [_hostTimer invalidate];
     _hostTimer = nil;
     [gWPWindow endEditing:YES];
     [WPFocus giveKeyboardBack];                      // the app in front gets its keyboard back
     gWPWindow.hidden = YES;
-    gWPWindow = nil;                                 // let it deallocate
+    for (UIViewController *page in self.navigationController.viewControllers)    // Settings or the list of apps, still open
+        if ([page respondsToSelector:@selector(_keepTyped)]) [(id)page _keepTyped];
+    [self _putAside];
+    gWPWindow = nil;                                 // let it deallocate (this sheet too, unless it was put aside)
     gWPCoverHid = NO;
 }
+
+#pragma mark - the sheet closed last
+
+// A closed sheet with replies, or still waiting for some, is kept for ten minutes. The one kept before it goes.
+- (void)_putAside {
+    if (_allReplies.count == 0 && _pending == 0) return;
+    if (_demo && gWPLast && !gWPLast.demo) return;   // the self-test never pushes out a real one
+    gWPLast = self;
+    self.navigationController.viewControllers = @[]; // out of the window that goes now: it gets a new one when it is back
+    [self.viewIfLoaded removeFromSuperview];
+    [self _keepFromNow];
+}
+
+- (void)_keepFromNow {
+    gWPLastAt = CFAbsoluteTimeGetCurrent();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kWPLastFor + 1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [WPSheet _kept];                             // lets go of it if its time is over by then
+        [[WPSheet _current] _refreshLast];
+    });
+}
+
+// The sheet that can be brought back, or nil. One that is still waiting for replies is not let go.
++ (WPSheet *)_kept {
+    CFAbsoluteTime age = CFAbsoluteTimeGetCurrent() - gWPLastAt;
+    if (gWPLast.pending == 0 && (age > kWPLastFor || age < -60)) gWPLast = nil;     // (below 0: the clock was set back)
+    return gWPLast;
+}
+
+// iOS is short of memory. A long capture (up to 12 screens at some 7 MB each) goes before SpringBoard has to.
+- (void)_memoryShort {
+    WPSheet *me = self;                              // may be all that still holds it
+    if (gWPLast != me || me.pending > 0 || me.frames.count <= 3) return;
+    gWPLast = nil;
+    [[WPSheet _current] _refreshLast];
+}
+
+// What the button beside "Add another screen" says; nil: there is nothing to bring back.
+- (NSString *)_lastTitle {
+    WPSheet *last = [WPSheet _kept];
+    if (!last || last == self || last.demo != _demo) return nil;
+    if (last.pending > 0) return @"↩\uFE0E Last replies · writing…";
+    if (last.allReplies.count == 0) return @"↩\uFE0E Last replies · did not come";
+    NSInteger minutes = (NSInteger)((CFAbsoluteTimeGetCurrent() - gWPLastAt) / 60);
+    return minutes < 1 ? @"↩\uFE0E Last replies · just now"
+                       : [NSString stringWithFormat:@"↩\uFE0E Last replies · %ld min ago", (long)minutes];
+}
+
+- (void)_refreshLast {
+    if (!_lastChip) return;
+    NSString *t = [self _lastTitle];
+    _lastChip.hidden = (t == nil);
+    if (t && ![t isEqualToString:_lastChip.currentTitle]) [_lastChip setTitle:t forState:UIControlStateNormal];
+}
+
+// Brings the last sheet back with its screens, its replies and what was typed on it. This one is put aside in turn
+// if it has replies, so the same button then goes back to it.
+- (void)_showLast {
+    WPSheet *last = [WPSheet _kept];
+    if (!last || last == self) { [self _refreshLast]; return; }
+    last.openedOver = [self _behind];                // the app behind is as this sheet found it
+    [self _close];
+    [last presentGlobally];
+    if (last.allReplies.count) [last _revealResults];
+}
+
+// A batch came in, or failed. If this sheet was closed meanwhile, its ten minutes start now, and the button that
+// brings it back says so.
+- (void)_batchDone {
+    if (gWPLast != self) return;
+    [self _keepFromNow];
+    [[WPSheet _current] _refreshLast];
+}
+
+#pragma mark - on screen
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     // A bottom sheet over a dimmed view of the app, like the Android version: the dating app stays
     // visible behind it, and a tap outside the sheet closes it.
     self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
-    self.navigationController.view.backgroundColor = UIColor.clearColor;
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_close)];
     tap.delegate = self;
     [self.view addGestureRecognizer:tap];
@@ -1145,6 +1292,8 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     [_sheet addSubview:_topBtn];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_kbChange:)
                                                  name:UIKeyboardWillChangeFrameNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_memoryShort)
+                                                 name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
     [self _rebuild];
 }
 
@@ -1158,7 +1307,13 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self.navigationController setNavigationBarHidden:YES animated:animated];   // the sheet draws its own header
-    // returning from settings: refresh the "add key" hint / button state, the colours and the order of the vibes
+    if (_appeared) _failText = nil;                                             // back from a page: that may be settled
+    [self _showAnew];
+}
+
+// Returning from settings, or brought back: refresh the "add key" hint / button state, the colours and the order of
+// the vibes.
+- (void)_showAnew {
     [[WMSettings shared] reload];
     [WPStyle reload];
     _vibeSections = nil;
@@ -1328,6 +1483,20 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     [add addTarget:self action:@selector(_addScreen) forControlEvents:UIControlEventTouchUpInside];
     add.frame = CGRectMake(m, y, add.bounds.size.width, 36);
     [_scroll addSubview:add];
+    _lastChip = nil;
+    NSString *lastTitle = [self _lastTitle];         // the sheet closed before this one can be brought back
+    if (lastTitle) {
+        UIButton *back = [self _makeChip:lastTitle size:13];
+        [self _styleChip:back selected:NO];
+        [back setTitleColor:WP_LINK forState:UIControlStateNormal];
+        back.titleLabel.adjustsFontSizeToFitWidth = YES;
+        back.titleLabel.minimumScaleFactor = 0.8;
+        [back addTarget:self action:@selector(_showLast) forControlEvents:UIControlEventTouchUpInside];
+        CGFloat bx = CGRectGetMaxX(add.frame) + 8;
+        back.frame = CGRectMake(bx, y, W - m - bx, 36);     // the rest of the row, whatever the title says later
+        [_scroll addSubview:back];
+        _lastChip = back;
+    }
     y += 36 + 14;
 
     // ── context (optional): the situation for Defend Me / In My Favor / Wishing, or anything I want said.
@@ -1444,9 +1613,10 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     [_scroll addSubview:_spinner];
     _status = [[UILabel alloc] initWithFrame:CGRectMake(m, y, W-2*m, 34)];
     _status.font = [UIFont systemFontOfSize:13];
-    _status.textColor = WP_SUBTEXT;
+    BOOL failed = _pending == 0 && _failText.length > 0;
+    _status.textColor = failed ? WP_ERROR : WP_SUBTEXT;
     _status.numberOfLines = 2;
-    _status.text = _pending > 0 ? (_busyText ?: @"Writing replies…")
+    _status.text = _pending > 0 ? (_busyText ?: @"Writing replies…") : failed ? _failText
                                 : [NSString stringWithFormat:@"%@ · Wingman Plus %@", providerName, kWPVersion];
     [_scroll addSubview:_status];
     // While a batch is held back after a tap on a vibe: one tap here and nothing is sent.
@@ -1627,6 +1797,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 
 // Keep the context box reachable above the keyboard: the overlap becomes extra scroll inset.
 - (void)_kbChange:(NSNotification *)n {
+    if (![self isUp]) return;                        // put aside: that is some other keyboard
     CGRect end = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
     CGRect inView = [self.view convertRect:end fromView:nil];
     BOOL hidden = CGRectGetMinY(inView) >= CGRectGetMaxY(self.view.bounds) - 1;
@@ -1743,7 +1914,7 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
 
 // Writes one batch of replies. From a tap on a vibe it is held back for a moment first (Cancel, or a tap on
 // another vibe, takes it back before anything is sent). With a picked reply it is a second round on that reply,
-// in the vibe and the length that reply was written in. Several batches may be on their way at once; the same
+// in the vibe, the length and the photo style that reply was written in. Several batches may be on their way at once; the same
 // thing asked twice is written once.
 - (void)_writeHeld:(BOOL)held refine:(NSString *)picked how:(WMRefine)how {
     WMSettings *s = [WMSettings shared];
@@ -1761,15 +1932,17 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
     WMReplyLength length = from ? (WMReplyLength)[from[@"length"] integerValue] : _length;
     NSString *context = [_contextText copy] ?: @"";
     // the photo sub-style only applies to Photo Opener (cleared otherwise)
-    NSString *extra = (mode == WMReplyModePhotoOpener) ? WPPhotoStyleBrief(_photoStyle) : nil;
+    NSInteger style = from ? [from[@"style"] integerValue] : _photoStyle;
+    NSString *extra = (mode == WMReplyModePhotoOpener) ? WPPhotoStyleBrief(style) : nil;
     NSString *ticket = [NSString stringWithFormat:@"%ld|%ld|%ld|%@|%ld|%lu", (long)mode, (long)length,
-                        (long)(extra ? _photoStyle : -1), context, (long)how, (unsigned long)picked.hash];
+                        (long)(extra ? style : -1), context, (long)how, (unsigned long)picked.hash];
     if ([_inFlight containsObject:ticket]) {         // a second tap on what is already being written
         [self _revealStatus];
         return;
     }
     [_inFlight addObject:ticket];
     _pending++;
+    _failText = nil;
     NSInteger token = 0;
     if (held) { token = ++_holdCount; _heldToken = token; _heldTicket = ticket; }
     _genBtn.enabled = NO; _genBtn.alpha = 0.5;
@@ -1792,13 +1965,15 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
         if (self->_pending == 0) { self->_genBtn.enabled = YES; self->_genBtn.alpha = 1; }
         [self _showBusy];
         if (err || replies.count == 0) {
+            self->_failText = err ? err.localizedDescription : @"No replies — try again.";
             self->_status.textColor = WP_ERROR;
-            self->_status.text = err ? err.localizedDescription : @"No replies — try again.";
+            self->_status.text = self->_failText;
+            [self _batchDone];
             return;
         }
         if (notes) [self->_noteReplies addObjectsFromArray:replies];
         for (NSString *r in replies)                 // what each was written with: the line under it, a second round on it
-            self->_replyMeta[r] = @{ @"mode": @(mode), @"length": @(length), @"label": label, @"tag": tag };
+            self->_replyMeta[r] = @{ @"mode": @(mode), @"length": @(length), @"style": @(style), @"label": label, @"tag": tag };
         self->_status.textColor = WP_SUBTEXT;
         // Dating apps: Short at most 170 characters, Long at most 245. Say so if a reply still runs over.
         NSInteger cap = (!notes && [WMApps currentKind] == WMAppKindDating)
@@ -1818,6 +1993,7 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
         while (self->_allReplies.count > 30) [self->_allReplies removeLastObject];
         [self _showReplies:self->_allReplies];
         [self _revealResults];
+        [self _batchDone];
     };
 
     // The request itself, once the screen is read and the moment for taking a slip back is over. Main queue.
@@ -2180,6 +2356,15 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
         [way sendActionsForControlEvents:UIControlEventTouchUpInside];
         return [NSString stringWithFormat:@"card %ld, %@ pressed: %ld being written", (long)n, way.currentTitle, (long)s.pending];
     }
+    if ([verb isEqualToString:@"last"]) {             // the button that brings back the sheet closed before this one
+        if (!s.lastChip || s.lastChip.hidden) return gWPLast && !gWPLast.demo ? @"a real sheet is kept: left alone" : @"no last sheet to bring back";
+        NSString *said = s.lastChip.currentTitle;
+        [s.lastChip sendActionsForControlEvents:UIControlEventTouchUpInside];
+        WPSheet *now = [self _current];
+        return [NSString stringWithFormat:@"\"%@\" pressed: %@ is up, window %@, %lu replies on it, %ld being written", said,
+                now == s ? @"the same sheet" : now ? @"the last sheet" : @"none", [WPSheet windowState],
+                (unsigned long)now.allReplies.count, (long)now.pending];
+    }
     if ([verb isEqualToString:@"long"])  { [s _pickLong];  return @"length: longer"; }
     if ([verb isEqualToString:@"short"]) { [s _pickShort]; return @"length: short"; }
     if ([verb isEqualToString:@"bottom"]) {
@@ -2216,7 +2401,8 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
         return [NSString stringWithFormat:@"sheet %.0f x %.0f at y %.0f of a %.0f x %.0f screen, window %@; content %.0f tall, "
                 @"scrolled %.0f of %.0f; %lu vibes in %ld rows, %ld of them end at the right edge; first: %@; picked %@; "
                 @"%lu replies shown, %ld being written; write button %@; top button %@ at %.0f,%.0f; background: %@; %@; "
-                @"status line: %@; favourites %ld on top, the rest %@; held back: %@; of %@ on the sheet already: %lu",
+                @"status line: %@; favourites %ld on top, the rest %@; held back: %@; of %@ on the sheet already: %lu; "
+                @"last sheet: %@",
                 (double)f.size.width, (double)f.size.height, (double)f.origin.y, (double)screen.width, (double)screen.height,
                 [WPSheet windowState], (double)sc.contentSize.height, (double)sc.contentOffset.y, (double)maxOff,
                 (unsigned long)s.chips.count, (long)s.chipRows, (long)s.chipRowsFull, [first componentsJoinedByString:@", "],
@@ -2226,10 +2412,11 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
                 s.glass.engine, [WPStyle diagnostics], s.status.text ?: @"", (long)s.favShown,
                 ![WPStyle favourites] ? @"on show (favourites off)" : s.allOpen ? @"unfolded" : @"folded away",
                 s.heldToken ? @"one batch" : @"nothing", [WMPrompts labelForMode:s.mode],
-                (unsigned long)[s _shownForMode:s.mode].count];
+                (unsigned long)[s _shownForMode:s.mode].count,
+                s.lastChip && !s.lastChip.hidden ? s.lastChip.currentTitle : @"none offered"];
     }
     return @"unknown step (info, vibe <name>, top, bottom, scroll <points>, long, short, look, order, back, refresh, "
-            "behind <bright|dark|app>, all, cancel, card <n> copy|open|like|shorter|bolder, close)";
+            "behind <bright|dark|app>, all, cancel, card <n> copy|open|like|shorter|bolder, last, close)";
 }
 
 @end

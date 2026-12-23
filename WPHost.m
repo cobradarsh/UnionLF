@@ -103,7 +103,7 @@ static BOOL WPLockStateLocked(void) {
     NSString *bid = [self frontmostBundleID];
     if (bid.length == 0) return NO;                   // nothing in front -> no bubble
     [self _noteFront:bid];
-    return [WMApps kindForBundleID:bid] != WMAppKindNone;
+    return [WMApps kindForBundleID:bid] != WMAppKindNone && ![[WMSettings shared].hiddenApps containsObject:bid];
 }
 
 // What lies over the app in front, if anything: the lock screen, Notification Centre (the same cover sheet,

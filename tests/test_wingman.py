@@ -1058,7 +1058,7 @@ check("after a tap on a vibe nothing is sent for 1.2 s; Cancel, another vibe or 
        "NSTimeInterval left = held ? kWPHoldSeconds - (CFAbsoluteTimeGetCurrent() - tapped) : 0;" in _gen,
        "- (void)_cancelHeld { [self _dropHeld:@\"Cancelled. Nothing was sent.\"]; }" in _sheet,
        _chip_tap.strip().startswith("[self _dropHeld:nil];"), "[self _dropHeld:nil];" in _gen.split("NSDictionary *from")[0],
-       len(re.findall(r"- \(void\)_close \{\s*_heldToken = 0;", _sheet)),
+       len(re.findall(r"- \(void\)_close \{\s*\[self _dropHeld:nil\];", _sheet)),
        _send.strip().split("\n")[1].strip().startswith("if (held) {")), (True, True, True, True, True, 1, True))
 def held_run(events, hold=1.2):
     """events: (time, what) with what a vibe name, 'cancel' or 'close'; returns the vibes sent, in order."""
@@ -1312,7 +1312,8 @@ check("WPStyle works the tint out that way, from the newest captured screen",
       ("CGFloat seen = 0.72 * (gBehind < 0 ? 0.6 : gBehind), need = 0;" in _style,
        "else       { if (seen > 0.30) need = (seen - 0.30) / (seen - 0.08); }" in _style,
        "return MAX(0.34, MIN(0.90, need + 0.04));" in _style,
-       "- (void)_measureBehind { [WPStyle setBehind:WPBrightness(_frames.lastObject, 0.12)]; }" in _sheet,
+       "- (void)_measureBehind { [WPStyle setBehind:[self _behind]]; }\n- (CGFloat)_behind { return _openedOver >= 0 ? "
+       "_openedOver : WPBrightness(_frames.lastObject, 0.12); }" in _sheet,
        'gGlassAuto = v ? v.boolValue : YES;' in _style), (True, True, True, True, True))
 def _lum(h):
     def f(c): c /= 255.0; return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -1874,6 +1875,487 @@ def match_case(typed, word):
 check("a fix keeps the case it was typed in", [match_case("Helo", "hello"), match_case("HELO", "hello"),
       match_case("helo", "hello"), match_case("im", "I'm"), match_case("Dont", "don't")],
       ["Hello", "HELLO", "hello", "I'm", "Don't"])
+
+# ───────────────────────── 1.0.105 and stock 1.0.20: nothing old is sent, nothing paid for is lost ─────────────────────────
+print("\n1.0.105 and stock 1.0.20: old screenshots, lost replies, the wrong key, the retired model")
+import glob
+def _tail(src):                                                 # the last line that says something
+    return [l for l in src.split("\n") if l.strip()][-1].strip()
+_ends = {os.path.relpath(f, ROOT): _tail(_read(os.path.relpath(f, ROOT)))
+         for pat in ("*.m", "*.h", "stock/*/*.m", "stock/*/*.h") for f in glob.glob(os.path.join(ROOT, pat))}
+check("no source file ends in a stray line",
+      [f for f, l in sorted(_ends.items()) if l not in ("@end", "}", "#endif") and not re.search(r";(\s*//.*)?$", l)], [])
+
+_wms, _was = _read("WMSettings.m"), _read("stock/Shared/WASettings.m")
+check("the built-in Claude model is Haiku 5.5 in both products, and the retired one is only named to be passed over",
+      [(src.count('NSString *def = @"claude-haiku-5-5";'), src.count("claude-sonnet-4-5-20250929"),
+        "(p == WMAPIProviderClaude && [m isEqualToString:" in src, src.count("[self _chosenModelForProvider:p]")) for src in (_wms, _was)]
+      + ["claude-sonnet-4-5" in _read("tools/make_prefs.py")], [(1, 1, True, 2), (1, 1, True, 2), False])
+def model_for(saved, provider="claude", default="claude-haiku-5-5"):                # -modelForProvider:
+    m = (saved or "").strip()
+    if provider == "claude" and m == "claude-sonnet-4-5-20250929": m = ""
+    return m or default
+check("none saved, the retired one saved, another one saved",
+      [model_for(None), model_for("claude-sonnet-4-5-20250929"), model_for("claude-opus-5-6")],
+      ["claude-haiku-5-5", "claude-haiku-5-5", "claude-opus-5-6"])
+check("checking a key keeps the built-in model when the key has it, not simply the first in the list",
+      ("NSString *want = [s modelForProvider:p], *pick = models.firstObject[@\"id\"];" in _sheet,
+       "for (NSDictionary *m in models) if ([m[@\"id\"] isEqual:want]) { pick = want; break; }" in _sheet), (True, True))
+
+_home = _read("stock/App/WAHomeVC.m")
+_change = _home.split("- (void)_providerChanged {")[1].split("\n}\n")[0]
+check("a key is saved for the provider its field was opened for; the new pick is read first and saved last",
+      ("if (f == _keyField) _keyProvider = [self _pickedProvider];" in _home,
+       "[self _saveKey:f.text forProvider:_keyProvider];" in _home,
+       _change.index("picked = [self _pickedProvider]") < _change.index("endEditing:YES") < _change.index("saveProvider:picked"),
+       _home.count("[[WMSettings shared] saveKey:")), (True, True, True, 1))
+class KeyPage:
+    """The app's key field and provider switch: typing, then a tap on another provider without pressing return."""
+    def __init__(self, saved): self.keys, self.switch, self.stored, self.field, self.owner = dict(saved), "Claude", "Claude", None, None
+    def type(self, key): self.owner, self.field = self.switch, key
+    def end(self):
+        if self.field: self.keys[self.owner] = self.field
+        self.field, self.switch = None, self.stored              # _refresh puts the switch back to what is saved
+    def pick(self, provider):
+        self.switch = provider                                   # the control has moved before anything is told
+        picked = self.switch
+        self.end()
+        self.stored = self.switch = picked
+_page = KeyPage({"DeepSeek": "ds-old"}); _page.type("claude-new"); _page.pick("DeepSeek")
+check("a Claude key typed and DeepSeek tapped: each keeps its own key, and DeepSeek is picked",
+      (_page.keys, _page.stored), ({"DeepSeek": "ds-old", "Claude": "claude-new"}, "DeepSeek"))
+
+# which screenshots go together
+_shots = _read("stock/Shared/WAShots.m")
+_together = float(re.search(r"kTogether = (\d+);", _shots).group(1))
+def count_together(ages, wanted):                                # +[WAShots countTogether:wanted:], ages newest first
+    n = 0
+    for a in ages:
+        if n >= wanted or a - ages[0] > _together: break
+        n += 1
+    return n
+check("a second and third screenshot count only within three minutes of the newest",
+      (_together, count_together([5, 40, 180], 3), count_together([5, 40, 400], 3), count_together([5, 90000, 90010], 3),
+       count_together([5, 6, 7], 1), count_together([], 3), count_together([4000, 4100], 2)), (180.0, 3, 2, 1, 1, 0, 2))
+_latest = _shots.split("+ (NSArray<WAShot *> *)latest:(NSInteger)count {")[1].split("\n}\n")[0]
+check("only screenshots are taken by themselves; the latest picture of any kind needs a tap",
+      ("if (!s.isScreenshot) continue;" in _latest, "countTogether:dates wanted:count" in _latest,
+       _panel.count("[WAShots latestPicture]"), "[WAShots latestPicture]" in _panel.split("- (void)_topTapped {")[1].split("\n}\n")[0],
+       "if (!shot.isScreenshot) share = 0;" in _panel), (True, True, 1, True, True))
+check("every screen that will be sent is on show, the oldest on the left",
+      ("for (WAShot *s in _shots.reverseObjectEnumerator)" in _panel, "for (NSInteger i = 0; i < 3; i++) {" in _panel,
+       "return [a.date compare:b.date];" in _shots), (True, True, True))
+
+# what happens to a chat's screen and replies when the keyboard closes
+_closed = _panel.split("- (void)keyboardClosed {")[1].split("\n}\n")[0]
+check("closing the keyboard lets go of the captured screen, its file, a picked picture and a capture on its way",
+      ("[self _dropCaptured];" in _closed, "_photo = nil;" in _closed, "removeItemAtURL:file" in _closed, "_captureRun++;" in _closed,
+       "[_panel keyboardClosed];" in _kbd.split("- (void)keyboardDidDisappear {")[1].split("\n}\n")[0],
+       "if (_visible) [_panel keyboardClosed];" in _kbd, "me->_captureRun != run) return;" in _panel,
+       "if (self->_run != run) return;" in _panel), (True,) * 8)
+_done = _panel.split("completion:^(NSArray<NSString *> *replies, NSString *error) {")[1].split("- (void)showReplies:")[0]
+check("replies are kept before anything else is asked, also for a keyboard that is gone; others' replies never pop up",
+      (_done.index("[last keep];") < _done.index("WAPanel *me = weak;") < _done.index("if (me->_run != run) {") < _done.index("[me _show:all fresh:replies.count]"),
+       _done.index("letGo();") > _done.index("[last keep];"), "performExpiringActivityWithReason" in _panel), (True, True, True))
+
+class Keyboard:
+    """WAPanel's run numbers and WALast: requests asked for, the keyboard closing and opening, a new process."""
+    def __init__(self, disk=None, now=0.0):
+        self.now, self.disk, self.last, self.read = now, disk, None, False
+        self.run, self.view, self.busy, self.writing, self.captured, self.shown = 0, "vibes", False, 0, None, None
+    def current(self):
+        if not self.read: self.last, self.read = self.disk, True
+        if self.last and not -60 <= self.now - self.last["at"] <= 600: self.last = self.disk = None
+        return self.last
+    def ask(self):
+        self.run += 1; self.busy = True; self.writing += 1
+        return self.run
+    def answer(self, run, replies):
+        self.writing -= 1
+        if replies: self.last = self.disk = {"replies": replies, "at": self.now}; self.read = True
+        if run != self.run: return "aside"
+        self.busy = False
+        if not replies: return "said"
+        self.view, self.shown = "replies", replies
+        return "shown"
+    def close(self): self.run += 1; self.busy, self.view, self.captured = False, "vibes", None
+    def chip(self):
+        more, last = self.writing > (1 if self.busy else 0), self.current()
+        return ("last, more coming" if more else "last") if last else ("being written" if more else None)
+    def killed(self): return Keyboard(self.disk, self.now)
+_k = Keyboard(); _k.captured = "chat A"; _r = _k.ask()
+_was_chip = _k.chip(); _k.close(); _mid = (_k.captured, _k.view, _k.chip())
+_got = _k.answer(_r, ["a", "b", "c"])
+check("closed while the replies are written: nothing of chat A goes along, and the replies wait above the vibes",
+      (_was_chip, _mid, _got, _k.view, _k.chip()), (None, (None, "vibes", "being written"), "aside", "vibes", "last"))
+_k.now += 599; _new = _k.killed(); _there = _new.chip(); _new.now += 2
+check("they outlive the keyboard's process, and go after ten minutes, the file too",
+      (_there, _new.chip(), _new.disk), ("last", None, None))
+_k = Keyboard(); _r1 = _k.ask(); _k.close(); _r2 = _k.ask()
+check("a second chat's replies are shown; the first chat's, coming later, are only offered",
+      (_k.chip(), _k.answer(_r2, ["x"]), _k.shown, _k.answer(_r1, ["a"]), _k.shown, _k.current()["replies"]),
+      ("being written", "shown", ["x"], "aside", ["x"], ["a"]))
+_last = _read("stock/Shared/WALast.m")
+check("the file stays in the process's own caches, cannot be read while the phone is locked, and nothing of it is logged",
+      ("kWALastFor = 600;" in _last, "NSCachesDirectory" in _last, "NSDataWritingFileProtectionCompleteUnlessOpen" in _last,
+       "WAStore" in _last, "containerURL" in _last), (True, True, True, False, False))
+check("the broadcast part deletes a picture nobody fetched, and one left by an earlier broadcast",
+      ("5 * NSEC_PER_SEC), q, ^{" in _bc, "if (mine == self->_written) [[NSFileManager defaultManager] removeItemAtURL:f error:NULL];" in _bc,
+       _bc.index("removeItemAtURL:left") < _bc.index("CFNotificationCenterAddObserver(")), (True, True, True))
+_waits = int(re.search(r"tries < (\d+)\)", _panel).group(1)) * 0.12 + 0.12
+check("... long after the keyboard has stopped waiting for it", _waits < 2.5, True)
+
+# the tweak: the sheet closed last
+class Sheets:
+    """WPSheet's presentGlobally, _close, _putAside, _kept, _showLast and _batchDone."""
+    def __init__(self): self.up = self.kept = None; self.at = self.now = 0.0
+    def still(self):
+        if self.kept and not self.kept["pending"] and self.now - self.at > 600: self.kept = None
+        return self.kept
+    def open(self, sheet):
+        if self.up is not None and self.up is not sheet: self.close(self.up)
+        if self.kept is sheet: self.kept = None
+        self.up = sheet
+    def close(self, sheet):
+        if sheet["held"]: sheet["held"] = False; sheet["pending"] -= 1           # _dropHeld: never sent
+        if self.up is not sheet: return
+        if (sheet["replies"] or sheet["pending"]) and not (sheet["demo"] and self.kept and not self.kept["demo"]):
+            self.kept, self.at = sheet, self.now
+        self.up = None
+    def offered(self):
+        k = self.still()
+        if not k or k is self.up or k["demo"] != self.up["demo"]: return None
+        return "writing" if k["pending"] else "did not come" if not k["replies"] else int((self.now - self.at) // 60)
+    def show_last(self):
+        k = self.still()
+        if not k or k is self.up: return
+        self.close(self.up); self.open(k)
+    def batch(self, sheet, replies):
+        sheet["pending"] -= 1; sheet["replies"] = replies + sheet["replies"]
+        if self.kept is sheet: self.at = self.now
+def _sh(replies=(), pending=0, held=False, demo=False): return {"replies": list(replies), "pending": pending, "held": held, "demo": demo}
+_w = Sheets(); _a = _sh(pending=1); _w.open(_a); _w.close(_a); _b = _sh(); _w.open(_b); _seen = [_w.offered()]
+_w.now = 20; _w.batch(_a, ["one"]); _seen.append(_w.offered()); _w.now = 200; _seen.append(_w.offered())
+_w.show_last()
+check("closed while replies are written: the next sheet says so, then offers them, and a tap brings that sheet back",
+      (_seen, _w.up is _a, _w.offered()), (["writing", 0, 3], True, None))
+_w = Sheets(); _a, _b = _sh(["one"]), _sh(["two"]); _w.open(_a); _w.close(_a); _w.open(_b); _w.show_last(); _first = _w.up is _a
+_w.show_last()
+check("two sheets with replies: the button swaps them, nothing is lost", (_first, _w.up is _b, _w.kept is _a), (True, True, True))
+_w = Sheets(); _a = _sh(["one"]); _w.open(_a); _w.close(_a); _w.now = 601; _w.open(_sh())
+check("after ten minutes it is gone", (_w.offered(), _w.kept), (None, None))
+_w = Sheets(); _a = _sh(pending=1, held=True); _w.open(_a); _w.close(_a)
+check("a tap still held back when the sheet closes: nothing is sent, nothing is kept", (_a["pending"], _w.kept), (0, None))
+_w = Sheets(); _a = _sh(pending=1); _w.open(_a); _w.close(_a); _w.batch(_a, []); _w.open(_sh())
+check("the batch failed: the button says so (and its screens can be used again)", _w.offered(), "did not come")
+_w = Sheets(); _a, _d = _sh(["one"]), _sh(["made up"], demo=True); _w.open(_a); _w.close(_a); _w.open(_d); _off = _w.offered(); _w.close(_d)
+check("the self-test's sheet neither shows a real one nor pushes it out", (_off, _w.kept is _a), (None, True))
+_w = Sheets(); _a, _b = _sh(["one"]), _sh(["two"]); _w.open(_a); _w.close(_a); _w.open(_b); _w.close(_a)
+check("a sheet that is closed already does not close the next one (the moment after a copy)", _w.up is _b, True)
+def memory_short(sheets):                                       # -[WPSheet _memoryShort] of the kept sheet
+    k = sheets.kept
+    if k and not k["pending"] and k["screens"] > 3: sheets.kept = None
+_short = []
+for _screens, _wait in ((12, 0), (3, 0), (12, 1)):
+    _w = Sheets(); _a = _sh(["one"], pending=_wait); _a["screens"] = _screens; _w.open(_a); _w.close(_a); memory_short(_w)
+    _short.append(_w.kept is _a)
+check("iOS short of memory: only a long capture is let go, and never while its replies are being written",
+      (_short, "if (gWPLast != me || me.pending > 0 || me.frames.count <= 3) return;" in _sheet,
+       "UIApplicationDidReceiveMemoryWarningNotification" in _sheet), ([False, True, True], True, True))
+_bub = _read("WPBubble.m")
+_aside = _sheet.split("- (void)_putAside {")[1].split("\n}\n")[0]
+_shut = _sheet.split("- (void)_close {")[1].split("\n}\n")[0]
+check("those rules are the ones in WPSheet.m",
+      ("kWPLastFor = 600;" in _sheet, "if (_allReplies.count == 0 && _pending == 0) return;" in _aside,
+       "if (_demo && gWPLast && !gWPLast.demo) return;" in _aside, "last.demo != _demo) return nil;" in _sheet,
+       _aside.index("gWPLast = self;") < _aside.index("viewControllers = @[];"),
+       _shut.index("if (![self isUp]) return;") < _shut.index("[self _putAside];") < _shut.index("gWPWindow = nil;"),
+       _gen.count("[self _batchDone];"), "if (up != self) [up _close];" in _sheet), (True, True, True, True, True, True, 2, True))
+_present = _sheet.split("- (void)presentGlobally {")[1].split("\n}\n")[0]
+check("a sheet that comes back is see-through, without a bar and laid out again, whatever UIKit tells it",
+      ("nav.view.backgroundColor = UIColor.clearColor;" in _present, "[nav setNavigationBarHidden:YES animated:NO];" in _present,
+       _present.index("BOOL again = self.isViewLoaded;") < _present.index("initWithRootViewController:self")
+       < _present.index("makeKeyAndVisible") < _present.index("if (again) [self _showAnew];"),
+       "[self.viewIfLoaded removeFromSuperview];" in _aside), (True, True, True, True))
+check("nothing of a kept sheet is written to disk", any(w in _sheet.split("#pragma mark - the sheet closed last")[1].split("#pragma mark - on screen")[0]
+      for w in ("writeTo", "NSUserDefaults", "NSData", "setValue")), False)
+_adds = _bub.split("- (BOOL)_addedToWaitingSheet:(NSArray<UIImage *> *)shots {")[1].split("\n}\n")[0]
+check("a tap and a hold both add to the sheet that waits for another screen, and only while it is there",
+      (_bub.count("[self _addedToWaitingSheet:"), "if (![sheet isUp]) return NO;" in _adds,
+       _bub.index("Nothing captured. Try again.") < _bub.index("[self _addedToWaitingSheet:frames]"),
+       _bub.index("Couldn't read the screen. Try again.") < _bub.index("[self _addedToWaitingSheet:@[ shot ]]")), (2, True, True, True))
+_stself, _strun = _read("stock/App/WASelfTest.m"), _read("stock/selftest.sh")
+check("the Simulator checks the last replies and photographs them",
+      ("[self _lastReplies:typingOut check:" in _stself, "11. screenshots that go together, and the last replies" in _stself,
+       "shot 8-last-dark dark -wa-screen last" in _strun, "t.demoLast = [screen isEqualToString:@\"last\"];" in _read("stock/App/main.m")),
+      (True,) * 4)
+
+# ── answers that were cut off, and answers of a shape nobody expected ──
+_api, _models, _ocrsrc, _was2 = _read("WMAPIClient.m"), _read("WMModels.m"), _read("WMOCR.m"), _was
+def finished(raw):                                              # WMFinished
+    at = raw.rfind("~~~")
+    if at >= 0: return raw[:at + 3]
+    t = raw.strip()
+    return raw if t.startswith(("{", "[")) or '"replies"' in raw else ""
+def cards(raw): return [c.strip() for c in raw.split("~~~") if c.strip()]
+check("an answer stopped at its limit gives only the replies it finished",
+      (cards(finished("first one\n~~~\nsecond one\n~~~\nthe third stops in the mid")), cards(finished("the first stops in the mid")),
+       finished('{"replies": ["one", "tw')), (["first one", "second one"], [], '{"replies": ["one", "tw'))
+_finished = _api.split("static NSString *WMFinished(NSString *raw) {")[1].split("\n}\n")[0]
+check("that is what WMFinished does, and every provider's answer goes through it",
+      ('rangeOfString:@"~~~" options:NSBackwardsSearch' in _finished, "return [raw substringToIndex:NSMaxRange(last)];" in _finished,
+       'return json ? raw : @"";' in _finished, "_parseReplies:(cut ? WMFinished(answer) : answer)" in _api,
+       "_parseReplies:(cut ? WMFinished(text) : text)" in _api, 'BOOL cut = [first[@"finish_reason"] isEqual:@"length"];' in _api,
+       _api.count("replies = [self _chatReplies:json response:resp provider:@"), "if (replies.count == 0 && cut && cap < 16000 && attempt < 3) {" in _api),
+      (True,) * 6 + (2, True))
+def chat_text(j):                                               # -_chatReplies:, step by step, never indexing what is not there
+    choices = j.get("choices") if isinstance(j, dict) else None
+    first = choices[0] if isinstance(choices, list) and choices else None
+    first = first if isinstance(first, dict) else {}
+    message = first.get("message") if isinstance(first.get("message"), dict) else {}
+    return message.get("content") if isinstance(message.get("content"), str) else ""
+check("null, text or a list where a dictionary belongs: no replies, and no crash",
+      [chat_text(j) for j in ({"choices": [{"message": None}]}, {"choices": [None]}, {"choices": "no"}, {"choices": []}, None, [],
+                              {"choices": [{"message": {"content": None}}]}, {"choices": [{"message": {"content": "hi"}}]})], [""] * 7 + ["hi"])
+_chat = _api.split("- (NSArray<NSString *> *)_chatReplies:")[1].split("\n}\n")[0]
+check("each step of a server's answer is checked for its type, error texts too",
+      ("[json isKindOfClass:[NSDictionary class]]" in _chat, "[choices isKindOfClass:[NSArray class]]" in _chat,
+       "[first isKindOfClass:[NSDictionary class]]" in _chat, '[first[@"message"] isKindOfClass:[NSDictionary class]]' in _chat,
+       '[message[@"content"] isKindOfClass:[NSString class]]' in _chat, '[@"message"][@"content"]' in _api,
+       "if (![apiMsg isKindOfClass:[NSString class]]) apiMsg = nil;" in _api, "if (![api isKindOfClass:[NSString class]]) api = nil;" in _models),
+      (True, True, True, True, True, False, True, True))
+check("error messages name things that exist, each product its own",
+      ([w for w in ("Regenerate", "key button on this page", "Settings > Wingman", '"API keys\\" in Wingman') if w in _api + _models],
+       _api.count("[WMSettings keyPlace]"), '+ (NSString *)keyPlace { return @"in Settings (tap the provider' in _wms,
+       '+ (NSString *)keyPlace { return @"in the Wingman app, under AI"; }' in _was2, "@\"AI\"" in _home,
+       "[self _err:@\"No Claude API key" in _api), ([], 3, True, True, True, False))
+
+# ── a long profile keeps its top, a long chat its end ──
+_bounded = _api.split("static NSString *WMBounded(NSString *transcript, WMReplyMode mode) {")[1].split("\n}\n")[0]
+def bounded(lines, mode, messaging=False):                      # WMBounded
+    profile = mode in re.findall(r"WMReplyMode(\w+)", _bounded) and not messaging
+    most = 41 if lines and lines[-1].startswith("PICKED (") else 40
+    return lines if profile or len(lines) <= most else lines[-most:]
+_long = [f"THEM: line {i}" for i in range(1, 58)]
+_picked = _long + ["PICKED (shown over the box I type in, not a new message): THEM: line 3"]
+check("57 lines: MatchME on a dating app gets all of them, Rizz the newest 40, MatchME in WhatsApp too",
+      (len(bounded(_long, "MatchMe")), bounded(_long, "Rizz")[0], len(bounded(_long, "Rizz")), len(bounded(_long, "MatchMe", True))),
+      (57, "THEM: line 18", 40, 40))
+check("the swiped message's line is no message: 40 stay beside it", (len(bounded(_picked, "Rizz")), bounded(_picked, "Rizz")[-1] == _picked[-1],
+      bounded(_picked, "Rizz")[0]), (41, True, "THEM: line 18"))
+check("the reader hands over every line, and the cut is made where the vibe is known",
+      ("out.count > 40" in _ocrsrc, "done(t, out.count, ordered);" in _ocrsrc, "transcript = WMBounded(transcript, mode);" in _api,
+       _api.index("transcript = WMBounded(transcript, mode);") < _api.index("void (^cut)(NSArray<NSString *> *, NSError *)"),
+       set(re.findall(r"WMReplyMode(\w+)", _bounded)) >= {"Icebreaker", "PhotoOpener", "MatchMe"}), (False, True, True, True, True))
+
+# ── the tweak's Settings and its list of apps ──
+_hold = _sheet.split("- (void)_writeHeld:(BOOL)held refine:")[1].split("\n#pragma mark")[0]
+check("a second round keeps the photo style its reply was written in",
+      ('NSInteger style = from ? [from[@"style"] integerValue] : _photoStyle;' in _hold, "WPPhotoStyleBrief(style)" in _hold,
+       '@"style": @(style)' in _hold, "WPPhotoStyleBrief(_photoStyle)" in _hold), (True, True, True, False))
+_setvc = _sheet.split("@implementation WPSettingsVC")[1].split("\n@end\n")[0]
+_pick = _sheet.split("@implementation WPAppPickerVC")[1].split("\n@end\n")[0]
+check("what is typed or ticked is kept however the page is left",
+      [("- (void)viewWillDisappear:(BOOL)animated {\n    [super viewWillDisappear:animated];\n    [self _keepTyped];" in page) for page in (_setvc, _pick)]
+      + ["if ([page respondsToSelector:@selector(_keepTyped)]) [(id)page _keepTyped];" in _shut,
+         _shut.index("_keepTyped") < _shut.index("[self _putAside];"), 'forSettingKey:@"soundLikeMe"' in _setvc.split("- (void)_save {")[1]],
+      [True, True, True, True, False])
+_change2 = _setvc.split("- (void)_providerChanged {")[1].split("\n}\n")[0]
+check("a key is kept for the provider its field was showing, before the switch changes anything",
+      (_change2.index("[self _keepKey];") < _change2.index("[s saveProvider:p];") < _change2.index("_keyOf = p;") < _change2.index("_key.text ="),
+       "[s saveKey:typed forProvider:_keyOf];" in _setvc), (True, True))
+def keeps(typed, saved):                                        # -_keepKey
+    t = typed.strip()
+    return saved if len(t) < int(re.search(r"typed\.length < (\d+) \|\|", _setvc).group(1)) or re.search(r"\s", t) else t
+check("a stray letter, an emptied field or other text from the clipboard does not replace a key",
+      [keeps(t, "saved") for t in ("x", "", "see you at eight tonight then", " made-up-key-0123456789 ")], ["saved", "saved", "saved", "made-up-key-0123456789"])
+_appsrc = _apps
+_names = {k: re.findall(r'@"([^"]+)"', _appsrc.split(f"+ (BOOL){k}:(NSString *)bid {{")[1].split("\n}\n")[0]) for k in ("_looksLikeDating", "_looksLikeChat")}
+def looks(bid, kind):                                           # +_id:has:
+    b = bid.lower()
+    words = re.split(r"[^a-z]+", b)
+    return any(n in b if len(n) > 5 else n in words for n in _names[kind])
+check("short names count only as a word of the ID, long ones anywhere",
+      [looks(b, "_looksLikeDating") for b in ("com.narayana.health", "com.raya.app", "com.hilyard.notes", "co.hinge.app2", "org.aislemaps", "com.x.MyTinderDual")]
+      + [looks(b, "_looksLikeChat") for b in ("com.slackline.sport", "com.Slack", "net.WhatsAppDual.x", "com.viber")],
+      [False, True, False, True, False, True, False, True, True, True])
+check("those rules are the ones in WMApps.m", ("t.length > 5 ? [b containsString:t] : [words containsObject:t]" in _appsrc,
+      "[NSCharacterSet letterCharacterSet].invertedSet" in _appsrc, len(_names["_looksLikeDating"]), len(_names["_looksLikeChat"])), (True, True, 16, 23))
+class Ticks:
+    """The list of apps: a grey tick (known by itself), your own tick, none."""
+    def __init__(self, known, chosen=(), hidden=()): self.known, self.chosen, self.hidden = set(known), set(chosen), set(hidden)
+    def built_in(self, a): return a in self.known and a not in self.chosen
+    def tap(self, a): (self.hidden if self.built_in(a) else self.chosen).symmetric_difference_update({a})
+    def bubble(self, a): return (a in self.known or a in self.chosen) and a not in self.hidden
+_t = Ticks({"slack"}); _steps = [_t.bubble("slack")]
+for _ in range(2): _t.tap("slack"); _steps.append(_t.bubble("slack"))
+_t.tap("notes"); _steps.append(_t.bubble("notes")); _t.tap("notes"); _steps.append(_t.bubble("notes"))
+_t = Ticks({"hinge"}, chosen={"hinge"}); _t.tap("hinge"); _steps.append(_t.bubble("hinge")); _t.tap("hinge"); _steps.append(_t.bubble("hinge"))
+check("a tap hides the bubble in an app it knows, another brings it back; other apps are ticked and unticked as before",
+      _steps, [True, False, True, True, False, True, False])
+check("the list, the settings and the bubble agree on that",
+      ("NSMutableSet<NSString *> *set = [self _builtIn:bid] ? _hidden : _chosen;" in _pick, 'forSettingKey:@"hiddenApps"' in _pick,
+       '_prefs[@"hiddenApps"]' in _wms, "- (NSArray<NSString *> *)hiddenApps { return @[]; }" in _was2,
+       "!= WMAppKindNone && ![[WMSettings shared].hiddenApps containsObject:bid];" in _read("WPHost.m"), "hiddenApps" in _appsrc),
+      (True, True, True, True, True, False))
+
+# ── the iPhone 18 keyboard ──
+_copy = _home.split("- (void)_copySettings {")[1].split("\n}\n")[0]
+_opened = _panel.split("+ (void)noteKeyboardOpened:(BOOL)fullAccess {")[1].split("\n}\n")[0]
+check("a picture nobody fetched is deleted when the keyboard opens as well",
+      ("removeItemAtURL:left" in _opened, "[WAPanel noteKeyboardOpened:" in _kbd.split("- (void)keyboardWillAppear {")[1].split("\n}\n")[0]), (True, True))
+check("copying the settings saves what is still being typed first", _copy.index("[self.view endEditing:YES];") < _copy.index("copySettingsForKeyboard"), True)
+def word_before(b):                                             # WAWordBefore
+    return re.search(r"(?:[^\W\d_]|['\u2019-])*$", b).group(0).lstrip("'\u2019-")
+def word_after(a):                                              # WAWordAfter
+    return re.match(r"(?:[^\W\d_]|['\u2019-])*", a).group(0).rstrip("'\u2019-")
+def tap(before, after, word):                                   # a suggestion, in _barTapped:
+    w = word_before(before); rest = word_after(after) if w else ""
+    return before[:len(before) - len(w)] + word + ("" if rest else " "), after[len(rest):]
+check("a suggestion takes the place of the whole word the cursor is in",
+      [tap("Hel", "lo there", "Hello"), tap("I say hel", "", "hello"), tap("I say ", "hello", "so"), tap("don", "'t go", "don't"), tap("(hel", "lo)", "help")],
+      [("Hello", " there"), ("I say hello ", ""), ("I say so ", "hello"), ("don't", " go"), ("(help", ")")])
+_bar = _keys.split("- (void)_barTapped:(NSInteger)i {")[1].split("\n}\n")[0]
+_refresh = _keys.split("- (void)_refreshBar {")[1].split("\n}\n")[0]
+class SlowBox:
+    """A text box that moves its cursor some beats late, as iOS may; deleting and typing act where the cursor is by then."""
+    def __init__(self, before, after, late): self.before, self.after, self.late, self.now, self.moves = before, after, late, 0, []
+    def move(self, n): self.moves.append((self.now + self.late, n)); self.settle()
+    def settle(self):
+        for m in [m for m in self.moves if m[0] <= self.now]:
+            self.before, self.after = self.before + self.after[:m[1]], self.after[m[1]:]; self.moves.remove(m)
+    def beat(self): self.now += 1; self.settle()
+def tap_slow(before, after, w, late):                           # _barTapped: with the cursor inside a word, and _replace:with:tries:
+    b = SlowBox(before, after, late); word, rest = word_before(before), word_after(after)
+    b.move(len(rest))
+    for tries in range(13):
+        if tries: b.beat()
+        if word_before(b.before) == word + rest and tries:
+            b.before = b.before[:-len(word + rest)] + w; break
+    return b.before + "|" + b.after
+check("the cursor moves late: nothing is deleted before the whole word is in front of it, and never a letter of another word",
+      [tap_slow("we say hel", "lo there", "hello", late) for late in (0, 1, 7, 99)],
+      ["we say hello| there"] * 3 + ["we say hel|lo there"])
+_replace = _keys.split("- (void)_replace:(NSString *)whole with:(NSString *)w tries:(NSInteger)tries {")[1].split("\n}\n")[0]
+check("that is what the keyboard does, and it corrects nothing in there",
+      (_bar.index("keyboardMoveCursor:(NSInteger)WACount(rest)") < _bar.index("[self _replace:[word stringByAppendingString:rest] with:w tries:0];"),
+       "isEqualToString:whole];" in _replace and "if (there && (tries > 0 || ![WAStore isExtension])) {" in _replace,
+       "} else if (tries < 12) {" in _replace, "[self _autocorrects] && !rest.length;" in _refresh,
+       "word = [word stringByAppendingString:rest];" in _refresh, "_autoSpace = !rest.length;" in _bar), (True,) * 6)
+_most = int(re.search(r"kMostCards = (\d+);", _panel).group(1))
+def again(new, earlier):                                        # the completion in _runWithFrames:draft:
+    out = list(new)
+    if new:
+        for r in earlier or []:
+            if len(out) < _most and r not in out: out.append(r)
+    return out
+_sets = [[f"set {n} reply {i}" for i in range(3)] for n in range(7)]
+_on = []
+for _s in _sets: _on = again(_s, _on)
+check("Again: the new replies on top, the earlier ones below, 15 at most, none twice; a failed one changes nothing",
+      (again(["d", "a"], ["a", "b", "c"]), len(_on), _on[:3] == _sets[-1], _on[3:6] == _sets[-2], again([], ["a"])),
+      (["d", "a", "b", "c"], 15, True, True, []))
+_run = _panel.split("- (void)_runWithFrames:")[1].split("\n}\n")[0]
+_ask = _engine.split("void (^ask)(NSString *) = ")[1].split("\n    };\n")[0]
+check("the model is told the replies on show, only for that request, and all of them can be brought back",
+      ("earlier = _showingReplies ? _replies : nil;" in _run, "shown:earlier" in _run, "last.replies = all;" in _run,
+       _ask.index("[WMPrompts setShown:shown];") < _ask.index("generateRepliesWithProvider") < _ask.index("[WMPrompts setShown:nil];"),
+       'if (i == _fresh) y = [self _addHeading:@"Earlier"' in _panel), (True,) * 5)
+_load = _shots.split("+ (void)loadImagesFor:")[1].split("\n}\n")[0]
+check("two or three screenshots are opened in the keyboard at the size they are sent, one alone and in the app in full",
+      ("BOOL small = shots.count > 1 && [WAStore isExtension];" in _load, "small ? CGSizeMake(1568, 1568) : PHImageManagerMaximumSize" in _load,
+       "small ? PHImageContentModeAspectFit : PHImageContentModeDefault" in _load, "1568" in _api), (True, True, True, True))
+class Reader:
+    """WAEngine's level: which reads were cut short last time, and for how long the level stays down."""
+    def __init__(self): self.cut, self.cap, self.at, self.now = {}, None, None, 0.0
+    def allowed(self): return 2 if self.cap is None or not 0 <= self.now - self.at <= 24 else self.cap
+    def read(self, wanted, ends_well):
+        level = min(wanted, self.allowed())
+        if level == 0: return 0
+        if ends_well: self.cut.pop(level, None)
+        else:
+            if self.cut.get(level): self.cap, self.at = level - 1, self.now
+            self.cut[level] = True
+        return level
+_rd = Reader(); _seen = []
+for _well in (False, True, False, False): _rd.read(2, _well); _seen.append(_rd.allowed())
+_rd.now += 25; _seen.append(_rd.allowed()); _rd.read(2, False); _seen.append(_rd.allowed()); _rd.now += 25; _rd.read(2, True); _rd.read(2, False); _seen.append(_rd.allowed())
+check("one interrupted read changes nothing, two in a row lower the reader for a day; then it gets another try",
+      _seen, [2, 2, 2, 1, 2, 1, 2])
+_level = _engine.split("+ (void)_noteCutShort {")[1].split("+ (NSInteger)selfTestCutShortAt:")[0]
+check("those rules are the ones in WAEngine.m",
+      ("BOOL twice = [ud boolForKey:WACutKey(died)];" in _level, "if (twice) {" in _level, "[ud setInteger:died - 1 forKey:kWACapKey];" in _level,
+       "if (!v || age < 0 || age > 24 * 3600) return 2;" in _level, "removeObjectForKey:WACutKey(level)];" in _engine.split("readFrames:frames fast:")[1]), (True,) * 5)
+
+# ── the API keys of the iPhone 18 app ──
+class Vault:
+    """WASettings: the settings file, the Keychain item, and the note the keyboard leaves once it has opened it."""
+    def __init__(self, plain=None, open_app=True, open_kb=True): self.file, self.item, self.moved, self.stop, self.open = plain, {}, False, False, {"app": open_app, "kb": open_kb}
+    def write(self, who, keys):
+        if not self.open[who]: return False
+        self.item = dict(keys); return True
+    def reload(self, who):
+        prefs, keys = dict(self.file or {}), None
+        if who == "app" and not self.moved: return prefs, None
+        keys = dict(self.item) if self.open[who] else {}         # a group that is not ours: "no such item"
+        rest = {k: v for k, v in prefs.items() if not k.endswith("APIKey")}
+        plain = len(rest) != len(prefs)
+        if not plain and self.moved: return prefs, keys
+        for k, v in prefs.items():
+            if k.endswith("APIKey"): keys.pop(k, None); keys.update({k: v} if v.strip() else {})
+        if not self.write(who, keys): return prefs, (keys if self.moved else None)
+        self.moved = True
+        if self.stop: raise SystemError("ended here")            # iOS ends the process in the middle of the move
+        if plain: self.file = prefs = rest
+        return prefs, keys
+    def key(self, who, name):
+        prefs, keys = self.reload(who)
+        return (prefs[name] if name in prefs else (keys or {}).get(name, "")).strip()
+    def save(self, who, name, value):
+        prefs, keys = self.reload(who); d = dict(prefs); d[name] = value
+        if keys is not None and name.endswith("APIKey"):
+            new = {k: v for k, v in keys.items() if k != name}; new.update({name: value} if value.strip() else {})
+            if self.write(who, new): del d[name]
+        self.file = d; self.reload(who)
+_v = Vault({"claudeAPIKey": "made-up", "myCity": "Testville"})
+_before = (_v.key("app", "claudeAPIKey"), "claudeAPIKey" in _v.file)
+_kbkey = _v.key("kb", "claudeAPIKey"); _after = (_v.key("app", "claudeAPIKey"), _v.file)
+check("the key moves out of the settings when the keyboard opens, and both still have it",
+      (_before, _kbkey, _after), (("made-up", True), "made-up", ("made-up", {"myCity": "Testville"})))
+_v.save("app", "claudeAPIKey", "made-up-2"); _v.save("app", "myCity", "Elsewhere")
+check("a new key typed in the app reaches the keyboard without passing through the settings",
+      (_v.key("kb", "claudeAPIKey"), _v.file), ("made-up-2", {"myCity": "Elsewhere"}))
+_v.save("app", "claudeAPIKey", ""); check("a key that is taken away is gone for both", (_v.key("app", "claudeAPIKey"), _v.key("kb", "claudeAPIKey")), ("", ""))
+_v = Vault({"claudeAPIKey": "made-up"}, open_kb=False); _v.reload("kb")
+check("a Keychain the keyboard cannot open: nothing moves, and the keyboard keeps its key",
+      (_v.key("kb", "claudeAPIKey"), _v.moved, _v.file), ("made-up", False, {"claudeAPIKey": "made-up"}))
+_v = Vault({"claudeAPIKey": "made-up"}, open_app=False); _v.reload("kb"); _v.save("app", "claudeAPIKey", "made-up-2")
+check("one only the app cannot open: a key pasted there still reaches the keyboard", _v.key("kb", "claudeAPIKey"), "made-up-2")
+_v = Vault({"claudeAPIKey": "made-up"}); _v.reload("kb"); _file, _v.file, _v.moved = _v.file, None, False
+_v.reload("app"); _hid = dict(_v.item); _v.file, _v.moved = _file, True
+check("settings the app cannot read (before the first unlock) cost no key", (_hid, _v.key("app", "claudeAPIKey")), ({"claudeAPIKey": "made-up"}, "made-up"))
+_v = Vault({"claudeAPIKey": "made-up", "kimiAPIKey": "made-up-k"}); _v.reload("kb"); _v.file, _v.moved = None, False
+_v.save("app", "claudeAPIKey", "made-up-2")
+check("deleted and installed again: the keys are back, and one typed since then counts",
+      (_v.key("kb", "claudeAPIKey"), _v.key("kb", "kimiAPIKey"), _v.file), ("made-up-2", "made-up-k", {}))
+_v = Vault({"claudeAPIKey": "made-up"}); _v.stop = True
+try: _v.reload("kb")
+except SystemError: pass
+_v.stop = False
+check("ended in the middle of the move: the key is still in both places, and the next opening ends it",
+      (_v.file, _v.item, _v.key("app", "claudeAPIKey"), _v.file), ({"claudeAPIKey": "made-up"}, {"claudeAPIKey": "made-up"}, "made-up", {}))
+_rel = _was2.split("- (void)reload {")[1].split("\n}\n")[0]
+check("those rules are the ones in WASettings.m: moved only by a side that read back what it wrote, and the keyboard goes first",
+      ("return st == errSecSuccess && [WAVaultRead() isEqualToDictionary:keys];" in _was2, "if (!kb && !moved) return;" in _rel,
+       "SecItemDelete" not in _was2, _rel.index("if (!WAVaultWrite(keys)) { if (!moved) _keys = nil; return; }")
+       < _rel.index("[ud setBool:YES forKey:kWAMovedKey];") < _rel.index("[ud setObject:rest"),
+       "if (st == errSecItemNotFound) return @{};" in _was2, "(__bridge id)kSecAttrAccessGroup: [WAStore groupID]" in _was2), (True,) * 6)
+check("the item stays on this phone, and no key is ever logged",
+      ("kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly" in _was2, "WAStore log" in _was2, _home.count('[WAStore log:@"API key saved"];')), (True, False, 1))
+check("the Simulator checks the keys, the cursor inside a word and the reader's level",
+      ("wa.keysInKeychain" in _stself, "selfTestTapBar:" in _stself, "selfTestCutShortAt:2" in _stself, "it stays in the settings while" in _stself), (True,) * 4)
+check("... and that the reader finds the same chat in the smaller pictures",
+      ("[self _smallReading:sample full:transcript out:o check:check then:^{" in _stself, "k = MIN(1, 1568 / MAX(w, h));" in _stself), (True, True))
 
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)

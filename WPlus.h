@@ -184,6 +184,7 @@ typedef NS_ENUM(NSInteger, WPVibeOrder) {
 - (void)presentGlobally;
 - (void)dismissForAppend;                        // hide (kept alive) to capture another screen
 - (void)reshowAfterAppend;                       // bring back after a screen was appended
+- (BOOL)isUp;                                    // it has the window, shown or hidden; NO once it was closed
 + (void)setCovered:(BOOL)covered;                // lock screen / Notification Centre / Control Centre over the app: hide, then come back
 + (NSString *)windowState;                       // none, shown, hidden, hidden under the cover (self-test log)
 // Self-test only, with Settings in front: the sheet over it on a made-up picture. Nothing it writes comes from a
@@ -191,7 +192,7 @@ typedef NS_ENUM(NSInteger, WPVibeOrder) {
 + (void)selfTestOpen;
 // One step on that made-up sheet ("info", "vibe <name>", "top", "bottom", "scroll <points>", "look", "order", "back",
 // "close", "refresh", "long", "short", "behind <bright|dark|app>", "all", "cancel", "card <n> copy|open|like|shorter|
-// bolder"); returns one line of what it found. Numbers and names only. A real sheet is left alone.
+// bolder", "last"); returns one line of what it found. Numbers and names only. A real sheet is left alone.
 + (NSString *)selfTestDo:(NSString *)what;
 + (CGRect)selfTestFrame;                         // where the sheet is on the screen (empty: none is up)
 @end

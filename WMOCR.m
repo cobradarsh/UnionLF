@@ -1371,10 +1371,8 @@ static NSUInteger WMOverlap(NSArray<NSDictionary *> *above, NSArray<NSString *> 
             }
             for (NSUInteger j = shared; j < msgs.count; j++) { [all addObject:msgs[j]]; [allN addObject:msgsN[j]]; }
         }
-        NSArray<NSString *> *out = [self _linesFoldingQuotes:all];
-        // keep the latest 40 messages to bound cost
-        NSArray *tail = out.count > 40 ? [out subarrayWithRange:NSMakeRange(out.count - 40, 40)] : out;
-        NSString *t = tail.count ? [tail componentsJoinedByString:@"\n"] : nil;
+        NSArray<NSString *> *out = [self _linesFoldingQuotes:all];      // all of them: WMAPIClient cuts a long chat
+        NSString *t = out.count ? [out componentsJoinedByString:@"\n"] : nil;
         if (bar && t.length) {
             // The bubble it quotes, when it is on the screen, says whose it is and what it says in full (the bar
             // shows only the start of it): the latest one that begins with the bar's words.
@@ -1394,7 +1392,7 @@ static NSUInteger WMOverlap(NSArray<NSDictionary *> *above, NSArray<NSString *> 
             t = [t stringByAppendingFormat:@"\nPICKED (shown over the box I type in, not a new message): %@: %@",
                  side.integerValue == WMSpeakerMe ? @"ME" : @"THEM", said];
         }
-        dispatch_async(dispatch_get_main_queue(), ^{ done(t, tail.count, ordered); });
+        dispatch_async(dispatch_get_main_queue(), ^{ done(t, out.count, ordered); });
     });
 }
 

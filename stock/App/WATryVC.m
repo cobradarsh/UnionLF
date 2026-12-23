@@ -87,6 +87,13 @@
         [_kb.keys selfTestShowTrail:@"tonight"];
         return;
     }
+    if (self.demoLast) {
+        WALast *l = [WALast new];
+        l.replies = @[ @"A made-up reply", @"Another one" ];
+        l.mode = WMReplyModeRizz;
+        l.at = [NSDate dateWithTimeIntervalSinceNow:-130];
+        [l keep];
+    }
     [_kb showVibes];                                 // here the vibes come first
     if (self.demoReplies)
         [_kb.panel showReplies:@[

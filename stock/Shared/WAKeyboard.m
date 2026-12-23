@@ -4,6 +4,7 @@
     screen as it is (through Wingman's screen broadcast, when one is running) and opens the vibes with it; ABC on
     the vibes goes back to the letters. The keyboard is shorter while it shows letters (273 points on a Pro Max)
     than while it shows the vibes (372), so a picture of the screen is cut by the height it had when it was taken.
+    When it closes, the vibes let go of the screen they had (WAPanel keyboardClosed): the next box may be another chat.
 
     The same view sits in the app under "Try it here", typing into the box there.                            */
 
@@ -77,6 +78,7 @@
 }
 
 - (void)keyboardWillAppear {
+    if (_visible) [_panel keyboardClosed];            // opened again without a word that it had closed
     _visible = YES;
     [WAPanel noteKeyboardOpened:[_host panelHasFullAccess]];
     if (_vibes) {                                     // every time it opens: the letters first
@@ -91,6 +93,8 @@
 
 - (void)keyboardDidDisappear {
     if (_vibes) [_panel panelDidDisappear];
+    [_panel keyboardClosed];
+    _keys.capturing = NO;
     [_keys keysDidDisappear];
     _visible = NO;
     [WAPanel noteKeyboardHeight:0];

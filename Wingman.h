@@ -143,6 +143,7 @@ static NSInteger const kWMQuickReplyCount = 5;
 @property (nonatomic, readonly) BOOL autoDetectApps;
 @property (nonatomic, readonly) BOOL autoScroll;              // hold the bubble on a profile: it scrolls itself
 @property (nonatomic, readonly, copy) NSArray<NSString *> *manualApps;
+@property (nonatomic, readonly, copy) NSArray<NSString *> *hiddenApps;   // known by itself, but its tick was taken away
 @property (nonatomic, readonly) CGFloat plusBubbleOpacity;   // Wingman Plus bubble: 1 = solid ... 0.15 = nearly see-through
 @property (nonatomic, readonly) BOOL plusBubbleThemed;       // Wingman Plus bubble: drawn like the SnowBoard icon theme in use
 + (NSString *)jailbreakRoot;                                 // RootHide's hidden root (or nil): where themes and tweak settings live
@@ -161,6 +162,7 @@ static NSInteger const kWMQuickReplyCount = 5;
 - (NSString *)keyForProvider:(WMAPIProvider)p;
 - (NSString *)modelForProvider:(WMAPIProvider)p;
 - (BOOL)hasChosenModelForProvider:(WMAPIProvider)p;  // NO = still on the built-in default
++ (NSString *)keyPlace;           // where the key and the model are set, to end an error message with: "in Settings (...)"
 
 // Each returns YES if the value was stored for ALL apps, NO if iOS only let
 // this one app keep it (still works here, just not everywhere).

@@ -17,6 +17,7 @@
 @interface WATryVC : UIViewController
 @property (nonatomic) BOOL demoReplies;      // self-test: show three sample replies for a picture of the list
 @property (nonatomic) BOOL demoTyping;       // self-test: the letters, with words typed and a swipe drawn
+@property (nonatomic) BOOL demoLast;         // self-test: the vibes with made-up last replies to bring back
 @end
 
 // self-test: a text box that asks for the Wingman keyboard, to see iOS open it

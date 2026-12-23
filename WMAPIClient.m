@@ -114,6 +114,18 @@ static NSString *WMNoDashes(NSString *s) {
     return [m stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
+// A chat goes with its newest 40 messages, which bounds the cost. A profile is read top to bottom and has her name and
+// first prompts at the top: for the vibes that write from one, all of it goes. (Up to 1.0.104 a profile lost its top
+// too, and a model that only reads text never saw it.)
+static NSString *WMBounded(NSString *transcript, WMReplyMode mode) {
+    BOOL profile = (mode == WMReplyModeIcebreaker || mode == WMReplyModePhotoOpener || mode == WMReplyModeMatchMe
+                    || mode == WMReplyModeCatch) && ![WMApps currentIsMessaging];
+    NSArray<NSString *> *lines = [transcript componentsSeparatedByString:@"\n"];
+    NSUInteger most = [lines.lastObject hasPrefix:@"PICKED ("] ? 41 : 40;       // (that line is no message)
+    if (profile || lines.count <= most) return transcript;
+    return [[lines subarrayWithRange:NSMakeRange(lines.count - most, most)] componentsJoinedByString:@"\n"];
+}
+
 @implementation WMAPIClient
 
 + (instancetype)shared {
@@ -135,6 +147,7 @@ static NSString *WMNoDashes(NSString *s) {
     // How many were asked for is read now, with the prompt: the answer comes back later, when another call (or a
     // self-test) may have set another number.
     NSInteger want = [WMPrompts replyCountForMode:mode];
+    transcript = WMBounded(transcript, mode);
     void (^cut)(NSArray<NSString *> *, NSError *) = ^(NSArray<NSString *> *replies, NSError *err) {
         if ((NSInteger)replies.count > want) replies = [replies subarrayWithRange:NSMakeRange(0, (NSUInteger)want)];
         if (done) done(replies, err);
@@ -250,25 +263,57 @@ static NSString *WMClaudeAnswerText(NSArray *blocks) {
     return after.length ? after : all;
 }
 
+// An answer that stopped at its length limit: only the replies it finished. The one it was writing ends in the middle
+// of a sentence, and up to 1.0.104 that became a card like the others.
+static NSString *WMFinished(NSString *raw) {
+    NSRange last = [raw rangeOfString:@"~~~" options:NSBackwardsSearch];
+    if (last.location != NSNotFound) return [raw substringToIndex:NSMaxRange(last)];
+    NSString *t = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    BOOL json = [t hasPrefix:@"{"] || [t hasPrefix:@"["] || [raw rangeOfString:@"\"replies\""].location != NSNotFound;
+    return json ? raw : @"";                          // the parser takes only whole strings from JSON that was cut
+}
+
 // readable errors for the common failures
 - (NSError *)_httpError:(NSURLResponse *)resp json:(id)json provider:(NSString *)name {
     NSInteger code = [resp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)resp).statusCode : 0;
     NSString *apiMsg = nil;
     if ([json isKindOfClass:[NSDictionary class]] && [json[@"error"] isKindOfClass:[NSDictionary class]])
         apiMsg = json[@"error"][@"message"];
+    if (![apiMsg isKindOfClass:[NSString class]]) apiMsg = nil;
     NSString *msg;
     switch (code) {
-        case 401: msg = [NSString stringWithFormat:@"%@ rejected the API key. Check it in Settings > Wingman.", name]; break;
+        case 401: msg = [NSString stringWithFormat:@"%@ rejected the API key. Check it %@.", name, [WMSettings keyPlace]]; break;
         case 402: msg = [NSString stringWithFormat:@"%@ account has no balance left. Top up, or switch provider.", name]; break;
         case 403: msg = [NSString stringWithFormat:@"%@ refused the request (permission).", name]; break;
-        case 404: msg = [NSString stringWithFormat:@"%@: model or URL not found. Check the model name / URL in Settings.", name]; break;
-        case 429: msg = [NSString stringWithFormat:@"%@ rate limit hit. Wait a few seconds and tap Regenerate.", name]; break;
+        case 404: msg = [NSString stringWithFormat:@"%@: model or URL not found. Choose another model %@.", name, [WMSettings keyPlace]]; break;
+        case 429: msg = [NSString stringWithFormat:@"%@ rate limit hit. Wait a few seconds and try again.", name]; break;
         case 500: case 502: case 503: case 529:
                   msg = [NSString stringWithFormat:@"%@ is overloaded right now. Try again, or switch provider.", name]; break;
         default:  msg = apiMsg ?: [NSString stringWithFormat:@"%@ returned no replies. Try again.", name];
     }
     if (apiMsg && code >= 400 && code != 401) msg = [msg stringByAppendingFormat:@"\n(%@)", apiMsg];
     return [self _err:msg];
+}
+
+- (NSError *)_noKey:(NSString *)name {
+    return [self _err:[NSString stringWithFormat:@"No %@ API key yet. Add it %@.", name, [WMSettings keyPlace]]];
+}
+
+// The answer of an OpenAI-style server (DeepSeek, Kimi). Any address can be set as the base URL, so each step is
+// checked for its type first: indexing into a null here would respring the phone.
+- (NSArray<NSString *> *)_chatReplies:(id)json response:(NSURLResponse *)resp provider:(NSString *)name error:(NSError **)e {
+    NSArray *choices = [json isKindOfClass:[NSDictionary class]] ? json[@"choices"] : nil;
+    NSDictionary *first = [choices isKindOfClass:[NSArray class]] ? choices.firstObject : nil;
+    if (![first isKindOfClass:[NSDictionary class]]) first = nil;
+    NSDictionary *message = [first[@"message"] isKindOfClass:[NSDictionary class]] ? first[@"message"] : nil;
+    NSString *text = [message[@"content"] isKindOfClass:[NSString class]] ? message[@"content"] : @"";
+    BOOL cut = [first[@"finish_reason"] isEqual:@"length"];
+    NSArray<NSString *> *replies = [self _parseReplies:(cut ? WMFinished(text) : text)];
+    if (replies.count == 0)
+        *e = cut ? [self _err:[NSString stringWithFormat:@"%@'s answer was cut off before one reply was finished. "
+                                                          "Try again, or pick Short.", name]]
+                 : [self _httpError:resp json:json provider:name];
+    return replies;
 }
 
 // ── Claude ────────────────────────────────────────────────
@@ -281,7 +326,7 @@ static NSString *WMClaudeAnswerText(NSArray *blocks) {
            completion:(void(^)(NSArray<NSString *> *, NSError *))done {
 
     if (s.claudeKey.length == 0) {
-        done(nil, [self _err:@"No Claude API key yet. Tap the key button on this page to paste and verify it."]);
+        done(nil, [self _noKey:@"Claude"]);
         return;
     }
 
@@ -367,10 +412,12 @@ static NSString *WMClaudeAnswerText(NSArray *blocks) {
             [self _claudeSend:body key:key attempt:attempt + 1 completion:done];
             return;
         }
-        NSArray *replies = [self _parseReplies:WMClaudeAnswerText(blocks)];
-        // Thinking (and searching) used the whole ceiling before a reply was written: once more, with room.
+        BOOL cut = [stop isEqualToString:@"max_tokens"];
+        NSString *answer = WMClaudeAnswerText(blocks);
+        NSArray *replies = [self _parseReplies:(cut ? WMFinished(answer) : answer)];
+        // Thinking (and searching) used the whole ceiling before a reply was finished: once more, with room.
         NSInteger cap = [body[@"max_tokens"] integerValue];
-        if (replies.count == 0 && [stop isEqualToString:@"max_tokens"] && cap < 16000 && attempt < 3) {
+        if (replies.count == 0 && cut && cap < 16000 && attempt < 3) {
             body[@"max_tokens"] = @(MIN(cap * 2, 16000));
             [self _claudeSend:body key:key attempt:attempt + 1 completion:done];
             return;
@@ -398,7 +445,7 @@ static NSString *WMClaudeAnswerText(NSArray *blocks) {
                  completion:(void(^)(NSArray<NSString *> *, NSError *))done {
 
     if (s.deepseekKey.length == 0) {
-        done(nil, [self _err:@"No DeepSeek API key yet. Tap the key button on this page to paste and verify it."]);
+        done(nil, [self _noKey:@"DeepSeek"]);
         return;
     }
     if (transcript.length == 0 && context.length == 0) {
@@ -430,17 +477,7 @@ static NSString *WMClaudeAnswerText(NSArray *blocks) {
         NSArray *replies = nil; NSError *e = err;
         if (!e) {
             id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-            NSString *text = nil;
-            if ([json isKindOfClass:[NSDictionary class]]) {
-                NSArray *ch = json[@"choices"];
-                if ([ch isKindOfClass:[NSArray class]] && ch.count &&
-                    [ch[0] isKindOfClass:[NSDictionary class]]) {
-                    id c = ch[0][@"message"][@"content"];
-                    if ([c isKindOfClass:[NSString class]]) text = c;
-                }
-            }
-            replies = [self _parseReplies:text ?: @""];
-            if (replies.count == 0) e = [self _httpError:resp json:json provider:@"DeepSeek"];
+            replies = [self _chatReplies:json response:resp provider:@"DeepSeek" error:&e];
         }
         dispatch_async(dispatch_get_main_queue(), ^{ done(e ? nil : replies, e); });
     }] resume];
@@ -457,7 +494,7 @@ static NSString *WMClaudeAnswerText(NSArray *blocks) {
          completion:(void(^)(NSArray<NSString *> *, NSError *))done {
 
     if (s.kimiKey.length == 0) {
-        done(nil, [self _err:@"No Kimi API key yet. Tap the key button on this page to paste and verify it."]);
+        done(nil, [self _noKey:@"Kimi"]);
         return;
     }
 
@@ -502,17 +539,7 @@ static NSString *WMClaudeAnswerText(NSArray *blocks) {
         NSArray *replies = nil; NSError *e = err;
         if (!e) {
             id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-            NSString *text = nil;
-            if ([json isKindOfClass:[NSDictionary class]]) {
-                NSArray *ch = json[@"choices"];
-                if ([ch isKindOfClass:[NSArray class]] && ch.count &&
-                    [ch[0] isKindOfClass:[NSDictionary class]]) {
-                    id c = ch[0][@"message"][@"content"];
-                    if ([c isKindOfClass:[NSString class]]) text = c;
-                }
-            }
-            replies = [self _parseReplies:text ?: @""];
-            if (replies.count == 0) e = [self _httpError:resp json:json provider:@"Kimi"];
+            replies = [self _chatReplies:json response:resp provider:@"Kimi" error:&e];
         }
         dispatch_async(dispatch_get_main_queue(), ^{ done(e ? nil : replies, e); });
     }] resume];

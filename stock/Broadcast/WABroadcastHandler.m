@@ -3,7 +3,8 @@
     Nothing is uploaded and nothing is recorded. iOS hands this extension each frame of the screen while the
     broadcast you started is running; the newest one is kept in memory and the one before it is let go. Only
     when the Wingman keyboard asks (its camera button) is that single frame written into the App Group, as a
-    JPEG the keyboard reads and deletes. Stopping the broadcast removes whatever is left.
+    JPEG the keyboard reads and deletes. If the keyboard closed meanwhile and nobody reads it, it is deleted here
+    five seconds later. Stopping the broadcast removes whatever is left.
 
     An extension like this may use about 50 MB, so no frame is copied: the newest pixel buffer is held as it is. */
 
@@ -19,6 +20,7 @@
     CVPixelBufferRef _latest;
     uint32_t _orientation;
     BOOL _wanted;                       // asked before the first frame came: the next one is written
+    NSInteger _written;                 // frames written so far (only touched on _work)
     dispatch_queue_t _work;
     dispatch_source_t _beat;
 }
@@ -38,6 +40,8 @@ static void WAAsked(CFNotificationCenterRef center, void *observer, CFNotificati
                                         "cannot reach the keyboard. Take a screenshot instead." }]];
         return;
     }
+    NSURL *left = WACaptureFile();      // from a broadcast that iOS ended before it could tidy up
+    if (left) [[NSFileManager defaultManager] removeItemAtURL:left error:NULL];
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), (__bridge const void *)self, WAAsked,
                                     CFSTR(WA_CAPTURE_REQUEST), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     WACaptureBeat(YES);
@@ -89,7 +93,12 @@ static void WAAsked(CFNotificationCenterRef center, void *observer, CFNotificati
         @autoreleasepool {
             NSData *jpg = WACaptureJPEG(px, o);
             NSURL *f = WACaptureFile();
-            if (jpg.length && f) [jpg writeToURL:f atomically:YES];
+            if (jpg.length && f && [jpg writeToURL:f atomically:YES]) {
+                NSInteger mine = ++self->_written;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), q, ^{    // the keyboard waits two seconds
+                    if (mine == self->_written) [[NSFileManager defaultManager] removeItemAtURL:f error:NULL];
+                });
+            }
         }
         CVPixelBufferRelease(px);
     });

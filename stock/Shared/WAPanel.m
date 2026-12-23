@@ -1,8 +1,12 @@
 /*  WAPanel.m — the Wingman keyboard's vibes: the screen it reads, the vibes, the replies.
 
-    Top row     the screenshot it will read (picture, age) and how many to use: Typed, 1, 2 or 3
+    Top row     what it will read (a small picture of every screen that is sent, and its age) and how many to use:
+                Typed, 1, 2 or 3. A second or third screenshot counts only when it was taken within three minutes of
+                the newest (WAShots.m). A tap on the pictures drops a captured screen, or takes your latest picture
+                when there is no screenshot at all.
     Second row  Short / Longer, and Dating / Chat (a keyboard is not told which app it is in)
-    Middle      the vibes, or the three replies once they are written
+    Middle      the vibes, or the three replies once they are written. "Last replies" above the vibes brings the
+                last ones back for ten minutes, also after the keyboard was closed (WALast.m)
     Bottom row  back to the letters (ABC), delete, return, and the button that does the work
     Camera      the round button over the vibes: takes the screen as it is now, through Wingman's screen
                 broadcast when one is running (WACapture.h). iOS lets a keyboard take no screenshot itself.
@@ -16,6 +20,9 @@
     With a screenshot, anything typed in the box is passed along as a hint ("MY CONTEXT" in the prompt).
     A tapped reply is typed into the box; tapping another one swaps it.
 
+    When the keyboard closes, nothing of that chat goes along to the next one by itself (keyboardClosed): the
+    captured screen is dropped and the vibes are back in place of the replies.
+
     The same view sits inside the app under "Try it here", so it can be tried (and photographed by the
     build's self-test) without the keyboard being switched on.                                             */
 
@@ -26,6 +33,7 @@ static CGFloat const kTopH = 46;
 static CGFloat const kRowH = 30;
 static CGFloat const kBottomH = 42;
 static NSTimeInterval const kStaleAfter = 600;      // a screenshot older than this is flagged
+static NSUInteger const kMostCards = 15;            // Again adds to the replies on show, up to this many
 
 static NSString *const kWAModeKey   = @"wa.mode";
 static NSString *const kWAKindKey   = @"wa.dating";
@@ -198,9 +206,23 @@ static NSUInteger WAComposedLength(NSString *s) {
 static NSTimeInterval gOnFrom;
 static CGFloat gOnHeight;
 
+static NSInteger gWriting;               // requests on their way in this process, of any panel
+
+// Asks iOS to let this process run on until the replies are in, even if the keyboard closes meanwhile. Call the
+// block it returns once they are. iOS may say no, or end it early: then the replies do not arrive.
+static void (^WAHoldOpen(void))(void) {
+    dispatch_semaphore_t in = dispatch_semaphore_create(0);
+    [[NSProcessInfo processInfo] performExpiringActivityWithReason:@"Wingman is writing replies" usingBlock:^(BOOL expired) {
+        if (expired) dispatch_semaphore_signal(in);
+        else dispatch_semaphore_wait(in, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(120 * NSEC_PER_SEC)));
+    }];
+    return ^{ dispatch_semaphore_signal(in); };
+}
+
 @implementation WAPanel {
     __weak id<WAPanelHost> _host;
-    UIImageView *_thumb;
+    UIControl *_top;                  // over the pictures and the two lines beside them: _topTapped
+    NSArray<UIImageView *> *_thumbs;  // three: every screen that will be sent, the oldest on the left
     UILabel *_line1, *_line2;
     WASeg *_countSeg, *_lengthSeg, *_kindSeg;
     UIScrollView *_scroll;
@@ -210,17 +232,21 @@ static CGFloat gOnHeight;
     UIImage *_captured;               // the screen taken with a camera button, keyboard already cut off
     NSDate *_capturedAt;
     BOOL _capturing;
+    NSInteger _captureRun, _run;      // the capture and the request that belong to this opening of the keyboard
 
     WMReplyMode _mode;
     NSInteger _photoStyle;
     NSArray<WAShot *> *_shots;
-    NSString *_thumbID;
-    NSString *_thumbProblem;          // what the small-picture check found for _thumbID (each refresh makes new WAShots)
+    WAShot *_photo;                   // an ordinary picture, because you tapped for it
+    NSArray<NSString *> *_thumbIDs;   // the pictures on show in _thumbs, the newest last
+    NSString *_thumbProblem;          // what the small-picture check found for the newest (each refresh makes new WAShots)
+    UIButton *_lastChip;              // "Last replies", above the vibes
     NSTimer *_tick;
     NSTimer *_delRepeat;
     NSInteger _ticks;
     BOOL _busy, _showingReplies;
     NSArray<NSString *> *_replies;
+    NSUInteger _fresh;                       // so many of them, at the top, are new: the others are from before Again
     NSString *_lastInserted, *_draftUsed;
     NSString *_status;
     UIColor *_statusColor;
@@ -241,6 +267,8 @@ static CGFloat gOnHeight;
     NSUserDefaults *ud = [WAStore defaults];
     [ud setBool:fullAccess forKey:@"wa.kbFullAccess"];
     [ud setDouble:[NSDate date].timeIntervalSince1970 forKey:@"wa.kbSeen"];
+    NSURL *left = WACaptureFile();                       // a picture of a chat that the keyboard before this one never fetched
+    if (left) [[NSFileManager defaultManager] removeItemAtURL:left error:NULL];
     static BOOL logged;
     if (!logged) {
         logged = YES;
@@ -284,14 +312,21 @@ static CGFloat gOnHeight;
     id dating = [ud objectForKey:kWAKindKey];
     [WMApps wa_setDating:(dating ? [dating boolValue] : YES)];
 
-    _thumb = [UIImageView new];
-    _thumb.contentMode = UIViewContentModeScaleAspectFill;
-    _thumb.clipsToBounds = YES;
-    _thumb.layer.cornerRadius = 5;
-    _thumb.backgroundColor = UIColor.blackColor;
-    _thumb.layer.borderWidth = 1;
-    _thumb.layer.borderColor = WKGold(0.35).CGColor;
-    [self addSubview:_thumb];
+    _thumbIDs = @[];
+    _lastInserted = [WALast current].typed;                  // typed before iOS ended the last keyboard process
+    NSMutableArray<UIImageView *> *thumbs = [NSMutableArray array];
+    for (NSInteger i = 0; i < 3; i++) {
+        UIImageView *v = [UIImageView new];
+        v.contentMode = UIViewContentModeScaleAspectFill;
+        v.clipsToBounds = YES;
+        v.layer.cornerRadius = 5;
+        v.backgroundColor = UIColor.blackColor;
+        v.layer.borderWidth = 1;
+        v.layer.borderColor = WKGold(0.35).CGColor;
+        [self addSubview:v];
+        [thumbs addObject:v];
+    }
+    _thumbs = thumbs;
 
     _line1 = [UILabel new];
     _line1.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
@@ -308,6 +343,10 @@ static CGFloat gOnHeight;
     _line2.adjustsFontSizeToFitWidth = YES;
     _line2.minimumScaleFactor = 0.85;
     [self addSubview:_line2];
+
+    _top = [UIControl new];                                  // (VoiceOver reads the two lines under it)
+    [_top addTarget:self action:@selector(_topTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:_top];
 
     _countSeg = [self _segment:@[@"Typed", @"1", @"2", @"3"] action:@selector(_countChanged)];
     [_countSeg setWidth:60 forSegmentAtIndex:0];             // a word next to three digits: the rest share what is left
@@ -391,11 +430,17 @@ static CGFloat gOnHeight;
     if (W < 100 || H < 150) return;
 
     CGFloat segW = 180;
-    _thumb.frame = CGRectMake(kPad, kPad, 30, kTopH);
+    NSUInteger shown = _captured ? 1 : MAX((NSUInteger)1, MIN(_shots.count, _thumbs.count));
+    CGFloat each = shown > 1 ? 22 : 30;                       // two or three stand closer, so the words keep their room
+    for (NSUInteger i = 0; i < _thumbs.count; i++) {
+        _thumbs[i].hidden = i >= shown;
+        _thumbs[i].frame = CGRectMake(kPad + (CGFloat)i * (each + 3), kPad, each, kTopH);
+    }
     _countSeg.frame = CGRectMake(W - kPad - segW, kPad + (kTopH - kRowH) / 2, segW, kRowH);
-    CGFloat tx = kPad + 30 + 8, tw = CGRectGetMinX(_countSeg.frame) - tx - 8;
+    CGFloat tx = kPad + (CGFloat)shown * (each + 3) - 3 + 8, tw = CGRectGetMinX(_countSeg.frame) - tx - 8;
     _line1.frame = CGRectMake(tx, kPad + 1, tw, 17);
     _line2.frame = CGRectMake(tx, kPad + 18, tw, 28);
+    _top.frame = CGRectMake(0, 0, CGRectGetMinX(_countSeg.frame) - 4, kPad + kTopH + 3);
 
     CGFloat y2 = kPad + kTopH + 6;
     _lengthSeg.frame = CGRectMake(kPad, y2, 150, kRowH);
@@ -436,6 +481,7 @@ static CGFloat gOnHeight;
 
 - (void)_rebuildMiddle {
     [_content removeFromSuperview];
+    _lastChip = nil;
     _content = [[UIView alloc] initWithFrame:CGRectZero];
     [_scroll addSubview:_content];
     CGFloat W = self.bounds.size.width;
@@ -443,6 +489,7 @@ static CGFloat gOnHeight;
     CGFloat y = 4;
     if (_showingReplies) y = [self _addReplies:y];
     else {
+        y = [self _addLast:y];
         y = [self _addNotices:y];
         if (_mode == WMReplyModePhotoOpener) {
             y = [self _addHeading:@"Photo style" at:y];
@@ -518,6 +565,85 @@ static CGFloat gOnHeight;
     return cy + h + 10;
 }
 
+// What the chip above the vibes says; nil: there is nothing to bring back. Minutes and seconds count up in place.
+- (NSString *)_lastTitle {
+    BOOL more = gWriting > (_busy ? 1 : 0);                   // asked before the keyboard closed (one is this opening's own)
+    WALast *last = [WALast current];
+    if (last) return [NSString stringWithFormat:@"↩\uFE0E  Last replies · %@ %@ · %@%@", [WMPrompts emojiForMode:last.mode],
+                      [WMPrompts labelForMode:last.mode], WAAge(last.at), more ? @" · more coming" : @""];
+    return more ? @"↩\uFE0E  The last replies are still being written…" : nil;
+}
+
+// The last replies, for ten minutes: a closed keyboard, the Vibes button or another chat no longer throws them away.
+- (CGFloat)_addLast:(CGFloat)y {
+    NSString *t = [self _lastTitle];
+    if (!t) return y;
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    b.frame = CGRectMake(kPad, y, self.bounds.size.width - 2 * kPad, 32);
+    b.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    b.titleLabel.adjustsFontSizeToFitWidth = YES;
+    b.titleLabel.minimumScaleFactor = 0.75;
+    b.contentEdgeInsets = UIEdgeInsetsMake(0, 10, 0, 10);
+    [b setTitle:t forState:UIControlStateNormal];
+    [b setTitleColor:WK_INK forState:UIControlStateNormal];
+    [b setTitleColor:WKGold(0.45) forState:UIControlStateHighlighted];
+    b.backgroundColor = UIColor.blackColor;
+    b.layer.cornerRadius = 16;
+    b.layer.borderWidth = 1;
+    b.layer.borderColor = WKGold(0.8).CGColor;
+    WKGlow(b, 4, 0.55);
+    [b addTarget:self action:@selector(_callBack) forControlEvents:UIControlEventTouchUpInside];
+    [_content addSubview:b];
+    _lastChip = b;
+    [self _enableLast];
+    return y + 32 + 10;
+}
+
+- (void)_enableLast {
+    BOOL here = [WALast current] != nil;                      // else they are still being written
+    _lastChip.enabled = here;
+    _lastChip.alpha = here ? 1 : 0.6;
+}
+
+// Every second while the panel is open: the age counts up, replies that were still being written come in, and after
+// ten minutes the chip goes.
+- (void)_refreshLast {
+    if (_showingReplies) return;
+    NSString *t = [self _lastTitle];
+    if ((t != nil) != (_lastChip != nil)) {
+        if (_scroll.isTracking || _scroll.isDecelerating) return;      // never under a finger: the next second does
+        CGPoint off = _scroll.contentOffset;
+        [self _rebuildMiddle];
+        _scroll.contentOffset = CGPointMake(0, MIN(off.y, MAX(0, _scroll.contentSize.height - _scroll.bounds.size.height)));
+        return;
+    }
+    if (!t) return;
+    [_lastChip setTitle:t forState:UIControlStateNormal];
+    [self _enableLast];
+}
+
+- (void)_callBack {
+    WALast *last = [WALast current];
+    if (!last) { [self _refreshLast]; return; }
+    _mode = last.mode;                                        // so Again writes more of the same
+    _photoStyle = last.photoStyle;
+    _lengthSeg.selectedSegmentIndex = last.longer ? 1 : 0;
+    if (last.typed.length) _lastInserted = last.typed;        // still in the box: another card swaps it
+    [self showReplies:last.replies];
+    [self _say:[NSString stringWithFormat:@"Your replies from %@. Tap one to type it.", WAAge(last.at)] color:WK_SUB];
+}
+
+- (NSString *)selfTestState {
+    NSString *what = _showingReplies ? [NSString stringWithFormat:@"%lu replies", (unsigned long)_replies.count] : @"vibes";
+    return _lastChip ? [NSString stringWithFormat:@"%@, %@", what, _lastChip.currentTitle] : what;
+}
+- (void)selfTestCallBack { [_lastChip sendActionsForControlEvents:UIControlEventTouchUpInside]; }
+- (void)selfTestTapCard:(NSInteger)index {
+    UIButton *card = [UIButton buttonWithType:UIButtonTypeCustom];
+    card.tag = index;
+    [self _useReply:card];
+}
+
 // What still has to be switched on before the keyboard can work, said where it is needed.
 - (CGFloat)_addNotices:(CGFloat)y {
     NSMutableArray<NSString *> *notes = [NSMutableArray array];
@@ -577,6 +703,7 @@ static CGFloat gOnHeight;
     BOOL dating = [WMApps wa_isDating] && ![WMPrompts isTalkingPointsMode:_mode];
     NSInteger cap = dating ? (_lengthSeg.selectedSegmentIndex == 1 ? 245 : 170) : 0;
     for (NSUInteger i = 0; i < _replies.count; i++) {
+        if (i == _fresh) y = [self _addHeading:@"Earlier" at:y + 4];
         NSString *r = _replies[i];
         CGFloat th = ceil([r boundingRectWithSize:CGSizeMake(tw, CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin
                                        attributes:@{ NSFontAttributeName: font } context:nil].size.height);
@@ -627,65 +754,106 @@ static CGFloat gOnHeight;
 - (void)_refreshShots {
     NSInteger want = _countSeg.selectedSegmentIndex;
     _shots = (want > 0) ? [WAShots latest:want] : @[];
+    if (want == 0 || _shots.count) _photo = nil;              // a screenshot has turned up: that is what is read
+    if (_photo) _shots = @[ _photo ];
     WAShot *first = _shots.firstObject;
-    // A captured screen is used until a newer screenshot turns up, or it gets old.
+    // A captured screen is used until a newer screenshot turns up, it gets old, you tap it away or the keyboard closes.
     if (_captured && (-[_capturedAt timeIntervalSinceNow] > kStaleAfter
-                      || (first.date && [first.date compare:_capturedAt] == NSOrderedDescending))) {
-        _captured = nil; _capturedAt = nil; _thumbID = nil; _thumb.image = nil;
-    }
-    if (_captured) { [self _refreshLabels]; return; }
-    NSString *ident = first.asset.localIdentifier;
-    if (!first) { _thumb.image = nil; _thumbID = nil; _thumbProblem = nil; }
-    else if (![ident isEqualToString:_thumbID]) {
-        if (!_keepStatus) _status = nil;            // a new screenshot clears the previous capture error
-        _thumbID = ident;
-        _thumbProblem = nil;
-        __weak WAPanel *weak = self;
-        [WAShots thumbnailFor:first side:30 completion:^(UIImage *image) {
-            WAPanel *me = weak;
-            if (me && [me->_thumbID isEqualToString:ident]) {
-                me->_thumb.image = image;
-                me->_thumbProblem = first.loadProblem;   // kept here: the next refresh replaces `first`
-                [me _refreshLabels];
-            }
-        }];
-    }
+                      || (first.date && [first.date compare:_capturedAt] == NSOrderedDescending))) [self _dropCaptured];
+    if (!_captured) [self _showThumbs];
     [self _refreshLabels];
 }
 
+- (void)_dropCaptured {
+    _captured = nil;
+    _capturedAt = nil;
+    _thumbIDs = @[];
+    for (UIImageView *v in _thumbs) v.image = nil;
+    [self setNeedsLayout];
+}
+
+// A small picture of every screen that will be sent, the oldest on the left (the order they are read in).
+- (void)_showThumbs {
+    NSMutableArray<NSString *> *ids = [NSMutableArray array];
+    for (WAShot *s in _shots.reverseObjectEnumerator) [ids addObject:s.asset.localIdentifier ?: @""];
+    if ([ids isEqualToArray:_thumbIDs]) return;
+    if (![ids.lastObject isEqual:_thumbIDs.lastObject]) {
+        if (ids.count && !_keepStatus) _status = nil;         // a new screenshot clears the previous capture error
+        _thumbProblem = nil;
+    }
+    NSMutableDictionary<NSString *, UIImage *> *have = [NSMutableDictionary dictionary];
+    for (NSUInteger i = 0; i < _thumbIDs.count; i++) if (_thumbs[i].image) have[_thumbIDs[i]] = _thumbs[i].image;
+    _thumbIDs = ids;
+    for (NSUInteger i = 0; i < _thumbs.count; i++) _thumbs[i].image = i < ids.count ? have[ids[i]] : nil;
+    [self setNeedsLayout];
+    for (WAShot *s in _shots) {
+        NSString *ident = s.asset.localIdentifier;
+        if (!ident.length || have[ident]) continue;
+        __weak WAPanel *weak = self;
+        [WAShots thumbnailFor:s side:30 completion:^(UIImage *image) {
+            WAPanel *me = weak;
+            NSUInteger at = me ? [me->_thumbIDs indexOfObject:ident] : NSNotFound;
+            if (at == NSNotFound) return;                     // others are on show by now
+            me->_thumbs[at].image = image;
+            if (at + 1 == me->_thumbIDs.count) me->_thumbProblem = s.loadProblem;   // kept here: the next refresh makes new WAShots
+            [me _refreshLabels];
+        }];
+    }
+}
+
+// The pictures and the lines beside them. A tap lets go of the screen that was captured. With no screenshot at all
+// it takes your latest picture, and a second tap leaves it out again: a photo is never sent by itself.
+- (void)_topTapped {
+    if (_busy || _capturing || _countSeg.selectedSegmentIndex == 0) return;
+    if (_captured) [self _dropCaptured];
+    else if (_photo) _photo = nil;
+    else if (!_shots.count && [WAShots canRead]) {
+        _photo = [WAShots latestPicture];
+        if (!_photo) { [self _say:@"There is no picture in Photos yet." color:WK_ERR]; return; }
+    } else return;
+    _status = nil;
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    [self _refreshShots];
+}
+
 - (void)_refreshLabels {
-    NSInteger want = _countSeg.selectedSegmentIndex;
+    NSInteger want = _countSeg.selectedSegmentIndex, have = (NSInteger)_shots.count;
     WAShot *first = _shots.firstObject;
     UIColor *c1 = WK_INK;
     NSString *t1, *hint;
-    _thumb.alpha = (want == 0) ? 0.35 : 1;
+    for (UIImageView *v in _thumbs) v.alpha = (want == 0) ? 0.35 : 1;
     if (want == 0) {
         t1 = @"Writing from what you typed";
         hint = @"Type what she said or what her profile shows, then pick a vibe.";
     } else if (_captured) {
         t1 = [NSString stringWithFormat:@"Captured screen · %@", WAAge(_capturedAt)];
-        hint = @"Pick a vibe and tap Get replies. Typed words are used as a hint.";
+        hint = @"Pick a vibe, then Get replies. Tap here to drop it.";
     } else if (![WAShots canRead]) {
         t1 = @"Photos access needed";
         c1 = WK_WARN;
         hint = @"Open the Wingman app to allow it, or use Typed.";
     } else if (!first) {
         t1 = @"No screenshot yet";
-        hint = @"Take a screenshot of the chat, or tap 📸 with screen capture on.";
+        hint = @"Take one, tap 📸, or tap here to use your latest picture.";
     } else if (first.loadProblem.length || _thumbProblem.length) {
-        t1 = @"Screenshot cannot be used";
+        t1 = _photo ? @"Picture cannot be used" : @"Screenshot cannot be used";
         c1 = WK_ERR;
         hint = first.loadProblem.length ? first.loadProblem : _thumbProblem;
+    } else if (_photo) {
+        t1 = [NSString stringWithFormat:@"Latest picture · %@", WAAge(first.date)];
+        hint = @"This picture will be sent. Tap here to leave it out.";
     } else {
-        NSString *noun = first.isScreenshot ? @"Screenshot" : @"Latest picture";
-        t1 = (_shots.count > 1)
-            ? [NSString stringWithFormat:@"%lu %@ · newest %@", (unsigned long)_shots.count,
-               first.isScreenshot ? @"screenshots" : @"pictures", WAAge(first.date)]
-            : [NSString stringWithFormat:@"%@ · %@", noun, WAAge(first.date)];
+        NSString *age = WAAge(first.date);
+        t1 = have < want ? [NSString stringWithFormat:@"%ld of %ld screens · %@", (long)have, (long)want, age]
+           : have > 1    ? [NSString stringWithFormat:@"%ld screenshots · %@", (long)have, age]
+                         : [NSString stringWithFormat:@"Screenshot · %@", age];
         BOOL stale = -[first.date timeIntervalSinceNow] > kStaleAfter;
         if (stale) c1 = WK_WARN;
-        hint = stale ? @"That one is old. Take a new screenshot, or tap 📸."
-                     : @"Pick a vibe and tap Get replies. Typed words are used as a hint.";
+        hint = stale ? (have > 1 ? @"Those are old. Take new ones, or tap 📸."
+                                 : @"That one is old. Take a new screenshot, or tap 📸.")
+             : have < want ? @"Another is used only if taken within 3 minutes of it."
+             : have > 1    ? @"All of them are read, the oldest first."
+                           : @"Pick a vibe and tap Get replies. Typed words are used as a hint.";
     }
     _line1.text = t1;
     _line1.textColor = c1;
@@ -711,6 +879,7 @@ static CGFloat gOnHeight;
 - (void)_onTick {
     _ticks++;
     if (_busy) return;
+    [self _refreshLast];
     if (_ticks % 2 == 0) [self _refreshShots];          // a new screenshot shows up by itself
     else [self _refreshLabels];                         // the age counts up
 }
@@ -720,6 +889,26 @@ static CGFloat gOnHeight;
     _tick = nil;
     [_delRepeat invalidate];
     _delRepeat = nil;
+}
+
+// The keyboard has closed, and the next text box may be another chat. Nothing of this one goes along by itself: the
+// captured screen (used for ten minutes, in any chat, up to 1.0.19) and a picked picture are let go, a capture still
+// on its way is not waited for, and the vibes are back in place of the replies. The replies, also ones still being
+// written, can be brought back from above the vibes.
+- (void)keyboardClosed {
+    _captureRun++;
+    _capturing = NO;
+    _cam.alpha = 1;
+    [self _dropCaptured];
+    _photo = nil;
+    NSURL *file = WACaptureFile();                       // a picture of the chat is never left lying in the shared folder
+    if (file) [[NSFileManager defaultManager] removeItemAtURL:file error:NULL];
+    _run++;
+    _busy = NO;
+    _showingReplies = NO;
+    _status = nil;
+    _keepStatus = NO;
+    [self _styleBottom];
 }
 
 // How tall this keyboard was on screen when that screenshot was taken; 0 = it was not up. Then the bottom of the
@@ -854,7 +1043,9 @@ static CGFloat gOnHeight;
     _busy = YES;
     [self _styleBottom];
     [self _say:@"Opening the screenshot…" color:WK_SUB];
+    NSInteger run = _run;
     [WAShots loadImagesFor:_shots completion:^(NSArray<WAShot *> *loaded) {
+        if (self->_run != run) return;              // the keyboard closed meanwhile: nothing is sent
         NSMutableArray<UIImage *> *frames = [NSMutableArray array];
         NSInteger cut = 0;
         for (WAShot *shot in loaded) {
@@ -862,6 +1053,7 @@ static CGFloat gOnHeight;
             shot.image = nil;
             if (!img) continue;
             CGFloat share = [self _shareForHeight:[self _heightAt:shot.date]];     // this keyboard was up when it was taken
+            if (!shot.isScreenshot) share = 0;                                     // (a photo has no keyboard in it)
             if (share > 0) { img = [WAShots image:img withoutBottom:share]; cut++; }
             NSString *problem = [WAShots validationProblemForImage:img];
             if (problem) { shot.loadProblem = problem; continue; }
@@ -920,17 +1112,21 @@ static CGFloat gOnHeight;
     [[UIImpactFeedbackGenerator new] impactOccurred];
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR(WA_CAPTURE_REQUEST), NULL, NULL, true);
     [self _say:@"Capturing the screen…" color:WK_SUB];
-    [self _awaitCapture:file tries:0 height:height done:done];
+    [self _awaitCapture:file tries:0 run:++_captureRun height:height done:done];
 }
 
-- (void)_awaitCapture:(NSURL *)file tries:(NSInteger)tries height:(CGFloat)height done:(void (^)(BOOL ok))done {
+- (void)_awaitCapture:(NSURL *)file tries:(NSInteger)tries run:(NSInteger)run height:(CGFloat)height
+                 done:(void (^)(BOOL ok))done {
     __weak WAPanel *weak = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         WAPanel *me = weak;
-        if (!me) return;
+        if (!me || me->_captureRun != run) return;       // closed meanwhile: that screen is not for the next chat
         NSData *d = [NSData dataWithContentsOfURL:file];
         UIImage *img = d.length ? [UIImage imageWithData:d] : nil;
-        if (!img && tries < 16) { [me _awaitCapture:file tries:tries + 1 height:height done:done]; return; }   // about two seconds
+        if (!img && tries < 16) {                        // about two seconds
+            [me _awaitCapture:file tries:tries + 1 run:run height:height done:done];
+            return;
+        }
         [[NSFileManager defaultManager] removeItemAtURL:file error:NULL];
         me->_capturing = NO;
         me->_cam.alpha = 1;
@@ -945,14 +1141,15 @@ static CGFloat gOnHeight;
         if (share > 0) img = [WAShots image:img withoutBottom:share];           // this keyboard is in the picture
         NSString *problem = [WAShots validationProblemForImage:img];
         if (problem) { [me _say:problem color:WK_ERR]; if (done) done(NO); return; }
+        [me _dropCaptured];                              // the one before it, or the screenshots' pictures
         me->_captured = img;
         me->_capturedAt = [NSDate date];
-        me->_thumbID = nil;
+        me->_photo = nil;
         CGSize ts = CGSizeMake(60, 92);
         UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
         f.scale = 1; f.opaque = YES;
-        me->_thumb.image = [[[UIGraphicsImageRenderer alloc] initWithSize:ts format:f]
-                            imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        me->_thumbs[0].image = [[[UIGraphicsImageRenderer alloc] initWithSize:ts format:f]
+                                imageWithActions:^(UIGraphicsImageRendererContext *c) {
             CGFloat k = MAX(ts.width / img.size.width, ts.height / img.size.height);
             [img drawInRect:CGRectMake(0, 0, img.size.width * k, img.size.height * k)];
         }];
@@ -976,12 +1173,14 @@ static CGFloat gOnHeight;
 // The button on the letters was tapped with no screen broadcast to take the screen: the newest screenshot is read.
 - (void)sayCaptureIsOff {
     if (_countSeg.selectedSegmentIndex == 0) [self _useScreens];
+    if (_captured) { [self _dropCaptured]; [self _refreshShots]; }      // or that earlier screen would be read, not the newest
     if (![_host panelHasFullAccess]) { [self _say:@"Allow Full Access is off: see the note below." color:WK_ERR]; return; }
     WAShot *first = _shots.firstObject;
     BOOL fresh = first && -[first.date timeIntervalSinceNow] < 120;
     NSString *how = WACaptureFile() ? @"For one tap, start screen capture in the Wingman app."
                                     : @"This copy has no shared storage for screen capture.";
-    [self _say:[NSString stringWithFormat:@"Screen capture is off, so your newest screenshot is read. %@", how]
+    [self _say:[NSString stringWithFormat:@"Screen capture is off, %@. %@",
+                first ? @"so your newest screenshot is read" : @"and there is no screenshot yet", how]
          color:(fresh ? WK_SUB : WK_WARN)];
 }
 
@@ -990,27 +1189,60 @@ static CGFloat gOnHeight;
     _draftUsed = draft.length ? draft : nil;
     [self _styleBottom];
     [WMApps wa_setDating:(_kindSeg.selectedSegmentIndex == 0)];
-    WMReplyLength length = (_lengthSeg.selectedSegmentIndex == 1) ? WMReplyLengthLong : WMReplyLengthShort;
+    WMReplyMode mode = _mode;
+    BOOL longer = (_lengthSeg.selectedSegmentIndex == 1);
+    NSInteger style = _photoStyle, run = ++_run;
+    NSArray<NSString *> *earlier = _showingReplies ? _replies : nil;          // Again
+    NSDate *asked = [NSDate date];
+    gWriting++;
+    void (^letGo)(void) = WAHoldOpen();
     __weak WAPanel *weak = self;
-    [WAEngine repliesForFrames:frames mode:_mode length:length context:draft photoStyle:_photoStyle
-                      progress:^(NSString *status) { [weak _say:status color:WK_SUB]; }
+    [WAEngine repliesForFrames:frames mode:mode length:(longer ? WMReplyLengthLong : WMReplyLengthShort)
+                       context:draft photoStyle:style shown:earlier
+                      progress:^(NSString *status) {
+        WAPanel *me = weak;
+        if (me && me->_run == run) [me _say:status color:WK_SUB];
+    }
                     completion:^(NSArray<NSString *> *replies, NSString *error) {
+        gWriting = MAX(0, gWriting - 1);
+        NSMutableArray<NSString *> *all = [(replies ?: @[]) mutableCopy];     // the new ones on top, the earlier ones below
+        if (replies.count) for (NSString *r in earlier) if (all.count < kMostCards && ![all containsObject:r]) [all addObject:r];
+        if (replies.count) {                             // kept before anything else: they are paid for, and this panel may be gone
+            WALast *last = [WALast new];
+            last.replies = all;
+            last.mode = mode;
+            last.longer = longer;
+            last.photoStyle = style;
+            last.at = [NSDate date];
+            [last keep];
+        }
+        letGo();
         WAPanel *me = weak;
         if (!me) return;
+        if (me->_run != run) {                           // the keyboard closed meanwhile: offered above the vibes, not shown by itself
+            [me _refreshLast];
+            if (!replies.count && !me->_busy && -[asked timeIntervalSinceNow] < kStaleAfter)
+                [me _say:[@"The last replies did not come. " stringByAppendingString:error ?: @""] color:WK_ERR];
+            return;
+        }
         me->_busy = NO;
         if (error.length || replies.count == 0) {
             [me _say:(error.length ? error : @"No replies came back. Try again.") color:WK_ERR];
             [me _styleBottom];
             return;
         }
-        [me showReplies:replies];
-        [me _say:([WMPrompts isTalkingPointsMode:me->_mode] ? @"Tap a card to type it." : @"Tap a reply to type it.")
+        [me _show:all fresh:replies.count];
+        [me _say:(all.count > replies.count ? @"The new ones are on top. Tap one to type it."
+                  : [WMPrompts isTalkingPointsMode:me->_mode] ? @"Tap a card to type it." : @"Tap a reply to type it.")
            color:WK_SUB];
     }];
 }
 
-- (void)showReplies:(NSArray<NSString *> *)replies {
+- (void)showReplies:(NSArray<NSString *> *)replies { [self _show:replies fresh:replies.count]; }
+
+- (void)_show:(NSArray<NSString *> *)replies fresh:(NSUInteger)fresh {
     _replies = [replies copy];
+    _fresh = fresh;
     _showingReplies = YES;
     [self _rebuildMiddle];
     [_scroll setContentOffset:CGPointZero animated:NO];
@@ -1033,6 +1265,8 @@ static CGFloat gOnHeight;
     [_host panelInsert:text];
     _lastInserted = text;
     _draftUsed = nil;
+    WALast *last = [WALast current];
+    if ([last.replies containsObject:text]) { last.typed = text; [last keep]; }
     [[UISelectionFeedbackGenerator new] selectionChanged];
     [self _say:@"Typed into the box. Tap another to swap it." color:WK_OK];
 }

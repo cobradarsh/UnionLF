@@ -34,10 +34,11 @@
     // launch switches used by the build's self-test (never set on a phone)
     NSUserDefaults *args = [NSUserDefaults standardUserDefaults];
     NSString *screen = [args stringForKey:@"wa-screen"];
-    if ([screen isEqualToString:@"try"] || [screen isEqualToString:@"replies"] || [screen isEqualToString:@"typing"]) {
+    if ([@[ @"try", @"replies", @"typing", @"last" ] containsObject:screen ?: @""]) {
         WATryVC *t = [WATryVC new];
         t.demoReplies = [screen isEqualToString:@"replies"];
         t.demoTyping = [screen isEqualToString:@"typing"];
+        t.demoLast = [screen isEqualToString:@"last"];
         [nav pushViewController:t animated:NO];
     }
     if ([screen isEqualToString:@"keyboard"]) [nav pushViewController:[WAKeyboardProbeVC new] animated:NO];

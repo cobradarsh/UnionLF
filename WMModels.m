@@ -24,8 +24,9 @@ static NSMutableDictionary *gCache;       // "provider|key" -> @{ "at": date, "m
     NSString *api = nil;
     if ([json isKindOfClass:[NSDictionary class]] && [json[@"error"] isKindOfClass:[NSDictionary class]])
         api = json[@"error"][@"message"];
+    if (![api isKindOfClass:[NSString class]]) api = nil;
     switch (r.statusCode) {
-        case 401: return [self _err:[NSString stringWithFormat:@"%@ rejected this API key. Check it in Settings > Wingman.", name]];
+        case 401: return [self _err:[NSString stringWithFormat:@"%@ rejected this API key. Check it, or paste it again.", name]];
         case 403: return [self _err:[NSString stringWithFormat:@"%@: this key isn't allowed to list models.", name]];
         case 404: return [self _err:[NSString stringWithFormat:@"%@: no model list at this URL. Check the Base URL.", name]];
         case 429: return [self _err:[NSString stringWithFormat:@"%@ rate limit. Try again in a few seconds.", name]];
@@ -52,7 +53,7 @@ static NSMutableDictionary *gCache;       // "provider|key" -> @{ "at": date, "m
         : ([s reload], [s keyForProvider:p]);
     if (key.length == 0) {
         done(nil, [self _err:[NSString stringWithFormat:
-            @"No %@ API key yet. Tap \"API keys\" in Wingman and paste it there.", name]]);
+            @"No %@ API key yet. Paste the key first.", name]]);
         return;
     }
 
@@ -133,7 +134,7 @@ static NSMutableDictionary *gCache;       // "provider|key" -> @{ "at": date, "m
                     [all addObject:@{ @"id": m[@"id"], @"name": nm, @"lifecycle": life }];
                 }
             BOOL isDict = [json isKindOfClass:[NSDictionary class]];
-            BOOL more = isDict && [json[@"has_more"] boolValue];
+            BOOL more = isDict && [json[@"has_more"] isEqual:@YES];
             NSString *last = (isDict && [json[@"last_id"] isKindOfClass:[NSString class]]) ? json[@"last_id"] : nil;
             void (^next)(NSString *, NSInteger) = weakPage;
             if (more && last.length && n < 5 && next) next(last, n + 1);

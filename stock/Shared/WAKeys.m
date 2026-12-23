@@ -13,7 +13,8 @@
                 two readings; delete straight after takes the whole word, as on iOS.
     Suggestions while a word is typed: corrections and completions from the same list. When a typed word is
                 not a word and one fix clearly stands out, the bar shows it in the middle and space puts it in;
-                delete straight after brings back what you typed (and the keyboard learns that word).
+                delete straight after brings back what you typed (and the keyboard learns that word). With the
+                cursor inside a word they are for all of it and take its place, and space corrects nothing.
     The button  with Wingman's screen broadcast running: the screen is taken, the letters cut off, the vibes
                 open with it. Without one: the vibes open and use your newest screenshot. A gold dot on the button
                 shows the broadcast is running.                                                         */
@@ -94,6 +95,15 @@ static NSString *WAWordBefore(NSString *b) {
     NSString *word = [b substringFromIndex:i];
     while (word.length && [@"'\u2019-" containsString:[word substringToIndex:1]]) word = [word substringFromIndex:1];
     return word;
+}
+
+// The rest of that word, when the cursor is inside it.
+static NSString *WAWordAfter(NSString *a) {
+    NSCharacterSet *w = WAWordChars();
+    NSUInteger n = 0;
+    while (n < a.length && [w characterIsMember:[a characterAtIndex:n]]) n++;
+    while (n > 0 && [@"'\u2019-" containsString:[a substringWithRange:NSMakeRange(n - 1, 1)]]) n--;
+    return n ? [a substringToIndex:n] : @"";
 }
 
 static NSString *WAQuoted(NSString *w) { return [NSString stringWithFormat:@"\u201C%@\u201D", w]; }
@@ -1034,7 +1044,8 @@ UIImage *WACaptureIconImage(void) {
 
 - (void)_refreshBar {
     NSString *before = [_host panelDraft] ?: @"";
-    NSString *word = WAWordBefore(before);
+    NSString *word = WAWordBefore(before), *rest = word.length ? WAWordAfter([_host keyboardContextAfter]) : @"";
+    word = [word stringByAppendingString:rest];
     NSMutableArray<NSString *> *show = [@[ @"", @"", @"" ] mutableCopy], *put = [@[ @"", @"", @"" ] mutableCopy];
     WABarDo todo[3] = { WABarNothing, WABarNothing, WABarNothing };
     NSInteger main = -1;
@@ -1050,7 +1061,7 @@ UIImage *WACaptureIconImage(void) {
         show[1] = put[1] = _fixTo;
         main = 1;
     } else if (word.length) {
-        BOOL fixing = [self _autocorrects];
+        BOOL fixing = [self _autocorrects] && !rest.length;               // never a word the cursor is inside
         BOOL known = [words isWord:word];
         NSString *sure = nil;
         NSArray<NSString *> *fixes = known ? @[] : [words fixesFor:word geometry:_geom sure:(fixing ? &sure : NULL)];
@@ -1088,6 +1099,23 @@ UIImage *WACaptureIconImage(void) {
     _sep[0].hidden = _sep[1].hidden = !(show[0].length || show[1].length || show[2].length);
 }
 
+// The cursor was inside this word and has been sent to the end of it, which iOS may do a moment later. Nothing is deleted
+// before the whole word stands in front of the cursor: too early, that would eat into the word before it. If it never
+// does, the text stays as it is.
+- (void)_replace:(NSString *)whole with:(NSString *)w tries:(NSInteger)tries {
+    BOOL there = [WAWordBefore([_host panelDraft] ?: @"") isEqualToString:whole];
+    if (there && (tries > 0 || ![WAStore isExtension])) {             // (the keyboard itself always waits once)
+        [self _deleteCount:WACount(whole)];
+        [_host panelInsert:w];
+        [self _refreshBarSoon];
+    } else if (tries < 12) {                                          // half a second in all
+        __weak WAKeys *weak = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.04 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weak _replace:whole with:w tries:tries + 1];
+        });
+    }
+}
+
 - (void)_barTapped:(NSInteger)i {
     if (i < 0 || i > 2) return;
     NSString *w = _barWords[i];
@@ -1117,12 +1145,17 @@ UIImage *WACaptureIconImage(void) {
             break;
         case WABarKeep:
         case WABarUse: {
-            NSString *word = WAWordBefore(before);
-            if (word.length) [self _deleteCount:WACount(word)];
-            [_host panelInsert:w];
-            [_host panelInsert:@" "];
+            NSString *word = WAWordBefore(before), *rest = word.length ? WAWordAfter([_host keyboardContextAfter]) : @"";
+            if (rest.length) {                                        // inside the word: all of it goes
+                [_host keyboardMoveCursor:(NSInteger)WACount(rest)];
+                [self _replace:[word stringByAppendingString:rest] with:w tries:0];
+            } else {
+                if (word.length) [self _deleteCount:WACount(word)];
+                [_host panelInsert:w];
+                [_host panelInsert:@" "];
+            }
             if (_barDo[i] == WABarKeep && ![words isWord:w]) [words learn:w];
-            _autoSpace = YES; _correction = nil; _fixTo = nil; _undoOffer = NO; _swiped = nil;
+            _autoSpace = !rest.length; _correction = nil; _fixTo = nil; _undoOffer = NO; _swiped = nil;
             break;
         }
         default: break;
@@ -1361,6 +1394,12 @@ UIImage *WACaptureIconImage(void) {
         [self _flushBar];
         [self _refreshBar];
     }];
+}
+
+- (void)selfTestTapBar:(NSInteger)i {
+    [self _refreshBar];
+    [self _barTapped:i];
+    [self _flushBar];
 }
 
 - (NSString *)selfTestSwipe:(NSString *)word seed:(uint32_t)seed {

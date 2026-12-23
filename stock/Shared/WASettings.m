@@ -2,9 +2,11 @@
 
     Same class and the same setting names as the tweak's WMSettings.m, so WMAPIClient, WMPrompts and WMModels
     compile unchanged. The tweak has to hunt for its settings through a jailbreak's file system; here they are
-    one dictionary in WAStore (shared with the keyboard when there is an App Group).                        */
+    one dictionary in WAStore (shared with the keyboard when there is an App Group), and the API keys are in
+    the Keychain.                                                                                           */
 
 #import "WAShared.h"
+#import <Security/Security.h>
 
 static NSString *const kWASettingsKey = @"wa.settings";
 
@@ -32,8 +34,57 @@ static NSString *WAModelKey(WMAPIProvider p) {
     return @"claudeModel";
 }
 
+// The built-in Claude model up to 1.0.19. Anthropic retired it on 30 November 2026, so every request to it fails:
+// where it was saved, the default stands in for it.
+static NSString *const kWARetiredClaude = @"claude-sonnet-4-5-20250929";
+
+// ── the API keys ──
+// Up to 1.0.19 they sat in the settings file as plain text, and a backup of the phone that is not encrypted holds that
+// file. iOS counts an App Group as a Keychain group too, so the app and the keyboard can both open an item there, and
+// such a backup cannot. The keyboard goes first: it moves the keys once it has read back what it wrote, and notes that
+// it can. Until then, and in a copy without an App Group, they stay in the settings: a key only the app can open would
+// leave the keyboard without one. (iOS leaves the item there when the app is deleted: installed again, it has them back.)
+static NSString *const kWAMovedKey = @"wa.keysInKeychain";
+
+static NSArray<NSString *> *WAKeyNames(void) { return @[ @"claudeAPIKey", @"deepseekAPIKey", @"kimiAPIKey" ]; }
+
+static NSMutableDictionary *WAVaultItem(void) {
+    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+               (__bridge id)kSecAttrService: @"com.adarsh.wingmanapp",
+               (__bridge id)kSecAttrAccount: @"api-keys",
+               (__bridge id)kSecAttrAccessGroup: [WAStore groupID] ?: @"" } mutableCopy];
+}
+
+// nil: the Keychain did not say. No keys in it yet: an empty dictionary.
+static NSDictionary *WAVaultRead(void) {
+    NSMutableDictionary *q = WAVaultItem();
+    q[(__bridge id)kSecReturnData] = @YES;
+    CFTypeRef out = NULL;
+    OSStatus st = SecItemCopyMatching((__bridge CFDictionaryRef)q, &out);
+    NSData *d = CFBridgingRelease(out);
+    if (st == errSecItemNotFound) return @{};
+    id keys = st == errSecSuccess && d.length ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
+    return [keys isKindOfClass:[NSDictionary class]] ? keys : nil;
+}
+
+// YES once it is read back as it was written.
+static BOOL WAVaultWrite(NSDictionary *keys) {
+    NSData *d = [NSJSONSerialization dataWithJSONObject:keys options:0 error:NULL];
+    if (!d) return NO;
+    NSDictionary *what = @{ (__bridge id)kSecValueData: d,
+        (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly };
+    OSStatus st = SecItemUpdate((__bridge CFDictionaryRef)WAVaultItem(), (__bridge CFDictionaryRef)what);
+    if (st == errSecItemNotFound) {
+        NSMutableDictionary *q = WAVaultItem();
+        [q addEntriesFromDictionary:what];
+        st = SecItemAdd((__bridge CFDictionaryRef)q, NULL);
+    }
+    return st == errSecSuccess && [WAVaultRead() isEqualToDictionary:keys];
+}
+
 @implementation WMSettings {
     NSDictionary *_prefs;
+    NSDictionary *_keys;                          // the API keys in the Keychain; nil: they are in _prefs
 }
 @synthesize photoStyleExtra = _photoStyleExtra;   // transient, not stored
 
@@ -51,7 +102,26 @@ static NSString *WAModelKey(WMAPIProvider p) {
 }
 
 - (void)reload {
-    _prefs = [[WAStore defaults] dictionaryForKey:kWASettingsKey] ?: @{};
+    NSUserDefaults *ud = [WAStore defaults];
+    BOOL kb = [WAStore isExtension], moved = [ud boolForKey:kWAMovedKey];
+    _prefs = [ud dictionaryForKey:kWASettingsKey] ?: @{};
+    _keys = nil;
+    if (![WAStore isShared]) return;
+    if (!kb && !moved) return;
+    _keys = WAVaultRead();
+    if (!_keys) return;
+    NSMutableDictionary *rest = [_prefs mutableCopy], *keys = [_keys mutableCopy];
+    for (NSString *name in WAKeyNames()) {
+        if (!rest[name]) continue;
+        keys[name] = WAStr(rest[name], nil);      // ("" in the settings: that key was taken away)
+        [rest removeObjectForKey:name];
+    }
+    BOOL plain = rest.count != _prefs.count;
+    if (!plain && moved) return;                  // as it is nearly every time
+    if (!WAVaultWrite(keys)) { if (!moved) _keys = nil; return; }        // the ones in the settings are used
+    _keys = keys;
+    if (!moved) [ud setBool:YES forKey:kWAMovedKey];
+    if (plain) { _prefs = rest; [ud setObject:rest forKey:kWASettingsKey]; }     // last: from here on they are only there
 }
 
 - (NSString *)diagnostics {
@@ -67,6 +137,11 @@ static NSString *WAModelKey(WMAPIProvider p) {
 // YES when the keyboard sees the value too.
 - (BOOL)setValue:(id)value forSettingKey:(NSString *)key {
     if (!key.length) return NO;
+    if (_keys && [WAKeyNames() containsObject:key]) {                   // an API key does not go through the settings file
+        NSMutableDictionary *keys = [_keys mutableCopy];
+        keys[key] = WAStr(value, nil);
+        if (WAVaultWrite(keys)) value = nil;
+    }
     NSMutableDictionary *d = [_prefs mutableCopy] ?: [NSMutableDictionary dictionary];
     if (value) d[key] = value; else [d removeObjectForKey:key];
     [[WAStore defaults] setObject:d forKey:kWASettingsKey];
@@ -80,9 +155,11 @@ static NSString *WAModelKey(WMAPIProvider p) {
     NSInteger v = [_prefs[@"apiProvider"] integerValue];
     return (v == WMAPIProviderDeepSeek || v == WMAPIProviderKimi) ? (WMAPIProvider)v : WMAPIProviderClaude;
 }
-- (NSString *)claudeKey   { return WAStr(_prefs[@"claudeAPIKey"], @""); }
-- (NSString *)deepseekKey { return WAStr(_prefs[@"deepseekAPIKey"], @""); }
-- (NSString *)kimiKey     { return WAStr(_prefs[@"kimiAPIKey"], @""); }
+- (NSString *)_key:(NSString *)name { return WAStr(_prefs[name] ?: _keys[name], @""); }
+- (NSString *)claudeKey   { return [self _key:@"claudeAPIKey"]; }
+- (NSString *)deepseekKey { return [self _key:@"deepseekAPIKey"]; }
+- (NSString *)kimiKey     { return [self _key:@"kimiAPIKey"]; }
+- (BOOL)wa_keysInKeychain { return _keys != nil; }
 - (NSString *)soundLikeMe { return WAStr(_prefs[@"soundLikeMe"], @""); }
 - (NSString *)myCity      { return WAStr(_prefs[@"myCity"], @""); }
 - (BOOL)claudeSendsScreenshot { return YES; }      // a screenshot is all this build ever has
@@ -103,13 +180,18 @@ static NSString *WAModelKey(WMAPIProvider p) {
 - (NSString *)kimiBaseURL      { return WABase(_prefs[@"kimiBaseURL"], @"https://api.moonshot.ai/v1"); }
 - (NSString *)kimiEndpoint     { return [self.kimiBaseURL stringByAppendingString:@"/chat/completions"]; }
 
+- (NSString *)_chosenModelForProvider:(WMAPIProvider)p {
+    NSString *m = WAStr(_prefs[WAModelKey(p)], @"");
+    return (p == WMAPIProviderClaude && [m isEqualToString:kWARetiredClaude]) ? @"" : m;
+}
 - (NSString *)modelForProvider:(WMAPIProvider)p {
-    NSString *def = @"claude-sonnet-4-5-20250929";
+    NSString *def = @"claude-haiku-5-5";
     if (p == WMAPIProviderDeepSeek) def = @"deepseek-chat";
     else if (p == WMAPIProviderKimi) def = @"kimi-latest";
-    return WAStr(_prefs[WAModelKey(p)], def);
+    return WAStr([self _chosenModelForProvider:p], def);
 }
-- (BOOL)hasChosenModelForProvider:(WMAPIProvider)p { return WAStr(_prefs[WAModelKey(p)], @"").length > 0; }
+- (BOOL)hasChosenModelForProvider:(WMAPIProvider)p { return [self _chosenModelForProvider:p].length > 0; }
++ (NSString *)keyPlace { return @"in the Wingman app, under AI"; }
 - (NSString *)claudeModel   { return [self modelForProvider:WMAPIProviderClaude]; }
 - (NSString *)deepseekModel { return [self modelForProvider:WMAPIProviderDeepSeek]; }
 - (NSString *)kimiModel     { return [self modelForProvider:WMAPIProviderKimi]; }
@@ -130,6 +212,7 @@ static NSString *WAModelKey(WMAPIProvider p) {
 - (BOOL)autoDetectApps { return YES; }
 - (BOOL)autoScroll { return NO; }
 - (NSArray<NSString *> *)manualApps { return @[]; }
+- (NSArray<NSString *> *)hiddenApps { return @[]; }
 - (CGFloat)plusBubbleOpacity { return 1.0; }
 - (BOOL)plusBubbleThemed { return NO; }
 - (BOOL)bubbleOnRight { return YES; }
