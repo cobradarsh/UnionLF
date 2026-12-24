@@ -13,6 +13,7 @@ is signed on the PC anyway (a sideloaded one, such as Watusi's). It shows in tha
 | A tapped reply is copied, I paste it | It goes straight into the message box, behind what is typed there. It is never sent |
 | The bubble lies above the keyboard | It moves up out of the keyboard's way and back |
 | Settings in the tweak's own file | The Wingman app's settings and keys, through the App Group both are signed with (`WIStore.m`) |
+| Hold and scroll: a new screen is told by comparing pictures | The chat itself says where it stands, too (`mainScroll`): two pages of short messages can look alike |
 | The sheet hides under the lock screen | The sheet closes when the app is left, "Last replies" brings it back |
 
 Not in here: auto-scroll, icon themes, the list of apps, the SSH self-test.
@@ -24,12 +25,16 @@ Not in here: auto-scroll, icon themes, the list of apps, the SSH self-test.
 * No weak references to blocks. Inside WhatsApp, 1.7.8 went down on one (`WMModels.m`, October 2026).
 * The app may have its own versions of the Keychain and preference calls: use `WISecItem…` and `CFPreferences…`.
 * `Documents/Wingman.log` in the app gets counts, names and states. Never what is on the screen, never a key.
+* The cursor is noted before the sheet's window becomes key and put back before a reply goes in: iOS 26.2 moves it to the
+  end behind the sheet, iOS 27.2 does not.
 
 ## Building
 
 `.github/workflows/inapp.yml` runs on every push to `wingman-inapp`: the logic tests, `build.sh` (the library, and a
 made-up chat app for the Simulator) and `test/run.sh`, which goes through all of it: bubble, keyboard, capture, reading,
-replies from a made-up server into the box, the model list, Settings, leaving the app, the start guard.
+replies from a made-up server into the box, hold and scroll, the model list, Settings, leaving the app, the start guard.
+`inapp-syntax.yml` compiles it on Linux first (no Mac needed, under a minute). It runs on three kinds of Mac, because
+any of them is sometimes not to be had for an hour. The first text recognition in a new Simulator can take minutes.
 
 `out/Wingman.dylib` has the install name `@executable_path/Frameworks/Wingman.dylib`. It goes into the app's
 `Frameworks` folder and is added to the app's program as the **last** library, then everything is signed again.

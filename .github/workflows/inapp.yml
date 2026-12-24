@@ -20,7 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [xcode-27, macos-15-intel]      # the first has the phone's iOS; the second an older one, and is free sooner
+        # The first has the phone's iOS, the others older ones. GitHub drops a job that finds no free Mac for a quarter of
+        # an hour, and that happens to one kind while another is free at once.
+        runner: [xcode-27, macos-15-intel, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
