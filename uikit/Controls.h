@@ -10,17 +10,8 @@ static void showIndicators(UIScrollView *view, SEL cmd, void (^changes)(void)) {
     if (!CGPointEqualToPoint(before, view.contentOffset)) [view flashScrollIndicators];
 }
 
-// For a control that shows its menu as its primary action, this opens the menu.
 static void primaryAction(UIControl *control, SEL cmd) {
-    SEL open = sel_registerName("_presentMenuAtLocation:");
-    UIContextMenuInteraction *menu = control.showsMenuAsPrimaryAction ? control.contextMenuInteraction : nil;
-    if (!control.enabled) return;
-    if (menu && [menu respondsToSelector:open]) {
-        CGRect bounds = control.bounds;
-        ((void (*)(id, SEL, CGPoint))[menu methodForSelector:open])(menu, open, CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds)));
-    } else {
-        [control sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
-    }
+    if (control.enabled) [control sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
 }
 
 static BOOL prefersRTFD(NSAttributedString *string, SEL cmd, NSRange range) {

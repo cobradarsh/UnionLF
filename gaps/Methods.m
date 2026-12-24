@@ -4,6 +4,7 @@
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
 extern int64_t JSValueToInt64(JSContextRef context, JSValueRef value, JSValueRef *error);
@@ -11,6 +12,13 @@ extern int64_t JSValueToInt64(JSContextRef context, JSValueRef value, JSValueRef
 static void add(const char *class, const char *method, const char *types, id code) {
     class_addMethod(objc_getClass(class), sel_registerName(method), imp_implementationWithBlock(code), types);
 }
+/// For one that EncoreApps16 has too, but not as iOS 17 and 18 do it.
+static void replace(const char *class, const char *method, const char *types, id code) {
+    class_replaceMethod(objc_getClass(class), sel_registerName(method), imp_implementationWithBlock(code), types);
+}
+@interface UIContextMenuInteraction (Open)
+- (void)_presentMenuAtLocation:(CGPoint)place;
+@end
 
 /// The part 1 - bounce of a spring's critical damping; above it, 1 / (1 + bounce).
 static double dampingRatio(CASpringAnimation *spring) { return spring.damping / (2 * sqrt(spring.stiffness * spring.mass)); }
@@ -80,6 +88,15 @@ __attribute__((constructor)) static void install(void) {
         return (CGFloat)(ratio <= 1 ? 1 - ratio : 1 / ratio - 1);
     });
     add("NSProcessInfo", "isDeviceCertifiedFor:", "B@:@", ^BOOL(id info, id kind) { return NO; });
+
+    // The primary action of a control may be to show its menu.
+    replace("UIControl", "performPrimaryAction", "v@:", ^(UIControl *control) {
+        UIContextMenuInteraction *const menu = control.showsMenuAsPrimaryAction ? control.contextMenuInteraction : nil;
+        const CGRect bounds = control.bounds;
+        if (!control.enabled) return;
+        if ([menu respondsToSelector:@selector(_presentMenuAtLocation:)]) [menu _presentMenuAtLocation:CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds))];
+        else [control sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+    });
 
     // EncoreApps16 adds these when an app makes a rotation coordinator, and some ask without one.
     add("AVCaptureConnection", "isVideoRotationAngleSupported:", "B@:d", ^BOOL(AVCaptureConnection *connection, double angle) {

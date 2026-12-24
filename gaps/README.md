@@ -10,7 +10,8 @@ the build when any other one is missing.
 
 - Every folder in `modules/` is compiled as a Swift module of its own against Apple's SDK. `tools/names.py` then finds, for each symbol of
   it, the symbol that Apple's framework has for the same thing, and `tools/link_names.py` exports it under that name too.
-- What is not Swift is in the C and Objective-C files here: constants, C functions, classes, and newer methods of old classes.
+- What is not Swift is in the C and Objective-C files here: constants, C functions, classes, and newer methods of old classes. `Keyboard.m`
+  has two properties of the keyboard's layout guide that `EncoreApps16` only pretends to have.
 - `EncoreApps16` stays the file that apps load; it passes EncoreGaps16 on. `tools/build_deb.py` hides from it what is replaced here.
 - `stubs/` tells the compiler about types of `EncoreApps16`. Nothing of it gets into the library.
 - A default that a protocol brings along must never be answered with the call that looks it up in a type's table: it would call itself for

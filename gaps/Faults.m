@@ -108,6 +108,9 @@ static bool decidesItself(UIView *view) {
         || class_getMethodImplementation(class, whether) != class_getMethodImplementation(apple, whether);
 }
 extern id swift_unknownObjectWeakLoadStrong(void *place) __attribute__((ns_returns_retained));
+@interface UIApplication (Touches)
+- (UIEvent *)_touchesEvent;
+@end
 
 static Cover coverView(const void *points, uint64_t key, void *view) {
     Cover result = changed[viewOfUIKit].original(points, key, view);
@@ -116,9 +119,11 @@ static Cover coverView(const void *points, uint64_t key, void *view) {
     if (!own.window || !own.userInteractionEnabled || !decidesItself(own)) return result;
     const Cover content = ofContent(viewOfUIKit, points, key, view);
     const CGPoint *const places = (const CGPoint *)points + 2;      // in an array of Swift, after 32 bytes about it
+    UIApplication *const app = UIApplication.sharedApplication;
+    UIEvent *const event = [app respondsToSelector:@selector(_touchesEvent)] ? app._touchesEvent : nil;
     uint64_t taken = content.points;
     for (uint64_t left = result.points & ~taken; left; left &= left - 1) {
-        if ([own hitTest:[own convertPoint:places[__builtin_ctzll(left)] fromView:nil] withEvent:nil]) taken |= left & -left;
+        if ([own hitTest:[own convertPoint:places[__builtin_ctzll(left)] fromView:nil] withEvent:event]) taken |= left & -left;
     }
     return taken == content.points ? content : (Cover){taken, result.weight};
 }

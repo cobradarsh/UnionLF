@@ -8,7 +8,7 @@ import TipKit
 import UIKit.UIGestureRecognizerSubclass
 
 enum Page: String, CaseIterable {
-    case text, scrolling, rows, bars, tabs, sections, lists, symbols, movement, keyframes, gestures, touch, effects, controls, charts, map, tips
+    case text, scrolling, rows, bars, tabs, sections, lists, symbols, movement, keyframes, gestures, touch, keyboard, effects, controls, charts, map, tips
 
     nonisolated(unsafe) static var seen: [String: Double] = [:]     // what the page notices
     static func see(_ what: String, _ value: Double) { seen[what] = value }
@@ -27,6 +27,7 @@ enum Page: String, CaseIterable {
         case .keyframes: KeyframesPage()
         case .gestures: GesturesPage()
         case .touch: TouchPage()
+        case .keyboard: KeyboardPage()
         case .effects: EffectsPage()
         case .controls: ControlsPage()
         case .charts: ChartsPage()
@@ -545,6 +546,87 @@ struct TouchPage: View {
                 report("     \(name): \(what)" + (still.isEmpty ? "" : ", still pressed: " + still.joined(separator: ", ")))
             }
             report("     the button whose long press comes and goes appeared \(Self.appeared) times")
+        }
+    }
+}
+
+/// Two views as large as the window, each with a box on its guide for the keyboard; the one's guide leaves out the safe area. Between them a list
+/// that takes the keyboard along.
+private final class Boxes: UIView {
+    let field = UITextField(), free = UIView(), usual = UIView(), list = UIScrollView()
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: 430, height: 932))
+        let views: [(UIView, UIColor, CGFloat)] = [(usual, .systemGray4, 220), (free, .systemOrange, 20)]
+        for (view, color, x) in views {
+            view.frame = bounds
+            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            if view === free { free.keyboardLayoutGuide.usesBottomSafeArea = false }
+            addSubview(view)
+            let box = UIView()
+            box.backgroundColor = color
+            box.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(box)
+            NSLayoutConstraint.activate([box.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: x), box.widthAnchor.constraint(equalToConstant: 180),
+                                         box.heightAnchor.constraint(equalToConstant: 50), box.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)])
+        }
+        list.frame = bounds
+        list.contentSize = CGSize(width: 430, height: 3000)
+        list.keyboardDismissMode = .interactive
+        free.insertSubview(list, at: 0)
+        field.frame = CGRect(x: 20, y: 80, width: 200, height: 40)
+        field.borderStyle = .roundedRect
+        field.autocorrectionType = .no
+        addSubview(field)
+    }
+    required init?(coder: NSCoder) { return nil }
+    /// How far above the window's lower edge the guides of both views end.
+    var ends: [CGFloat] {
+        layoutIfNeeded()
+        return [free, usual].map { view in (window?.bounds.height ?? 0) - view.convert(CGPoint(x: 0, y: view.keyboardLayoutGuide.layoutFrame.minY), to: nil).y }
+    }
+}
+private struct Boxed: UIViewRepresentable {
+    func makeUIView(context: Context) -> Boxes { Boxes() }
+    func updateUIView(_ view: Boxes, context: Context) {}
+}
+struct KeyboardPage: View {
+    var body: some View {
+        Boxed().ignoresSafeArea().task {
+            defer { Page.see("done", 1) }
+            await rest(0.5)
+            guard let boxes = shown(Boxes.self), let window = boxes.window else { return }
+            let safe = window.safeAreaInsets.bottom, file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("touch.txt")
+            @MainActor func verdict(_ step: String, _ free: CGFloat, _ usual: CGFloat) {
+                let ends = boxes.ends
+                report((abs(ends[0] - free) < 1 && abs(ends[1] - usual) < 1 ? "ok  " : "FAIL") + " the keyboard's guide, \(step): \(ends), not \([free, usual])")
+            }
+            /// The most a finger takes the keyboard down that drags to 40 points above it.
+            @MainActor func drag(_ number: Int, _ height: CGFloat) async -> CGFloat {
+                try? "k\(number) 215 300 300 24 215 \(Double(window.bounds.height - height) - 40) 500\n".write(to: file, atomically: true, encoding: .utf8)
+                var least = height
+                for _ in 0..<50 { await rest(0.04); least = min(least, boxes.ends[0]) }
+                try? FileManager.default.removeItem(at: file)
+                return height - least
+            }
+            verdict("away", 0, safe)
+            boxes.field.becomeFirstResponder(); await rest(1.2)
+            let height = boxes.ends[1]
+            report((height > 200 ? "ok  " : "FAIL") + " the keyboard is \(height) high")
+            verdict("shown", height, height)
+            let without = await drag(1, height); await rest(0.4)
+            boxes.free.keyboardLayoutGuide.keyboardDismissPadding = 60
+            let with = await drag(2, height); await rest(0.4)
+            report("     a finger that drags to 40 above the keyboard takes it down by \(without), with 60 more \(with)")
+            verdict("after the drag", height, height)
+            boxes.field.resignFirstResponder(); await rest(0.8)
+            verdict("away again", 0, safe)
+            boxes.free.removeFromSuperview(); await rest(0.1); boxes.insertSubview(boxes.free, at: 1); await rest(0.1)
+            verdict("in the window again", 0, safe)
+            boxes.free.keyboardLayoutGuide.usesBottomSafeArea = true
+            verdict("with the safe area", safe, safe)
+            boxes.free.keyboardLayoutGuide.usesBottomSafeArea = false
+            boxes.usual.keyboardLayoutGuide.usesBottomSafeArea = false
+            verdict("both without", 0, 0)
         }
     }
 }
