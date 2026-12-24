@@ -51,7 +51,7 @@ extension Int: Named { static var name: String { "Int" } }
 extension String: Named { static var name: String { "String" } }
 struct Tup<each T> { let all: (repeat each T) }
 extension Tup: Named where repeat each T: Named {
-    static var name: String { var text = ""; repeat text += (each T).name + ";"; return text }
+    static var name: String { var text = ""; for part in repeat (each T).self { text += part.name + ";" }; return text }
 }
 extension Tup: Equatable where repeat each T: Equatable {
     static func == (a: Self, b: Self) -> Bool {
