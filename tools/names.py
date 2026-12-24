@@ -22,8 +22,8 @@ def exported(path):
     return set(subprocess.check_output(['nm', '-gjU', str(path)], text=True, stderr=subprocess.DEVNULL).split())
 
 
-def in_sdk(sdk, folders=('System/Library/Frameworks', 'usr/lib')):
-    """All Swift names in the SDK's lists."""
+def in_sdk(sdk, folders=('System/Library/Frameworks', 'System/Cryptexes/OS/System/Library/Frameworks', 'usr/lib')):
+    """All Swift names in the SDK's lists. What Safari is made of is in the second folder; the first only refers to it."""
     names = set()
     for folder in folders:
         for path in sorted((Path(sdk) / folder).rglob('*.tbd')):

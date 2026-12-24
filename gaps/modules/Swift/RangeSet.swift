@@ -908,3 +908,20 @@ extension Collection {
     return self[inversion]
   }
 }
+
+extension MutableCollection {
+  /// Not Swift's source: that moves the elements in place, this takes them out and puts them back in order.
+  @discardableResult
+  public mutating func moveSubranges(_ subranges: RangeSet<Index>, to insertionPoint: Index) -> Range<Index> {
+    var parts: [[Element]] = [[], [], []], bounds = [startIndex], place = startIndex
+    for index in indices { parts[subranges.contains(index) ? 1 : index < insertionPoint ? 0 : 2].append(self[index]) }
+    for part in parts {
+      for element in part {
+        self[place] = element
+        formIndex(after: &place)
+      }
+      bounds.append(place)
+    }
+    return bounds[1]..<bounds[2]
+  }
+}

@@ -36,9 +36,8 @@ private func bytes(_ hexadecimal: String) -> Data {
 struct AddedCheck {
     let report: (String) -> Void
     func check(_ what: String, _ good: Bool, _ seen: Any = "") { report((good ? "ok  " : "FAIL") + " \(what)" + ("\(seen)" == "" ? "" : ": \(seen)")) }
-    /// Says what comes before it runs, so that the report shows where a crash was.
     @MainActor func step(_ name: String, _ run: () async throws -> Void) async {
-        report("     \(name) ...")
+        guard Steps.begin(name) else { return }
         do { try await run() } catch { report("FAIL \(name): \(error)") }
     }
 

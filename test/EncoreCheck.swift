@@ -1,13 +1,13 @@
 // Shows on a phone that an adapted app opens and that its screen follows its data. It needs iOS 18: it uses the Observation and
-// Synchronization libraries and SwiftUI parts that iOS 16 does not have. The results go to Documents/report.txt, a picture of its
-// screen to Documents/screen.png.
+// Synchronization libraries and SwiftUI parts that iOS 16 does not have. The results go to Documents/report.txt, pictures of its screens
+// next to it. When a step ends the app, the report ends with the step's name: opened again, the app goes on with the step after it.
 import MachO
 import Observation
 import SwiftUI
 import Synchronization
 import Translation
 
-private let lines = Mutex<[String]>([])
+private let lines = Mutex(((try? String(contentsOf: .documentsDirectory.appending(path: "report.txt"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init))
 private let start = Date()
 
 private func report(_ line: String) {
@@ -18,16 +18,29 @@ private func report(_ line: String) {
     try? text.write(to: .documentsDirectory.appending(path: "report.txt"), atomically: true, encoding: .utf8)
 }
 
+/// The steps that were begun, in earlier starts too.
+@MainActor enum Steps {
+    private static let file = URL.documentsDirectory.appending(path: "steps.txt")
+    private static var begun = Set(((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init))
+    /// Whether the step is still to be done.
+    static func begin(_ name: String) -> Bool {
+        guard begun.insert(name).inserted else { return false }
+        try? begun.sorted().joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        report("     \(name) ...")
+        return true
+    }
+}
+
 @MainActor private enum Seen {
     static var runs = [String: Int](), shown = [String: Int]()
     static func body(_ view: String, _ value: Int) { runs[view, default: 0] += 1; shown[view] = value }
 }
 
-@MainActor private func takePicture() {
+@MainActor private func takePicture(_ name: String) {
     guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return report("no window") }
-    let png = UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
-    try? png.write(to: .documentsDirectory.appending(path: "screen.png"))
-    report("picture taken")
+    let size = CGSize(width: window.bounds.width / 2, height: window.bounds.height / 2)
+    let png = UIGraphicsImageRenderer(size: size).pngData { _ in window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: false) }
+    try? png.write(to: .documentsDirectory.appending(path: name + ".png"))
 }
 
 @Observable final class Counter {
@@ -128,11 +141,26 @@ struct Screen: View {
     private func check() async {
         let images = (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { URL(filePath: String(cString: $0)).lastPathComponent } }
         report("screen shown on iOS \(UIDevice.current.systemVersion), libraries: \(images.filter { $0.hasPrefix("Encore") || $0.contains("ellekit") }.joined(separator: ", "))")
-        checkFunctions()
-        checkPackNames(report)
-        checkMethods(report)
+        if Steps.begin("shapes") { checkFunctions() }
+        if Steps.begin("packs") { checkPackNames(report) }
+        if Steps.begin("methods") { checkMethods(report) }
         await AddedCheck(report: report).all()
         await AddedCheck(report: report).services()
+        if Steps.begin("changes") { await changes() }
+        if Steps.begin("the photo picker") {
+            picker = true; await pause(1.5)
+            let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+            report((window?.rootViewController?.presentedViewController == nil ? "FAIL" : "ok  ") + " the photo picker opens")
+            picker = false; await pause(1)
+        }
+        if Steps.begin("sign-in") {
+            report("a sign-in that ends at an address of the app: " + (await SignIn().run(host: "example.com", seconds: 8)))
+            report("a sign-in that ends at an address of others: " + (await SignIn().run(host: "www.iana.org", seconds: 4)))
+        }
+        await showPages()
+        report("finished")
+    }
+    private func changes() async {
         await pause(0.5); plain += 1; await pause(0.5); verdict("a plain change")
         counter.value += 1; await pause(0.5); verdict("one change")
         for _ in 1...20 { counter.value += 1; await pause(0.02) }
@@ -142,21 +170,12 @@ struct Screen: View {
         await Task.detached { [counter] in counter.value += 1 }.value
         await pause(0.5); verdict("a change off the main thread")
         await pause(1.5); verdict("at rest")
-        takePicture()
-        picker = true; await pause(1.5)
-        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        report((window?.rootViewController?.presentedViewController == nil ? "FAIL" : "ok  ") + " the photo picker opens")
-        picker = false; await pause(1)
-        report("a sign-in that ends at an address of the app: " + (await SignIn().run(host: "example.com", seconds: 8)))
-        report("a sign-in that ends at an address of others: " + (await SignIn().run(host: "www.iana.org", seconds: 4)))
-        await showPages()
-        report("finished")
+        takePicture("screen")
     }
     private func showPages() async {
-        let sheet = ContactSheet()
-        for next in Page.allCases {
-            report("     page \(next.rawValue) ..."); page = next
-            await pause(next == .movement || next == .scrolling ? 1.6 : 1); sheet.add()
+        for next in Page.allCases where Steps.begin("page \(next.rawValue)") {
+            page = next
+            await pause(next == .movement || next == .scrolling ? 1.6 : 1); takePicture("page-" + next.rawValue)
         }
         page = nil; await pause(0.3)
         report("     seen: " + Page.seen.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.formatted(.number.precision(.fractionLength(0...1))))" }.joined(separator: ", "))

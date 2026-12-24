@@ -83,3 +83,4 @@ xcrun clang -arch arm64 -isysroot "$sdk" -miphoneos-version-min=16.0 -dynamiclib
     "$work"/objects/*.o "$work"/{markers,tables}.o "$work"/names/*.o -lswift{Core,Network,UIKit,CoreGraphics,HealthKit,PhotosUI} -lobjc -lc++ -lc++abi -licucore "${frameworks[@]}" \
     "$work/EncoreApps16.tbd" -weak_library "$work/Newer.tbd" -Wl,-dead_strip -Wl,-exported_symbols_list,"$work/exports.txt" -Wl,-alias_list,"$work/aliases.txt" -o "$out"
 python3 "$root/tools/module_names.py" "$out"
+xcrun --sdk macosx clang++ -std=c++20 -O1 -Wall -Werror "$root"/{tools/adapt_variadic,patcher/variadic}.cpp -o "$work/adapt_variadic" && "$work/adapt_variadic" "$out"

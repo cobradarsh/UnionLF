@@ -1,5 +1,6 @@
 // Methods of iOS 17 and 18 that neither iOS 16 nor EncoreApps16 has. They are added when the library is loaded, and only to classes that
 // the app has loaded itself, so that this library needs none of their frameworks.
+#import <AVFoundation/AVFoundation.h>
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <QuartzCore/QuartzCore.h>
@@ -13,6 +14,28 @@ static void add(const char *class, const char *method, const char *types, id cod
 
 /// The part 1 - bounce of a spring's critical damping; above it, 1 / (1 + bounce).
 static double dampingRatio(CASpringAnimation *spring) { return spring.damping / (2 * sqrt(spring.stiffness * spring.mass)); }
+
+/// The camera's picture as the sensor sees it is at 0 degrees: with the phone's top to the left in front, to the right at the back.
+static BOOL isFront(AVCaptureConnection *connection) { return connection.inputPorts.firstObject.sourceDevicePosition == AVCaptureDevicePositionFront; }
+static double angleOf(AVCaptureConnection *connection) {
+    switch (connection.videoOrientation) {
+    case AVCaptureVideoOrientationPortrait: return 90;
+    case AVCaptureVideoOrientationPortraitUpsideDown: return 270;
+    case AVCaptureVideoOrientationLandscapeRight: return isFront(connection) ? 180 : 0;
+    case AVCaptureVideoOrientationLandscapeLeft: return isFront(connection) ? 0 : 180;
+    }
+    return 0;
+}
+static void turn(AVCaptureConnection *connection, double angle) {
+    if (!connection.supportsVideoOrientation) return;
+    const BOOL front = isFront(connection);
+    switch ((int)(fmod(fmod(angle, 360) + 360, 360) / 90 + 0.5) % 4) {
+    case 0: connection.videoOrientation = front ? AVCaptureVideoOrientationLandscapeLeft : AVCaptureVideoOrientationLandscapeRight; break;
+    case 1: connection.videoOrientation = AVCaptureVideoOrientationPortrait; break;
+    case 2: connection.videoOrientation = front ? AVCaptureVideoOrientationLandscapeRight : AVCaptureVideoOrientationLandscapeLeft; break;
+    case 3: connection.videoOrientation = AVCaptureVideoOrientationPortraitUpsideDown; break;
+    }
+}
 
 typedef struct { BOOL advanced; NSInteger level; } Ducking;      // AVAudioVoiceProcessingOtherAudioDuckingConfiguration
 #define DUCKING "{AVAudioVoiceProcessingOtherAudioDuckingConfiguration=Bq}"
@@ -57,6 +80,14 @@ __attribute__((constructor)) static void install(void) {
         return (CGFloat)(ratio <= 1 ? 1 - ratio : 1 / ratio - 1);
     });
     add("NSProcessInfo", "isDeviceCertifiedFor:", "B@:@", ^BOOL(id info, id kind) { return NO; });
+
+    // EncoreApps16 adds these when an app makes a rotation coordinator, and some ask without one.
+    add("AVCaptureConnection", "isVideoRotationAngleSupported:", "B@:d", ^BOOL(AVCaptureConnection *connection, double angle) {
+        return connection.supportsVideoOrientation && fmod(angle, 90) == 0;
+    });
+    add("AVCaptureConnection", "videoRotationAngle", "d@:", ^(AVCaptureConnection *connection) { return angleOf(connection); });
+    add("AVCaptureConnection", "setVideoRotationAngle:", "v@:d", ^(AVCaptureConnection *connection, double angle) { turn(connection, angle); });
+    add("AVCaptureDevice", "displayVideoZoomFactorMultiplier", "d@:", ^(id camera) { return 1.0; });
 
     // While a call is on, iOS 16 always makes other sounds as quiet as it does by default.
     static char ducking, magic;

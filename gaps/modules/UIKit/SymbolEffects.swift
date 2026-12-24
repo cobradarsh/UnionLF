@@ -27,6 +27,10 @@ extension UIImageView {
         }
     }
 
+    public func removeAllSymbolEffects(options: Encore_Symbols.SymbolEffectOptions = .default, animated: Bool = true) {
+        for key in layer.animationKeys() ?? [] where key.hasPrefix("encore.") { layer.removeAnimation(forKey: key) }
+    }
+
     private func encoreShow(_ effect: any Encore_Symbols.SymbolEffect, _ options: Encore_Symbols.SymbolEffectOptions, _ animated: Bool, _ completion: UISymbolEffectCompletion?) {
         let kind = effect.configuration.encoreKind, down = effect.configuration.encoreDown
         let path: String, values: [Double], duration: Double

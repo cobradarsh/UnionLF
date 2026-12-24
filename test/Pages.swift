@@ -1,5 +1,4 @@
-// Screens with the SwiftUI parts, charts, maps and symbols in gaps/. Each is shown for a moment; a small picture of each goes to
-// Documents/pages.png.
+// Screens with the SwiftUI parts, charts, maps and symbols in gaps/. Each is shown for a moment, and a picture is taken of it.
 import Charts
 import MapKit
 import AVKit
@@ -31,24 +30,6 @@ enum Page: String, CaseIterable {
 }
 
 @MainActor private func rest(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
-
-/// Puts small pictures of the window next to each other.
-@MainActor final class ContactSheet {
-    private var pictures: [UIImage] = []
-    private let size = CGSize(width: 215, height: 466)
-    func add() {
-        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
-        pictures.append(UIGraphicsImageRenderer(size: size).image { _ in window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: false) })
-        let form = UIGraphicsImageRendererFormat(); form.scale = 1
-        let columns = 6, rows = (pictures.count + columns - 1) / columns
-        let sheet = UIGraphicsImageRenderer(size: CGSize(width: size.width * Double(columns), height: size.height * Double(rows)), format: form).pngData { _ in
-            for (number, picture) in pictures.enumerated() {
-                picture.draw(in: CGRect(origin: CGPoint(x: Double(number % columns) * size.width, y: Double(number / columns) * size.height), size: size).insetBy(dx: 2, dy: 2))
-            }
-        }
-        try? sheet.write(to: .documentsDirectory.appending(path: "pages.png"))
-    }
-}
 
 struct Plainly: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
