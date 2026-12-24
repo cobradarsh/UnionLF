@@ -9,6 +9,7 @@
 //    encore_resolve_type_name, which knows one type of AppIntents. install() puts the one below in its place, and
 //    appIntentsSpecification() keeps that type (the original also misses an argument and would write to address 0).
 //  * install() also starts EncoreApps16's own support for instantiating such types (Encore's packs.cpp), see there.
+//  * getOpaqueTypeMetadata() finds the types behind `some P` in a variadic context.
 //  * swift_getWitnessTable copies packs of witness tables that a caller has on its stack.
 //  * ElleKit is the copy next to this library.
 //
@@ -799,6 +800,34 @@ const WitnessTable *conformsToProtocol(const Metadata *type, const void *protoco
   return reinterpret_cast<const WitnessTable *>(swift_allocateWitnessTablePack(tables.data(), tables.size()));
 }
 
+// ------------------------------------------------------------------------------------------------- opaque types
+
+// What `some View` stands for in a variadic type or function, and its conformance to View. iOS 16 expects their names right
+// behind the generic requirements, where Swift 5.9 puts the shapes of the packs.
+SWIFT_CC(swift) MetadataResponse (*originalGetOpaqueTypeMetadata)(MetadataRequest, const void *const *, const void *, unsigned);
+
+SWIFT_CC(swift) MetadataResponse getOpaqueTypeMetadata(MetadataRequest request, const void *const *arguments,
+                                                       const void *descriptor, unsigned index) {
+  auto opaque = static_cast<const OpaqueTypeDescriptor *>(descriptor);
+  if (!opaque || !opaque->isGeneric() || !opaque->getGenericContextHeader().Flags.getIntValue())
+    return originalGetOpaqueTypeMetadata(request, arguments, descriptor, index);
+  StringRef name = opaque->getUnderlyingTypeArgument(index);
+  if (name.size() == 6 && name[0] == '\xff' && name[1] == 9) {     // a function that returns it: a witness table's always is one
+    int32_t offset;
+    memcpy(&offset, name.data() + 2, sizeof offset);
+    auto accessor = (const Metadata *(*)(const void *const *))(name.data() + 2 + offset);
+    return MetadataResponse{accessor(arguments), MetadataState::Complete};
+  }
+  PackContextSubstitution context;
+  context.setup(opaque, arguments);
+  auto type = decodeName(name, context, arguments);
+  if (!type.isError() && type.getType().isMetadata()) return swift_checkMetadataState(request, type.getType().getMetadata());
+  char *reason = type.isError() ? type.getError()->copyErrorString() : nullptr;
+  os_log_error(OS_LOG_DEFAULT, "encore: cannot resolve opaque type %u: %{public}s", index, reason ? reason : "a pack");
+  if (reason) type.getError()->freeErrorString(reason);
+  return MetadataResponse{nullptr, MetadataState::Complete};
+}
+
 } // namespace
 
 struct encore_type_lookup {   // TypeLookupErrorOr<TypeInfo> as iOS 16 returns it
@@ -919,18 +948,20 @@ __attribute__((constructor)) void install() {
   void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD);
   void *conforms = core ? dlsym(core, "swift_conformsToProtocol") : nullptr;
   void *generic = core ? behindEntry(dlsym(core, "swift_getGenericMetadata")) : nullptr;
+  void *opaque = core ? dlsym(core, "swift_getOpaqueTypeMetadata") : nullptr;    // swift_getOpaqueTypeConformance calls it too
   void *ellekit = dlopen("@loader_path/libellekit.dylib", RTLD_LAZY);
   auto hook = ellekit ? (void (*)(void *, void *, void **))dlsym(ellekit, "MSHookFunction") : nullptr;
   Official official;
-  if (!hook || !conforms || !generic || !official.reader || !official.generic || !official.originalGeneric) {
-    os_log_error(OS_LOG_DEFAULT, "encore: variadic types stay unresolved (ElleKit %d, runtime %d %d, EncoreApps16 %d %d %d)", !!hook,
-                 !!conforms, !!generic, !!official.reader, !!official.generic, !!official.originalGeneric);
+  if (!hook || !conforms || !generic || !opaque || !official.reader || !official.generic || !official.originalGeneric) {
+    os_log_error(OS_LOG_DEFAULT, "encore: variadic types stay unresolved (ElleKit %d, runtime %d %d %d, EncoreApps16 %d %d %d)", !!hook,
+                 !!conforms, !!generic, !!opaque, !!official.reader, !!official.generic, !!official.originalGeneric);
     return;
   }
   // EncoreApps16 would do the first itself, but it only knows ElleKit's place on jailbreaks that change /usr/lib.
   hook(generic, official.generic, (void **)official.originalGeneric);
   hook(official.reader, (void *)resolveTypeName, nullptr);
   hook(conforms, (void *)conformsToProtocol, (void **)&originalConformsToProtocol);
+  hook(opaque, (void *)getOpaqueTypeMetadata, (void **)&originalGetOpaqueTypeMetadata);
 }
 
 } // namespace
