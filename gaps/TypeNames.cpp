@@ -65,7 +65,7 @@ void swift::fatalError(uint32_t, const char *format, ...) {
   abort();
 }
 
-// Used by Metadata.h, internal to libswiftCore too. As in Encore's shims/missing/runtime/VariadicGenerics.cpp.
+// These two are used by Metadata.h and internal to libswiftCore too. The first is as in Encore's shims/missing/runtime/VariadicGenerics.cpp.
 int32_t swift::getResilientImmediateMembersOffset(const ClassDescriptor *description) {
   auto &storedBounds = *description->ResilientMetadataBounds.get();
   ptrdiff_t result;
@@ -73,6 +73,14 @@ int32_t swift::getResilientImmediateMembersOffset(const ClassDescriptor *descrip
   // Not computed yet: the class's metadata accessor fills the bounds.
   if (!description->isGeneric()) (void)description->getAccessFunction()(MetadataState::Abstract);
   if (storedBounds.tryGetImmediateMembersOffset(result)) return result / sizeof(void *);
+  __builtin_trap();
+}
+
+ClassMetadataBounds swift::getResilientMetadataBounds(const ClassDescriptor *description) {
+  auto &storedBounds = *description->ResilientMetadataBounds.get();
+  ClassMetadataBounds bounds;
+  if (!storedBounds.tryGet(bounds) && !description->isGeneric()) (void)description->getAccessFunction()(MetadataState::Abstract);
+  if (storedBounds.tryGet(bounds)) return bounds;
   __builtin_trap();
 }
 
