@@ -17,7 +17,12 @@ on:
 
 jobs:
   build:
-    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-15-intel]      # the first has the phone's iOS; the second an older one, and is free sooner
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -37,7 +42,7 @@ jobs:
       - name: Upload the library
         uses: actions/upload-artifact@v4
         with:
-          name: wingman-inapp
+          name: wingman-inapp-${{ matrix.runner }}
           path: |
             inapp/out/Wingman.dylib
             inapp/out/dsym
@@ -49,6 +54,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wingman-inapp-lab
+          name: wingman-inapp-lab-${{ matrix.runner }}
           path: inapp/out/lab
           if-no-files-found: ignore
