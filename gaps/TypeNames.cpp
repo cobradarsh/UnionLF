@@ -1014,8 +1014,8 @@ const WitnessTable *encoreGetWitnessTable(const ProtocolConformanceDescriptor *c
 
 // The last step of making a generic class. iOS 16 looks for a class's tables of methods and overrides right behind the generic
 // requirements, where a variadic class has the shapes of its packs. It leaves the methods out if they are said to be static;
-// this puts them in, as initClassVTable and copySuperclassMetadataToSubclass of the current runtime do. (A class that is not
-// variadic but inherits from one would need the same.)
+// this puts them in, as initClassVTable and copySuperclassMetadataToSubclass of the current runtime do. (Swift lets
+// no class inherit from a variadic one.)
 __attribute__((visibility("default"))) SWIFT_CC(swift) MetadataDependency
 encoreInitClassMetadata(ClassMetadata *type, ClassLayoutFlags flags, size_t fields, const TypeLayout *const *fieldTypes, size_t *fieldOffsets)
     __asm__("_swift_initClassMetadata2");
