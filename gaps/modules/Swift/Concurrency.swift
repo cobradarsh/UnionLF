@@ -72,3 +72,15 @@ extension AsyncDropFirstSequence.Iterator {
         do { return try await following(&self) } catch { throw same(error, as: AsyncDropFirstSequence<Base>.Failure.self) }
     }
 }
+// EncoreApps16 has these two as well, but as functions that throw any error. Those that say which one they throw put it into a place that the
+// caller gives them, and that is where apps look: they took what happened to be there for the error.
+extension AsyncThrowingStream.Iterator {
+    public mutating func next(isolation actor: isolated (any Actor)?) async throws(Failure) -> Element? {
+        do { return try await following(&self) } catch { throw same(error, as: Failure.self) }
+    }
+}
+extension ThrowingTaskGroup.Iterator {
+    public mutating func next(isolation actor: isolated (any Actor)?) async throws(Failure) -> ChildTaskResult? {
+        do { return try await following(&self) } catch { throw same(error, as: Failure.self) }
+    }
+}

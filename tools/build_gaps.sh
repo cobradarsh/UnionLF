@@ -57,10 +57,12 @@ done
 start Functions compile EncoreGaps16 EncoreGaps16 "$root/gaps/Functions.swift" -emit-object -o "$work/objects/Functions.o"
 # modules: what is missing in the framework that the folder is named after. While it is compiled, the module is called Encore<name> in
 # symbols, or the compiler would take our functions for Xcode's. tools/link_names.py gives them Apple's names, tools/module_names.py the module.
+# NewerUI is not one of Apple's: its types stay beside those of iOS 16's SwiftUI (names.OWN_TYPES).
 module() {      # <folder>: "Charts+Content" is a part of Charts that cannot be compiled with the rest, because it needs a stub of Charts
-    local extra name=${1/+/_}
+    local extra name=${1/+/_} symbols=Encore${1%%+*}
+    [ "$1" != NewerUI ] || symbols=$1
     extra=(); [ "$1" != Swift ] || extra=(-Xfrontend -enable-builtin-module)
-    compile "Encore_$name" "Encore${1%%+*}" "$root/gaps/modules/$1"/*.swift -emit-module -emit-module-path "$work/Encore_$name.swiftmodule" -emit-object -o "$work/objects/$name.o" \
+    compile "Encore_$name" "$symbols" "$root/gaps/modules/$1"/*.swift -emit-module -emit-module-path "$work/Encore_$name.swiftmodule" -emit-object -o "$work/objects/$name.o" \
         ${extra[@]+"${extra[@]}"}
 }
 first=(Foundation Symbols)       # others use these

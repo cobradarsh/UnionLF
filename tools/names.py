@@ -9,12 +9,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # EncoreApps16's helper modules, where some of Apple's types are: in front of a type or at the end, where a conformance is from
-MODULES = {re.compile(r'\bEncore(?:Views|SwiftUIMissing|Coord|SwiftUI27|Transitions|UnitCurve|LazyState|BindingSupport|TraitBridge|X)(?=\.|$)'): 'SwiftUI',
+MODULES = {re.compile(r'\b(?:Encore(?:Views|SwiftUIMissing|Coord|SwiftUI27|Transitions|UnitCurve|LazyState|BindingSupport|TraitBridge)|NewerUI)(?=\.|$)'): 'SwiftUI',
            re.compile(r'\bEncoreIntents(?=\.|$)'): 'AppIntents'}
 
 # Types that iOS 16 has in an older form and we have beside it, in a module of another name: encore-patch makes apps ask for ours
 # (kOwnTypes in patcher/rewrite.cpp).
-OWN_TYPES = {'_$s7SwiftUI7SectionV': '_$s7EncoreX7SectionV'}
+OWN_TYPES = {'_$s7SwiftUI7SectionV': '_$s7NewerUI7SectionV'}
 
 
 def wanted():

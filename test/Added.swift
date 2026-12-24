@@ -10,6 +10,7 @@ import TipKit
 
 private struct Item { var value: Int; var name: String }
 private struct Stored<Value: Codable>: Codable { var value: Value? }
+private struct Broken: Error { let number: Int }
 
 struct ExampleTip: Tip {
     @Parameter static var ready: Bool = false
@@ -126,6 +127,21 @@ struct AddedCheck {
         var seen: [Int] = []
         for await number in numbers.dropFirst(2) { seen.append(number) }
         check("dropFirst", seen == [3, 4, 5], seen)
+        // The error of a stream or a group has to arrive as it was thrown.
+        seen = []
+        do {
+            for try await number in AsyncThrowingStream<Int, any Error> { $0.yield(1); $0.finish(throwing: Broken(number: 7)) } { seen.append(number) }
+        } catch { seen.append((error as? Broken)?.number ?? -1) }
+        check("a stream's error", seen == [1, 7], seen)
+        seen = []
+        do {
+            try await withThrowingTaskGroup(of: Int.self) { group in
+                group.addTask { 2 }
+                group.addTask { try await Task.sleep(for: .milliseconds(100)); throw Broken(number: 8) }
+                for try await number in group { seen.append(number) }
+            }
+        } catch { seen.append((error as? Broken)?.number ?? -1) }
+        check("a group's error", seen == [2, 8], seen)
         let answer = await withTaskExecutorPreference(globalConcurrentExecutor) { 7 }
         check("executor preference", answer == 7)
     }

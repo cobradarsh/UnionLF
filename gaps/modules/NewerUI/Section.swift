@@ -1,6 +1,7 @@
 // SwiftUI's Section as apps have it that were built with Xcode 26. Since iOS 17 a section knows whether it is open, and these apps put
 // sections together by themselves, with this fourth value: they stop if the type has room for three as on iOS 16. encore-patch lets apps ask
-// for this type (kOwnTypes in patcher/rewrite.cpp). It is called EncoreX.Section, since iOS 16's is needed to show it.
+// for this type (kOwnTypes in patcher/rewrite.cpp). It is called NewerUI.Section, since iOS 16's is needed to show it. The name of the module
+// matters: Swift abbreviates words that come again in a name by their number, and like "SwiftUI" it has seven letters in two words.
 import SwiftUI
 import SwiftUIStub
 

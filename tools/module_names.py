@@ -2,7 +2,7 @@
 """Give the modules in EncoreGaps16 Apple's names: module_names.py <EncoreGaps16.dylib, before it is stripped>
 
 Types are also looked up by name while an app runs, and the name of a type starts with its module. In the library ours are called
-EncoreSwiftUI and so on (tools/build_gaps.sh): here each module's description gets the name without "Encore". EncoreX keeps its own: what is
+EncoreSwiftUI and so on (tools/build_gaps.sh): here each module's description gets the name without "Encore". NewerUI keeps its name: what is
 in it is there beside Apple's (names.OWN_TYPES).
 """
 import re
@@ -41,7 +41,7 @@ def main():
 
     for line in subprocess.check_output(['nm', path], text=True).splitlines():
         match = re.fullmatch(r'([0-9a-f]+) \w (_\$s\d+Encore\w+MXM)', line)
-        if not match or match[2] in ('_$s12EncoreGaps16MXM', '_$s7EncoreXMXM'):
+        if not match or match[2] == '_$s12EncoreGaps16MXM':
             continue
         described = int(match[1], 16)
         flags, _, distance = struct.unpack_from('<IIi', data, place(described))
@@ -52,8 +52,8 @@ def main():
             raise SystemExit('%s is not described as expected: %s' % (match[2], name))
         data[at:at + len(name)] = new.encode().ljust(len(name), b'\0')
         names.append(new)
-    if typed - set(names) - {'X'}:
-        raise SystemExit('not renamed: %s' % ', '.join(sorted(typed - set(names) - {'X'})))
+    if typed - set(names) - {'NewerUI'}:
+        raise SystemExit('not renamed: %s' % ', '.join(sorted(typed - set(names) - {'NewerUI'})))
     open(path, 'wb').write(data)
     print('%d modules renamed:' % len(names), *sorted(names))
 

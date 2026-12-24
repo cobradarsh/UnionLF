@@ -79,7 +79,7 @@ const std::map<std::string, std::string> kRenamed = {
 // Types that iOS 16 has in an older form, and the compat library beside it under another name: how their names start, and how they start
 // there (as long, since they are changed in place). An image gets all of such a type there or nothing.
 const std::map<std::string, std::string> kOwnTypes = {
-    {"_$s7SwiftUI7SectionV", "_$s7EncoreX7SectionV"},        // four values instead of three (gaps/modules/X/Section.swift)
+    {"_$s7SwiftUI7SectionV", "_$s7NewerUI7SectionV"},        // four values instead of three (gaps/modules/NewerUI/Section.swift)
 };
 
 // swift-perception as a framework: it has to choose Observation like the app, which was built for iOS 17 without asking.

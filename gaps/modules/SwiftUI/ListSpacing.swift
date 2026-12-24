@@ -13,7 +13,7 @@ public struct ListSectionSpacingTraitKey: _ViewTraitKey {
 private struct ListSectionSpacingKey: EnvironmentKey { static let defaultValue: ListSectionSpacing? = nil }
 
 extension EnvironmentValues {
-    /// iOS 16's plain lists read _plainListSectionSpacing themselves, and so do our sections (gaps/modules/X/Section.swift).
+    /// iOS 16's plain lists read _plainListSectionSpacing themselves, and so do our sections (gaps/modules/NewerUI/Section.swift).
     public var listSectionSpacing: ListSectionSpacing? {
         get { self[ListSectionSpacingKey.self] }
         set { self[ListSectionSpacingKey.self] = newValue; _plainListSectionSpacing = newValue?.value }
