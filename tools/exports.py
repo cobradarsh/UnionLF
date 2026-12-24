@@ -115,17 +115,17 @@ def build(names):
 
 
 def write(data, names):
-    """The file with this table. The signature is cut off: it has to be signed again (ldid)."""
+    """The file with this table in front of its strings, which have to stay the last thing in it for ldid. It has to be signed again."""
     data = bytearray(data)
-    signature = next(at for command, _, at in commands(data) if command == SIGNATURE)
-    start = struct.unpack_from('<I', data, signature + 8)[0]
+    signature, strings = (next(at for command, _, at in commands(data) if command == kind) for kind in (SIGNATURE, 2))
+    start, size = struct.unpack_from('<II', data, strings + 16)
     trie = build(names)
     trie += b'\0' * (-len(trie) % 8)
-    del data[start:]
-    if start % 8:
-        raise SystemExit('the signature does not start at a multiple of 8')
-    data += trie
+    if start % 8 or struct.unpack_from('<I', data, signature + 8)[0] - start - size not in range(16):
+        raise SystemExit('the strings are not where they are expected')
+    data[start:] = trie + data[start:start + size]
     struct.pack_into('<II', data, table_place(data), start, len(trie))
+    struct.pack_into('<I', data, strings + 16, start + len(trie))
     data += b'\0' * (-len(data) % 16)
     struct.pack_into('<II', data, signature + 8, len(data), 0)
     for command, _, at in commands(data):

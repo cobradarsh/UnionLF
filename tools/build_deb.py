@@ -72,9 +72,13 @@ def compat_library(built, work, xcode, old):
     print('EncoreApps16: %d names, %d hidden for EncoreGaps16, %d for iOS 16, %d added'
           % (len(table), len(ours & set(table)), len(native & set(table)), len(aliases)), *sorted(aliases), sep='\n  + ')
     out = work / 'EncoreApps16.dylib'
-    out.write_bytes(exports.adjusted(data, ours | native, aliases))
+    adjusted = exports.adjusted(data, ours | native, aliases)
+    out.write_bytes(adjusted)
     subprocess.run(['ldid', '-S', '-IEncoreApps16', str(out)], check=True)
-    return out.read_bytes()
+    signed = out.read_bytes()
+    if exports.read(signed) != exports.read(adjusted):
+        raise SystemExit('EncoreApps16 lost names when it was signed')
+    return signed
 
 
 def job(label, program, **more):

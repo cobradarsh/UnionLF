@@ -3,12 +3,12 @@
 name: Build Encore Lite (RootHide)
 on:
   push:
-    branches: [encore-roothide]
+    branches: [encore-roothide, encore-roothide-next]
     paths-ignore: [README.md]
   workflow_dispatch:
 
 concurrency:
-  group: encore-roothide-build
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
