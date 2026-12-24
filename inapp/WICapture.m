@@ -11,6 +11,9 @@
 static CGFloat const kWIFrameLongEdge = 1900;     // as kWPFrameMaxLongEdge: what the reader and the models get from the tweak
 static CGFloat const kWIProbeLongEdge = 240;      // a fingerprint is 24 x 48: five pixels of the picture for each of its cells
 
+// WPCapture.m leaves these four out when WM_IN_APP is set: they are in here only.
+#pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
+
 @implementation WPCapture (InApp)
 
 // Where the chat ends, for the reader: the top of the message box when there is one, so words I have typed but not

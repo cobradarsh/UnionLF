@@ -27,7 +27,7 @@ typedef void *(*WPScreenFn)(void);      // _UICreateScreenUIImage, returns +1
 // Frames are kept (up to 12 per capture) and OCR'd inside SpringBoard, so they're stored
 // at most this tall instead of the native 2796 px. Claude only reads 1568 px anyway, and
 // Vision still reads chat text easily at this size.
-static const CGFloat kWPFrameMaxLongEdge = 1900;
+__unused static const CGFloat kWPFrameMaxLongEdge = 1900;
 
 @implementation WPCapture
 

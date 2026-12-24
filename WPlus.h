@@ -84,6 +84,9 @@
 @interface WPFocus : NSObject
 + (void)takeKeyboardForWindow:(UIWindow *)window;   // call once the overlay window is key and visible
 + (void)giveKeyboardBack;                            // call whenever the overlay hides; the app gets focus back
+#if WM_IN_APP
++ (void)noteAppWindow;                               // the app's key window, just before the overlay takes its place
+#endif
 @end
 
 // ── the bubble's look: classic Wingman, or drawn in the colours of the SnowBoard icon theme in use ──
