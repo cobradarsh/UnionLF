@@ -1,0 +1,7 @@
+#!/bin/sh
+for job in dev.encore.patch dev.encore.widget-memory; do
+    launchctl unload "/Library/LaunchDaemons/$job.plist" 2>/dev/null
+done
+# Without the package an adapted app cannot be updated or repaired: put the originals back.
+if [ "$1" = remove ] || [ "$1" = deconfigure ]; then /usr/bin/encore-patch restore-all; fi
+exit 0

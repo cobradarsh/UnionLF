@@ -1,0 +1,15 @@
+Package: com.adarsh.encorelite-roothide
+Name: Encore Lite (RootHide)
+Version: 0.2.0-1
+Architecture: iphoneos-arm64e
+Section: Tweaks
+Maintainer: Adarsh
+Author: px86
+Depends: firmware (>= 16.0), firmware (<< 17.0), ellekit, ai.akemi.appsyncunified, ldid, launchctl, roothide
+Conflicts: dev.px86.encore-lite
+Replaces: dev.px86.encore-lite
+Homepage: https://github.com/px86-dev/Encore-Lite
+Description: Run App Store apps that need iOS 17 or 18 on iOS 16.
+ px86's Encore Lite 0.2.0, ported to RootHide and to A12 and newer chips.
+ Get an app from the App Store as usual; it is adapted on the phone so it
+ opens. This takes a moment after each install or update. Not every app works.

@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ ! -e /usr/lib/libroothide.dylib ]; then
+    echo "This build is for the RootHide jailbreak." >&2
+    exit 1
+fi
+exit 0

@@ -1,0 +1,9 @@
+#!/bin/sh
+case "$1" in
+remove)
+    for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService; do
+        killall -9 "$name" 2>/dev/null
+    done ;;
+purge) rm -rf /var/lib/encore-lite ;;
+esac
+exit 0

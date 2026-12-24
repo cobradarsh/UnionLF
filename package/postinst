@@ -1,0 +1,12 @@
+#!/bin/sh
+# Load the new hooks into the installer and the App Store service, then start both jobs.
+[ "$1" = configure ] || [ "$1" = triggered ] || exit 0
+mkdir -p /var/log /var/lib/encore-lite
+for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService; do
+    killall -9 "$name" 2>/dev/null
+done
+for job in dev.encore.widget-memory dev.encore.patch; do
+    launchctl unload "/Library/LaunchDaemons/$job.plist" 2>/dev/null
+    launchctl load "/Library/LaunchDaemons/$job.plist"
+done
+exit 0

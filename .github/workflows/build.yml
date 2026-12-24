@@ -1,0 +1,61 @@
+# Builds Encore Lite for RootHide with Xcode's compiler. The two hook libraries go into Apple's own processes, which are arm64e
+# on an A12 or newer and only load the versioned arm64e ABI (cpusubtype 0x80000002): the gate below checks for it.
+name: Build Encore Lite (RootHide)
+on:
+  push:
+    branches: [encore-roothide]
+    paths-ignore: [README.md]
+  workflow_dispatch:
+
+concurrency:
+  group: encore-roothide-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get ldid and the iOS 16.5 SDK
+        run: |
+          mkdir -p "$HOME/bin" "$RUNNER_TEMP/sdk" out
+          curl -fsSL -o "$HOME/bin/ldid" "https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_$(uname -m)"
+          chmod +x "$HOME/bin/ldid"; echo "$HOME/bin" >> "$GITHUB_PATH"
+          curl -fsSL https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz | tar xJf - -C "$RUNNER_TEMP/sdk"
+          echo "SDK=$RUNNER_TEMP/sdk/iPhoneOS16.5.sdk" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          FLAGS="-isysroot $SDK -miphoneos-version-min=16.0 -O2 -Wall -Werror"
+          clang++ -arch arm64 $FLAGS -std=c++17 -fobjc-arc -Wno-missing-field-initializers \
+            patcher/metallib.cpp patcher/rewrite.cpp patcher/exports.cpp patcher/main.mm -framework Foundation -o out/encore-patch
+          clang -arch arm64 -arch arm64e $FLAGS -fobjc-arc -dynamiclib -framework Foundation \
+            -install_name /Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib installer/EncoreInstaller.m -o out/EncoreInstaller.dylib
+          clang -arch arm64 -arch arm64e $FLAGS -fblocks -fvisibility=hidden -dynamiclib -framework Foundation -framework UIKit \
+            -framework QuartzCore -framework CoreGraphics -install_name @rpath/EncoreUIKit16.dylib uikit/EncoreUIKit16.m -o out/EncoreUIKit16.dylib
+          strip -x out/*
+          ldid -Spatcher/entitlements.plist out/encore-patch
+          ldid -S out/EncoreInstaller.dylib out/EncoreUIKit16.dylib
+
+      - name: Check the arm64e slices (gate)
+        run: |
+          python3 tools/verify_arm64e.py out/EncoreInstaller.dylib
+          python3 tools/verify_arm64e.py out/EncoreUIKit16.dylib
+
+      - name: Pack
+        run: python3 tools/build_deb.py out packages
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encore-roothide-${{ matrix.runner }}
+          path: |
+            packages/*.deb
+            out/encore-patch
+          if-no-files-found: error

@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Pack Encore Lite for RootHide.
+
+  build_deb.py <folder with the built programs> <output folder>
+
+The built folder has encore-patch, EncoreInstaller.dylib and EncoreUIKit16.dylib (see .github/workflows/build.yml). Everything in
+prebuilt/ is a file of the official package dev.px86.encore-lite 0.2.0 (iphoneos-arm64), unchanged: tools/upstream.sha256.
+Needs ldid, because one path inside EncoreApps16 is changed here and the file has to be signed again.
+"""
+import hashlib
+import io
+import lzma
+import plistlib
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TIME = 1798070400      # fixed, so the same inputs give the same package
+TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
+LIBRARIES = ('EncoreApps16.dylib', 'libswiftObservation.dylib', 'libswiftSynchronization.dylib', 'libswift_errno.dylib',
+             'libswift_stdio.dylib', 'libswift_signal.dylib', 'ImagePlayground', 'ContactProvider')
+OLD, NEW = b'/var/jb/usr/lib/libellekit.dylib\0', b'@loader_path/libellekit.dylib\0'
+
+
+def check_upstream():
+    for line in (ROOT / 'tools/upstream.sha256').read_text().splitlines():
+        want, name = line.split()
+        have = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+        if have != want:
+            raise SystemExit('%s is not the official file' % name)
+
+
+def compat_library(work):
+    """EncoreApps16, looking for ElleKit next to itself: RootHide has no /var/jb (encore-patch puts a link there)."""
+    data = (ROOT / 'prebuilt/EncoreApps16.dylib').read_bytes()
+    if data.count(OLD) != 1:
+        raise SystemExit('EncoreApps16 names ElleKit %d times, expected once' % data.count(OLD))
+    out = work / 'EncoreApps16.dylib'
+    out.write_bytes(data.replace(OLD, NEW.ljust(len(OLD), b'\0')))
+    subprocess.run(['ldid', '-S', '-IEncoreApps16', str(out)], check=True)
+    return out.read_bytes()
+
+
+def job(label, program, **more):
+    # RootHide's launchctl puts the jailbreak's folder in front of each path, except below /rootfs, the real file system.
+    return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
+
+
+def components(built, work):
+    pre = ROOT / 'prebuilt'
+    files = {'usr/lib/encore-lite/' + n: (pre / n).read_bytes() for n in LIBRARIES}
+    files['usr/lib/encore-lite/EncoreApps16.dylib'] = compat_library(work)
+    files.update({
+        'usr/bin/encore-patch': (built / 'encore-patch').read_bytes(),
+        'usr/libexec/encore-lite/decrypt': (pre / 'decrypt').read_bytes(),
+        'usr/libexec/encore-lite/widget-memory': (pre / 'widget-memory').read_bytes(),
+        TWEAKS + 'EncoreInstaller.dylib': (built / 'EncoreInstaller.dylib').read_bytes(),
+        TWEAKS + 'EncoreUIKit16.dylib': (built / 'EncoreUIKit16.dylib').read_bytes(),
+    })
+    out = {k: (v, 0o755) for k, v in files.items()}
+    texts = {
+        TWEAKS + 'EncoreInstaller.plist': ROOT / 'installer/EncoreInstaller.plist',
+        TWEAKS + 'EncoreUIKit16.plist': ROOT / 'uikit/EncoreUIKit16.plist',
+        'usr/share/doc/encore-lite/LICENSE': ROOT / 'LICENSE',
+        'usr/share/doc/encore-lite/THIRD_PARTY_NOTICES.md': ROOT / 'THIRD_PARTY_NOTICES.md',
+        'usr/share/doc/encore-lite/README.md': ROOT / 'README.md',
+        **{'usr/share/doc/encore-lite/' + p.name: p for p in sorted((ROOT / 'licenses').iterdir())},
+        **{'usr/share/encore-lite/' + n: ROOT / 'data' / n for n in ('catalog.tsv', 'forced.txt', 'split-overlays.txt')},
+    }
+    out.update({k: (v.read_bytes(), 0o644) for k, v in texts.items()})
+    for name in (ROOT / 'data/show-jailbreak.txt').read_text().split():
+        out['usr/lib/encore-lite/encore27/show-jailbreak/' + name] = (b'', 0o644)
+    jobs = 'Library/LaunchDaemons/%s.plist'
+    out[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', ['/usr/libexec/encore-lite/widget-memory'], KeepAlive=True), 0o644)
+    out[jobs % 'dev.encore.patch'] = (job(
+        'dev.encore.patch', ['/usr/bin/encore-patch', 'auto'], WatchPaths=['/rootfs/var/containers/Bundle/Application'],
+        StartInterval=1800, ProcessType='Interactive', StandardOutPath='/var/log/encore-patch.log',
+        StandardErrorPath='/var/log/encore-patch.log'), 0o644)
+    return out
+
+
+def archive(files):
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode='w', format=tarfile.GNU_FORMAT) as tar:
+        def add(name, data=None, mode=0o755):
+            entry = tarfile.TarInfo('./' + name if name else './')
+            entry.mtime, entry.uname, entry.gname, entry.mode = TIME, 'root', 'wheel', mode
+            entry.type = tarfile.DIRTYPE if data is None else tarfile.REGTYPE
+            entry.size = len(data or b'')
+            tar.addfile(entry, io.BytesIO(data) if data is not None else None)
+        for folder in sorted({'/'.join(n.split('/')[:i]) for n in files for i in range(n.count('/') + 1)}):
+            add(folder)
+        for name, (data, mode) in sorted(files.items()):
+            add(name, data, mode)
+    return lzma.compress(raw.getvalue(), preset=9)
+
+
+def main():
+    built, out = Path(sys.argv[1]), Path(sys.argv[2])
+    if not shutil.which('ldid'):
+        raise SystemExit('ldid is needed')
+    check_upstream()
+    with tempfile.TemporaryDirectory() as folder:
+        files = components(built, Path(folder))
+    control = (ROOT / 'package/control').read_text()
+    size = sum(len(d) for d, _ in files.values()) // 1024
+    meta = {'control': ((control.rstrip('\n') + '\nInstalled-Size: %d\n' % size).encode(), 0o644),
+            'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(files.items())).encode(), 0o644)}
+    for script in ('preinst', 'postinst', 'prerm', 'postrm'):
+        text = (ROOT / 'package' / script).read_bytes()
+        if b'\r' in text:
+            raise SystemExit('%s has Windows line ends' % script)
+        meta[script] = (text, 0o755)
+    fields = dict(line.split(': ', 1) for line in control.splitlines() if ': ' in line and line[0] != ' ')
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / ('%s_%s_%s.deb' % (fields['Package'], fields['Version'], fields['Architecture']))
+    deb = b'!<arch>\n'
+    for name, data in (('debian-binary', b'2.0\n'), ('control.tar.xz', archive(meta)), ('data.tar.xz', archive(files))):
+        deb += ('%-16s%-12d%-6d%-6d%-8s%-10d`\n' % (name, TIME, 0, 0, '100644', len(data))).encode() + data + b'\n' * (len(data) % 2)
+    path.write_bytes(deb)
+    print('%s: %d files, %.1f MB, sha256 %s' % (path, len(files), len(deb) / 1e6, hashlib.sha256(deb).hexdigest()))
+
+
+if __name__ == '__main__':
+    main()

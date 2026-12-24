@@ -1,0 +1,8 @@
+com.crunchyroll.iphone
+ai.perplexity.app
+com.transferwise.Transferwise
+com.linguee.DeepLMobileTranslator
+com.microsoft.azureauthenticator
+chat.bitchat
+com.orange.fr.orangeetmoi
+com.amazon.aiv.AIVApp

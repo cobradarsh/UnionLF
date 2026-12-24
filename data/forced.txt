@@ -1,0 +1,5 @@
+_swift_getAssociatedTypeWitness
+_swift_getAssociatedConformanceWitness
+_swift_getTypeByMangledNameInContext
+_swift_getTypeByMangledNameInContextInMetadataState
+_swift_task_isCurrentExecutor
