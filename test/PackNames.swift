@@ -88,6 +88,16 @@ class PackCursor<each T>: Cursor<(repeat each T)> {
 }
 @inline(never) @_optimize(none) func cursor<each T>(_ values: repeat each T) -> Cursor<(repeat each T)> { PackCursor(repeat each values) }
 @inline(never) @_optimize(none) func sizes<each T>(_ object: PackCursor<repeat each T>) -> [Int] { object.sizes() }
+// What comes behind the arguments of a type: the metaclass in a class without fields and methods of its own, as another query of the Claude
+// app has it, and the places of the fields in a type that is laid out in advance.
+final class PlainCursor<each T: Hashable>: Cursor<(repeat each T)> {
+    override func count() -> Int { var n = 0; for _ in repeat (each T).self { n += 1 }; return n }
+}
+@inline(never) @_optimize(none) func plain<each T: Hashable>(_ t: repeat (each T).Type) -> Cursor<(repeat each T)> { PlainCursor<repeat each T>() }
+struct Fixed<each T> { var small: Int8 = 3; var large = 4; var text = "five" }
+struct Sometimes<T: ~Copyable>: ~Copyable { var small: Int8 = 3; var large = 4; var text = "five" }
+extension Sometimes: Copyable where T: Copyable {}
+@inline(never) @_optimize(none) func places<T>(_ value: T) -> String { Mirror(reflecting: value).children.map { "\($0.value)" }.joined(separator: " ") }
 struct Fields<each T> {
     var all: Box<repeat each T>? = nil
     var count: Int = 7
@@ -156,6 +166,10 @@ struct Parts<each Part: View>: View {
     expect("class with overrides, others", cursor(true).both() == "1 true" && cursor("b", 2, 3).count() == 3, cursor(true).both())
     expect("class with a method", sizes(PackCursor(1, "a")) == [5, 1, 1], "\(sizes(PackCursor(1, "a")))")
     expect("class by a cast", cursor(1, "a") is PackCursor<Int, String> && !((cursor(1, "a") as AnyObject) is PackCursor<Int, Int>))
+    expect("class without fields", plain(Int.self, String.self, Bool.self).count() == 3 && plain(Int.self).count() == 1, "\(plain(Int.self, String.self, Bool.self).count())")
+    expect("class without fields, others", plain(Double.self, String.self).count() == 2 && plain().count() == 0 && plain(Int.self) is PlainCursor<Int>)
+    expect("fixed layout", places(Fixed<Int, String>()) == "3 4 five" && places(Fixed<Bool>()) == "3 4 five", places(Fixed<Int, String>()))
+    expect("fixed layout, sometimes Copyable", places(Sometimes<Int>()) == "3 4 five", places(Sometimes<Int>()))
     mirror("fields <Int, String>", 1, "a")
     mirror("fields <Double>", 2.0)
     report("\(passed == total ? "ok  " : "FAIL") packs: \(passed) of \(total)")

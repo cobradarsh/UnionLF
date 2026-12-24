@@ -12,6 +12,7 @@
 //  * getOpaqueTypeMetadata() finds the types behind `some P` in a variadic context.
 //  * swift_getWitnessTable copies packs of witness tables that a caller has on its stack.
 //  * swift_initClassMetadata2 finds the methods of a variadic class.
+//  * swift_allocateGenericClassMetadata and swift_allocateGenericValueMetadata copy only as many arguments as there are.
 //  * ElleKit is the copy next to this library.
 //
 // EncoreApps16 offers a name first, and again (systemFailed) after the system runtime failed on it: iOS 16 rejects a
@@ -975,7 +976,7 @@ __attribute__((constructor)) void install() {
 
 } // namespace
 
-// Two functions of the runtime that apps call themselves. encore-patch lets them call these instead of the system's.
+// Four functions of the runtime that apps call themselves. encore-patch lets them call these instead of the system's.
 static void *systemRuntime(const char *name) {
   return dlsym(dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD), name);
 }
@@ -1050,4 +1051,61 @@ SWIFT_CC(swift) MetadataDependency encoreInitClassMetadata(ClassMetadata *type, 
     }
   }
   return dependency;
+}
+
+// The first step of making a generic type. Behind the number of its key arguments, iOS 16 expects a number of further ones. Since Swift 5.9
+// there are flags instead: 1 for packs, 2 for a type that is Copyable only sometimes, 4 for values. So iOS 16 copies that many words too many,
+// over what comes behind the arguments: in a class without fields and methods of its own its metaclass, in a type that is laid out in advance
+// the places of its fields. Here it gets that many words more to copy, and what belongs there is put back.
+static std::vector<const void *> withFlagsAsArguments(const TypeContextDescriptor *description, const void *arguments, size_t flags) {
+  auto given = static_cast<const void *const *>(arguments);
+  std::vector<const void *> all(given, given + description->getGenericContextHeader().NumKeyArguments);
+  all.resize(all.size() + flags, nullptr);
+  return all;
+}
+
+// A word as the pattern of a type has it. What the pattern leaves out is zero.
+static const void *wordOfPattern(const GenericMetadataPartialPattern *pattern, size_t word) {
+  if (!pattern || word < pattern->OffsetInWords || word >= size_t(pattern->OffsetInWords) + pattern->SizeInWords) return nullptr;
+  return reinterpret_cast<const void *const *>(pattern->Pattern.get())[word - pattern->OffsetInWords];
+}
+
+extern "C" __attribute__((visibility("default"))) ClassMetadata *
+encoreAllocateGenericClass(const ClassDescriptor *description, const void *arguments, const GenericClassMetadataPattern *pattern)
+    __asm__("_swift_allocateGenericClassMetadata");
+ClassMetadata *encoreAllocateGenericClass(const ClassDescriptor *description, const void *arguments, const GenericClassMetadataPattern *pattern) {
+  static auto original = (decltype(&encoreAllocateGenericClass))systemRuntime("swift_allocateGenericClassMetadata");
+  size_t flags = description->getGenericContextHeader().Flags.getIntValue();
+  if (!flags) return original(description, arguments, pattern);
+  auto all = withFlagsAsArguments(description, arguments, flags);
+  ClassMetadata *type = original(description, all.data(), pattern);
+
+  auto words = reinterpret_cast<const void **>(type);
+  auto bounds = description->getMetadataBounds();
+  ptrdiff_t own = bounds.ImmediateMembersOffset / ptrdiff_t(sizeof(void *)), end = bounds.PositiveSizeInWords;
+  ptrdiff_t at = ptrdiff_t(description->getGenericArgumentOffset()) + ptrdiff_t(all.size() - flags);
+  for (ptrdiff_t last = at + ptrdiff_t(flags); at < last; at++) {
+    if (at < end) words[at] = wordOfPattern(pattern->hasImmediateMembersPattern() ? pattern->getImmediateMembersPattern() : nullptr, size_t(at - own));
+    else if (at - end == pattern->MetaclassObjectOffset + 4) words[at] = words + end + pattern->MetaclassRODataOffset;   // set by the runtime
+    else words[at] = wordOfPattern(pattern->hasExtraDataPattern() ? pattern->getExtraDataPattern() : nullptr, size_t(at - end));
+  }
+  return type;
+}
+
+extern "C" __attribute__((visibility("default"))) ValueMetadata *
+encoreAllocateGenericValue(const ValueTypeDescriptor *description, const void *arguments, const GenericValueMetadataPattern *pattern, size_t size)
+    __asm__("_swift_allocateGenericValueMetadata");
+ValueMetadata *encoreAllocateGenericValue(const ValueTypeDescriptor *description, const void *arguments,
+                                          const GenericValueMetadataPattern *pattern, size_t size) {
+  static auto original = (decltype(&encoreAllocateGenericValue))systemRuntime("swift_allocateGenericValueMetadata");
+  size_t flags = description->getGenericContextHeader().Flags.getIntValue();
+  if (!flags) return original(description, arguments, pattern, size);
+  auto all = withFlagsAsArguments(description, arguments, flags);
+  // Larger by as much, because what comes behind it in memory can be another type that another thread makes right now.
+  ValueMetadata *type = original(description, all.data(), pattern, size + flags * sizeof(void *));
+  auto extra = reinterpret_cast<const void **>(type + 1);
+  size_t at = size_t(description->getGenericArgumentOffset()) - sizeof(ValueMetadata) / sizeof(void *) + all.size() - flags;
+  for (size_t last = at + flags; at < last; at++)
+    extra[at] = wordOfPattern(pattern->hasExtraDataPattern() ? pattern->getExtraDataPattern() : nullptr, at);
+  return type;
 }
