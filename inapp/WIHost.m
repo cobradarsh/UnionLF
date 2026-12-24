@@ -41,6 +41,7 @@ static __weak UIWindow *gAppWindow;
 + (void)noteAppWindow {
     UIWindow *key = [WIApp scene].keyWindow;
     if (key && ![key isKindOfClass:[WIWindow class]]) gAppWindow = key;
+    [WIApp noteCursor];
 }
 + (void)takeKeyboardForWindow:(__unused UIWindow *)window {}       // it is key already, and that is all it takes
 + (void)giveKeyboardBack {

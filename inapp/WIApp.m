@@ -56,6 +56,8 @@ static UIViewController *WITopPage(void) {
 
 static CGFloat gKeyboardTop = -1;         // in points; below 0: no keyboard has shown yet
 static NSString *gLastReply;              // the reply put into the message box last
+static NSString *gDraft;                  // what was in the box as the sheet opened, ...
+static NSInteger gCursorAt, gSelected;    // ... where its cursor was, and how much was selected
 static BOOL gBegun;
 
 + (UIWindowScene *)scene {
@@ -198,6 +200,33 @@ static void WILookForBox(UIView *v, UIWindow *win, int depth, UIView **best, NSI
     return MAX(0, MIN(1, end / H));
 }
 
+#pragma mark - the page that scrolls
+
+static void WILookForList(UIView *v, UIWindow *win, int depth, UIScrollView **best, CGFloat *bestArea) {
+    if (depth > 90 || v.hidden || v.alpha < 0.01) return;
+    if ([v isKindOfClass:[UIScrollView class]] && ![v isKindOfClass:[UITextView class]]) {
+        UIScrollView *s = (UIScrollView *)v;
+        CGRect r = CGRectIntersection([s convertRect:s.bounds toView:nil], win.bounds);
+        CGFloat area = CGRectIsNull(r) ? 0 : r.size.width * r.size.height;
+        if (area > *bestArea && s.contentSize.height > s.bounds.size.height && s.contentSize.width < s.bounds.size.width * 1.2) {
+            *best = s; *bestArea = area;
+        }
+    }
+    for (UIView *s in v.subviews) WILookForList(s, win, depth + 1, best, bestArea);
+}
+
++ (UIScrollView *)mainScroll {
+    UIScrollView *best = nil;
+    @try {
+        UIWindow *win = [self mainWindow];
+        UIView *page = WITopPage().view;
+        if (!win) return nil;
+        CGFloat area = win.bounds.size.width * win.bounds.size.height * 0.3;       // a list in a corner is not the page
+        WILookForList(page.window ? page : win, win, 0, &best, &area);
+    } @catch (__unused id e) { best = nil; }
+    return best;
+}
+
 #pragma mark - a reply into the message box
 
 + (BOOL)typesReplies {
@@ -211,6 +240,18 @@ static NSString *WITextIn(id<UITextInput> box) {
     return (all ? [box textInRange:all] : nil) ?: @"";
 }
 
++ (void)noteCursor {
+    gDraft = nil;
+    @try {
+        UIView<UITextInput> *box = [self messageBox];
+        UITextRange *at = box.isFirstResponder && !box.markedTextRange ? box.selectedTextRange : nil;
+        if (!at) return;
+        gCursorAt = [box offsetFromPosition:box.beginningOfDocument toPosition:at.start];
+        gSelected = [box offsetFromPosition:at.start toPosition:at.end];
+        gDraft = [WITextIn(box) copy];
+    } @catch (__unused id e) { gDraft = nil; }
+}
+
 + (BOOL)_type:(NSString *)reply into:(UIView<UITextInput> *)box {
     if (!box.isFirstResponder && ![box becomeFirstResponder]) return NO;
     if (box.markedTextRange) [box unmarkText];
@@ -219,11 +260,22 @@ static NSString *WITextIn(id<UITextInput> box) {
     if (gLastReply.length && [had isEqualToString:gLastReply]) {    // the one before, not touched since: this one instead
         box.selectedTextRange = [box textRangeFromPosition:box.beginningOfDocument toPosition:box.endOfDocument];
     } else {
+        if (gDraft && [had isEqualToString:gDraft]) {               // back to where it was when the sheet opened
+            UITextPosition *a = [box positionFromPosition:box.beginningOfDocument offset:gCursorAt];
+            UITextPosition *b = a ? [box positionFromPosition:a offset:gSelected] : nil;
+            UITextRange *there = b ? [box textRangeFromPosition:a toPosition:b] : nil;
+            if (there) box.selectedTextRange = there;
+        }
         UITextPosition *cursor = box.selectedTextRange.start;
         UITextRange *before = cursor ? [box textRangeFromPosition:box.beginningOfDocument toPosition:cursor] : nil;
         NSString *left = (before ? [box textInRange:before] : nil) ?: @"";
         if (left.length && ![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:[left characterAtIndex:left.length - 1]])
             put = [@" " stringByAppendingString:reply];
+        UITextPosition *end = box.selectedTextRange.end;
+        UITextRange *after = end ? [box textRangeFromPosition:end toPosition:box.endOfDocument] : nil;
+        NSString *right = (after ? [box textInRange:after] : nil) ?: @"";
+        if (right.length && [[NSCharacterSet alphanumericCharacterSet] characterIsMember:[right characterAtIndex:0]])
+            put = [put stringByAppendingString:@" "];
     }
     [box insertText:put];                                           // as typed: the app sees it and shows its send button
     NSString *now = WITextIn(box);

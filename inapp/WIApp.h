@@ -17,7 +17,7 @@
 #import <UIKit/UIKit.h>
 #import <Security/Security.h>
 
-#define WI_BUILD @"1"                // counts the builds for WhatsApp made of one tweak version
+#define WI_BUILD @"2"                // counts the builds for WhatsApp made of one tweak version
 
 // Wingman's windows. One of these is never in a capture, never takes the keyboard (the sheet's does: WPSheetWindow) and
 // has no say about the status bar.
@@ -40,6 +40,7 @@
 + (CGFloat)keyboardTop;                          // in points from the top; the screen's height while there is no keyboard
 + (UIView<UITextInput> *)messageBox;             // what a message is typed in, or nil: a page without one
 + (CGFloat)chatEnd;                              // where the chat stops and the box or the keyboard begins, 0 to 1 (1: neither)
++ (UIScrollView *)mainScroll;                    // the chat, or whatever large page scrolls up and down on screen; or nil
 
 // A tap on a reply puts it into the message box (a switch in Settings; on from the start).
 + (BOOL)typesReplies;
@@ -47,6 +48,7 @@
 // Puts it there: in the place of the last one if that is still there untouched, else where the cursor is, so nothing I
 // typed is lost. NO, and a hint that it is on the clipboard, if there is no box or the text did not arrive. Never sends.
 + (BOOL)typeReply:(NSString *)reply;
++ (void)noteCursor;                              // as the sheet opens: some versions of iOS move it to the end behind the sheet
 
 + (NSString *)settingsNote;                      // where the settings are kept, for the Settings page
 + (void)log:(NSString *)line;                    // Documents/Wingman.log: counts, names and states only, never what is on screen

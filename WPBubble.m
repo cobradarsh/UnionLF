@@ -66,6 +66,8 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 #if WM_IN_APP
 @property (nonatomic) CGFloat homeY;                 // where I left it; it sits higher while a keyboard would cover it
 @property (nonatomic) BOOL dragged;                  // a finger is moving it
+@property (nonatomic, weak) UIScrollView *list;      // during a capture: the chat, ...
+@property (nonatomic) CGFloat listY, listKeptY;      // ... where it was at the last probe, and on the screen kept last
 #endif
 @end
 
@@ -239,6 +241,8 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     _judge = [[WPScrollJudge alloc] initWithFirst:(first ? [WPCapture signatureOf:first] : nil) now:now];
 #if WM_IN_APP
     if (first) _judge = [[WPScrollJudge alloc] initWithFirst:[WPCapture probeSignature] now:now];    // drawn as every probe is
+    [self _listAtNewPlace];
+    _listKeptY = _listY;
 #endif
     // In a dating app the bubble scrolls the profile itself; if the app doesn't move, it hands over to you.
     _autoScroll = (_forceAuto || ([WMSettings shared].autoScroll && [WMApps currentKind] == WMAppKindDating))
@@ -306,7 +310,15 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     }
     _busy = YES;
     NSData *sig = [WPCapture probeSignature];   // fingerprint only; no frame is kept for a probe
-    if (sig && [_judge wantsFrame:sig mask:[self _probeMask] now:now] && !holdOff) {
+    NSData *mask = [self _probeMask];
+    BOOL want = sig && [_judge wantsFrame:sig mask:mask now:now];
+#if WM_IN_APP
+    if ([self _listAtNewPlace] && sig && !want) {
+        want = [_judge takeFrame:sig mask:mask];
+        if (!want) _listKeptY = _listY;          // the same picture: only the numbers moved
+    }
+#endif
+    if (want && !holdOff) {
         NSInteger drop = NSNotFound;
         BOOL keep = YES;
         if (_scrollFrames.count >= kScrollMaxFrames) {   // full: the most repetitive frame makes room, or this one is it
@@ -324,6 +336,9 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
                 [_scrollFrames removeObjectAtIndex:(NSUInteger)drop];
             [_scrollFrames addObject:clean];
             _lastKeep = now;
+#if WM_IN_APP
+            _listKeptY = _listY;
+#endif
             if (_autoScroll && _swipeDone > 0) _autoKept++;
             [self _updateCount];
             [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
@@ -527,6 +542,19 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 }
 
 - (void)sayInApp:(NSString *)words { [self _toast:words]; }
+
+// The tweak can only compare pictures of the screen, and two pages of short messages can look alike in a few rows: then
+// the second was left out. In here the chat itself says where it stands: at rest since the last probe, and more than a
+// tenth of the screen from where the screen kept last was. (A chat that loads older messages moves its numbers without
+// moving anything: then the picture is the same, and takeFrame says no.)
+- (BOOL)_listAtNewPlace {
+    UIScrollView *list = [WIApp mainScroll];
+    CGFloat y = list.contentOffset.y;
+    BOOL still = list && list == _list && fabs(y - _listY) < 1;
+    _list = list;
+    _listY = y;
+    return still && fabs(y - _listKeptY) > [UIScreen mainScreen].bounds.size.height * 0.1;
+}
 #endif
 
 @end

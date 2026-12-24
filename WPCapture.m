@@ -309,6 +309,16 @@ static BOOL WPSigAlike(const uint8_t *a, const uint8_t *b, const uint8_t *m) {
     return want;
 }
 
+#if WM_IN_APP
+- (BOOL)takeFrame:(NSData *)probe mask:(NSData *)mask {
+    if (probe.length != kSigW * kSigH) return NO;
+    if (_ref && WPSigAlike(probe.bytes, _ref.bytes, (mask.length == probe.length) ? mask.bytes : NULL)) return NO;
+    _pending = probe; _pendingMask = mask;
+    _pendingForced = YES;                    // rows it shares with the last one say nothing here
+    return YES;
+}
+#endif
+
 // Content rows two fingerprints have in common, detail for detail.
 - (int)_sharedRows:(NSData *)a with:(NSData *)b mask:(const uint8_t *)m {
     if (a.length != kSigW * kSigH || b.length != a.length) return 0;

@@ -168,7 +168,15 @@ static BOOL gBoxRefuses;
 @end
 
 static NSArray<NSArray *> *messages(void) {                  // 0: theirs, 1: mine
-    return @[ @[ @0, @"Did you try the new climbing hall yet" ], @[ @1, @"Not yet, my arms still hurt from last week" ],
+    return @[ @[ @0, @"Are you awake" ], @[ @1, @"Barely" ], @[ @0, @"The kettle broke again" ], @[ @1, @"That is the third one" ],
+              @[ @0, @"I think it hates me" ], @[ @1, @"Everybody hates mornings" ], @[ @0, @"Not my neighbour" ],
+              @[ @0, @"He sings at six" ], @[ @1, @"What does he sing" ], @[ @0, @"Opera, badly" ], @[ @1, @"Buy him a kettle" ],
+              @[ @1, @"One that whistles" ], @[ @0, @"You are full of ideas" ], @[ @1, @"Only before coffee" ],
+              @[ @0, @"How was the train" ], @[ @1, @"Late and loud" ], @[ @0, @"So the usual" ], @[ @1, @"A dog sat next to me" ],
+              @[ @0, @"Lucky you" ], @[ @1, @"It ate my sandwich" ], @[ @0, @"Lucky dog" ], @[ @1, @"It had good taste" ],
+              @[ @0, @"What was on it" ], @[ @1, @"Cheese and pickles" ], @[ @0, @"I would have bitten you too" ],
+              @[ @1, @"Good to know" ], @[ @0, @"Are you free on Sunday" ], @[ @1, @"I could be" ],
+              @[ @0, @"Did you try the new climbing hall yet" ], @[ @1, @"Not yet, my arms still hurt from last week" ],
               @[ @0, @"Haha that is a poor excuse" ], @[ @1, @"It is the best one I have" ],
               @[ @0, @"There is a lake market on Sunday" ], @[ @1, @"With the smoked cheese people?" ],
               @[ @0, @"Exactly those people" ], @[ @1, @"Then I am in" ],
@@ -472,7 +480,10 @@ static void testCapture(void) {
         void (^done)(NSString *, NSInteger) = ^(NSString *text, NSInteger n) { said = text; count = n; dispatch_semaphore_signal(read); };
         ((void (*)(id, SEL, id, id))objc_msgSend)(cls(@"WMOCR"), NSSelectorFromString(@"transcriptFromFrames:completion:"), frames, done);
     });
-    dispatch_semaphore_wait(read, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(60 * NSEC_PER_SEC)));
+    // The first reading of all in a new Simulator can take minutes (GitHub's Intel machines), later ones a second or two.
+    CFAbsoluteTime asked = CFAbsoluteTimeGetCurrent();
+    dispatch_semaphore_wait(read, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(300 * NSEC_PER_SEC)));
+    say([NSString stringWithFormat:@"the first reading took %.1f s", CFAbsoluteTimeGetCurrent() - asked]);
     say([NSString stringWithFormat:@"read from it (%ld messages):\n%@", (long)count, said]);
     check([said containsString:@"THEM: What should we cook afterwards"], @"their last message is read as theirs");
     check([said containsString:@"ME: Fine, ten it is"], @"mine as mine");
@@ -544,7 +555,7 @@ static void testBox(void) {
     on(^{ gChat.box.text = @"start end"; gChat.box.selectedRange = NSMakeRange(6, 0); });
     c = tapReply(1);
     say([@"after a reply: " stringByAppendingString:boxState()]);
-    check([boxText() isEqualToString:[NSString stringWithFormat:@"start %@end", c]], @"where the cursor is");
+    check([boxText() isEqualToString:[NSString stringWithFormat:@"start %@ end", c]], @"where the cursor was, with a space on either side");
     setBox(@"");
     on(^{ [gChat.box resignFirstResponder]; });
     rest(0.8);
@@ -580,19 +591,53 @@ static void testScroll(void) {
     say(@"-- hold the bubble, scroll, tap");
     on(^{ [gChat.box resignFirstResponder]; [gChat toEnd]; });
     rest(1.0);
-    on(^{ run(bubble(), @"_startScrollCapture"); });
+    on(^{ check(((id (*)(id, SEL))objc_msgSend)(cls(@"WIApp"), NSSelectorFromString(@"mainScroll")) == gChat.scroll, @"the chat's list is found"); });
+    // Beside the capture a second judge gets the same pictures and nothing else, as in the tweak. Everything it saw goes
+    // to scroll.json, to be looked at on the PC.
+    NSMutableArray *seen = [NSMutableArray array];
+    __block id alone = nil;
+    __block NSInteger aloneKept = 1;
+    __block NSTimer *watch = nil;
+    __block NSData *lastMask = nil;
+    NSData *(^probe)(void) = ^{ return ((NSData *(*)(id, SEL))objc_msgSend)(cls(@"WPCapture"), NSSelectorFromString(@"probeSignature")); };
+    CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+    on(^{
+        alone = ((id (*)(id, SEL, id, double))objc_msgSend)([cls(@"WPScrollJudge") alloc], NSSelectorFromString(@"initWithFirst:now:"), probe(), CFAbsoluteTimeGetCurrent());
+        run(bubble(), @"_startScrollCapture");
+        watch = [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(__unused NSTimer *t) {
+            CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+            NSData *sig = probe(), *mask = ((NSData *(*)(id, SEL))objc_msgSend)(bubble(), NSSelectorFromString(@"_probeMask"));
+            BOOL want = ((BOOL (*)(id, SEL, id, id, double))objc_msgSend)(alone, NSSelectorFromString(@"wantsFrame:mask:now:"), sig, mask, now);
+            if (want) {
+                ((void (*)(id, SEL, BOOL, NSInteger, double))objc_msgSend)(alone, NSSelectorFromString(@"settleKept:replacing:now:"), YES, NSNotFound, now);
+                aloneKept++;
+            }
+            [seen addObject:@[ @(now - t0), @(gChat.scroll.contentOffset.y), @([[bubble() valueForKey:@"scrollFrames"] count]), @(want),
+                               [sig base64EncodedStringWithOptions:0] ?: @"", [mask isEqual:lastMask] ? @"" : [mask base64EncodedStringWithOptions:0] ?: @"" ]];
+            lastMask = mask;
+        }];
+    });
     rest(2.6);
-    for (int i = 0; i < 2; i++) {
-        on(^{ CGPoint o = gChat.scroll.contentOffset; [gChat.scroll setContentOffset:CGPointMake(0, MAX(0, o.y - 330)) animated:YES]; });
-        rest(2.2);
+    int const moves[] = { 330, 330, 250, 420, 365, 500 };
+    int const count = (int)(sizeof(moves) / sizeof(moves[0]));
+    for (int i = 0; i < count; i++) {
+        int by = moves[i];
+        on(^{ CGPoint o = gChat.scroll.contentOffset; [gChat.scroll setContentOffset:CGPointMake(0, MAX(0, o.y - by)) animated:YES]; });
+        rest(1.8);
+        __block NSUInteger have = 0;
+        __block CGFloat y = 0;
+        on(^{ have = [[bubble() valueForKey:@"scrollFrames"] count]; y = gChat.scroll.contentOffset.y; });
+        say([NSString stringWithFormat:@"up by %d, now at %.0f: %lu screens; the pictures alone: %ld", by, y, (unsigned long)have, (long)aloneKept]);
     }
+    on(^{ [watch invalidate]; });
+    [[NSJSONSerialization dataWithJSONObject:seen options:0 error:NULL] writeToFile:docs(@"scroll.json") atomically:YES];
     __block NSUInteger kept = 0;
     on(^{ kept = [[bubble() valueForKey:@"scrollFrames"] count]; run(bubble(), @"_tap"); });
     until(3, ^BOOL{ return sheet() != nil; });
     __block NSUInteger frames = 0;
     on(^{ frames = [[sheet() valueForKey:@"frames"] count]; });
     say([NSString stringWithFormat:@"%lu screens kept, %lu on the sheet", (unsigned long)kept, (unsigned long)frames]);
-    check(frames == 3, @"three resting places, three screens");
+    check(frames == (NSUInteger)count + 1, @"a screen for every resting place, and none twice");
     on(^{ run(sheet(), @"_close"); });
     rest(0.5);
 }

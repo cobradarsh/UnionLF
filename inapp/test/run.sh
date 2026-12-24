@@ -51,13 +51,14 @@ lab() {   # name of the results, seconds at most, what to test
   cp "$DATA/Documents/lab.txt" "$OUT/$name.txt" 2>/dev/null || echo "NO OUTPUT" > "$OUT/$name.txt"
   cp "$DATA/Documents/Wingman.log" "$OUT/$name-wingman.log" 2>/dev/null || true
   cp "$DATA/Documents/capture.png" "$OUT/$name-capture.png" 2>/dev/null || true
+  cp "$DATA/Documents/scroll.json" "$OUT/$name-scroll.json" 2>/dev/null || true
 }
 reports() { ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i "^ChatLab" || true; }
 
 BAD=0
 echo "=== everything, as it is built for the phone ==="
 xcrun simctl install "$DEV" out/sim/ChatLab.app
-lab all 420 all
+lab all 780 all
 cat "$OUT/all.txt"
 grep -q "LAB DONE: .* 0 failed" "$OUT/all.txt" || BAD=1
 echo "--- Wingman's own log"; cat "$OUT/all-wingman.log" 2>/dev/null
@@ -75,7 +76,7 @@ grep -h "held back" "$OUT/guard1-wingman.log" || true
 
 echo "=== the model list and one round of replies, every memory access checked ==="
 xcrun simctl uninstall "$DEV" "$BID"; xcrun simctl install "$DEV" out/sim-asan/ChatLab.app
-lab asan 240 models
+lab asan 480 models
 cat "$OUT/asan.txt"
 grep -q "LAB DONE: .* 0 failed" "$OUT/asan.txt" || BAD=1
 if grep -q "ERROR: AddressSanitizer" "$OUT/asan-stderr.txt" 2>/dev/null; then echo "MEMORY FAULT:"; grep -A25 "ERROR: AddressSanitizer" "$OUT/asan-stderr.txt" | head -40; BAD=1; fi

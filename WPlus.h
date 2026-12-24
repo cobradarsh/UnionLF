@@ -61,6 +61,11 @@
 // At the frame limit: index of the kept frame the wanted one should replace, or NSNotFound to leave the new one out.
 - (NSInteger)frameToReplace;
 - (void)settleKept:(BOOL)kept replacing:(NSInteger)idx now:(CFAbsoluteTime)now;
+#if WM_IN_APP
+// The page itself says it rests at a new place (WIApp mainScroll), which the pictures did not show. YES as wantsFrame's;
+// NO when the probe looks like the screen kept last after all.
+- (BOOL)takeFrame:(NSData *)probe mask:(NSData *)mask;
+#endif
 @end
 
 // ── synthesize touch so the app under SpringBoard scrolls itself ──
