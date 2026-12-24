@@ -50,13 +50,21 @@ def meanings(names):
 def pairs(missing, have):
     """{missing name: a name in `have` for the same thing}
 
-    A call through a type's table (a dispatch thunk) never stands for the function itself: what a protocol does by itself would call itself
-    for ever. The function does stand for the call where there is none, because a type has no table here or iOS 16's protocol lacks the entry.
+    A name can stand for a function or for the call (Tj) that finds it in the table of a type. For a class both lead to the same place. For a
+    protocol they do not: the function is what the protocol does by itself, and the call that found it there would call itself for ever.
     """
-    found, thunk = {}, lambda name: name.endswith(('Tj', 'TjTu'))
+    protocols = {name[:-2] + 'P' for name in have if name.endswith('Mp')}
+
+    def kind(name):
+        if not name.endswith(('Tj', 'TjTu')):
+            return 'function'
+        return 'protocol' if any(name[:i + 1] in protocols for i, letter in enumerate(name) if letter == 'P') else 'class'
+
+    found = {}
     for name, meaning in meanings(have).items():
-        found.setdefault((meaning, thunk(name)), name)
-    there = {n: found.get((m, thunk(n))) or thunk(n) and found.get((m, False)) for n, m in meanings(missing).items()}
+        found.setdefault((meaning, kind(name)), name)
+    allowed = {'function': ('function', 'class'), 'class': ('class', 'protocol', 'function'), 'protocol': ('protocol', 'class', 'function')}
+    there = {n: next((found[m, k] for k in allowed[kind(n)] if (m, k) in found), None) for n, m in meanings(missing).items()}
     return {n: name for n, name in there.items() if name}
 
 

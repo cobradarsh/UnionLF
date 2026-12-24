@@ -71,8 +71,13 @@ def main():
             print('EncoreApps16 has another type for this:', meaning)
 
     have = ours | official | set(names.encore_aliases(wanted - ours, ours, sys.argv[3]))
-    missing = sorted(n for n in wanted - have if n not in old)
-    print('%d of the %d wanted names are still missing' % (len(missing), len(wanted)), *missing, sep='\n  - ')
+    missing = {n for n in wanted - have if n not in old}
+    unneeded = {n for n in (names.ROOT / 'gaps/unneeded.txt').read_text().split('\n') if n and not n.startswith('#')}
+    for what, some in (('missing:', missing - unneeded), ('in gaps/unneeded.txt, but not missing:', unneeded - missing)):
+        wrong += len(some)
+        for name in sorted(some):
+            print(what, name)
+    print('%d of the %d wanted names are left out, all but %d of them on purpose' % (len(missing), len(wanted), len(missing - unneeded)))
     print('%d names checked, %d wrong; %d types replace those of EncoreApps16' % (len(ours), wrong, count))
     return 1 if wrong else 0
 
