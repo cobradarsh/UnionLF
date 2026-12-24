@@ -68,6 +68,7 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 @property (nonatomic) BOOL dragged;                  // a finger is moving it
 @property (nonatomic, weak) UIScrollView *list;      // during a capture: the chat, ...
 @property (nonatomic) CGFloat listY, listKeptY;      // ... where it was at the last probe, and on the screen kept last
+@property (nonatomic) CFAbsoluteTime listSince;      // and since when it has stood there
 #endif
 @end
 
@@ -551,10 +552,12 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 - (BOOL)_listAtNewPlace {
     UIScrollView *list = [WIApp mainScroll];
     CGFloat y = list.contentOffset.y;
-    BOOL still = list && list == _list && fabs(y - _listY) < 1;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    // (A phone that is busy looks twice within a moment: a page still on its way stands at one place for both.)
+    if (list != _list || fabs(y - _listY) >= 1) _listSince = now;
     _list = list;
     _listY = y;
-    return still && fabs(y - _listKeptY) > [UIScreen mainScreen].bounds.size.height * 0.1;
+    return list && now - _listSince > 0.25 && fabs(y - _listKeptY) > [UIScreen mainScreen].bounds.size.height * 0.1;
 }
 #endif
 

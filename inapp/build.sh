@@ -16,7 +16,7 @@ grep -q "kWPVersion = @\"$VER\"" ../WPSheet.m || { echo "control and WPSheet.m n
 # The tweak's own files, and what an app needs in the place of SpringBoard. Left out: Tweak.x, WPHost.m, WPFocus.m,
 # WPScroll.m, WPSelfTest.m, WMSettings.m (SpringBoard's side) and stock/Shared/WAStore.m (WIStore.m stands in for it).
 SRC="WPBubble.m WPCapture.m WPSheet.m WPLook.m WPStyle.m WMAPIClient.m WMPrompts.m WMApps.m WMOCR.m WMModels.m stock/Shared/WASettings.m
-     inapp/WIApp.m inapp/WICapture.m inapp/WIHost.m inapp/WIStore.m"
+     inapp/WIApp.m inapp/WICapture.m inapp/WIPick.m inapp/WIHost.m inapp/WIStore.m"
 FLAGS="-fobjc-arc -fvisibility=hidden -DWM_IN_APP=1 -I$ROOT -I$ROOT/inapp -I$ROOT/stock/Shared -Wno-deprecated-declarations -Wno-incomplete-implementation"
 LIBS="-framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore -framework Vision -framework Security"
 NAME="@executable_path/Frameworks/Wingman.dylib"

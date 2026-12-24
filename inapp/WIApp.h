@@ -8,6 +8,7 @@
 
       WIApp.m      the start; the app's windows, its keyboard and its message box; the log
       WICapture.m  WPCapture: the picture is drawn from the app's own windows
+      WIPick.m     a part of the page, framed with a finger, instead of all of it
       WIHost.m     WPHost, WPFocus, WPScroll, WPSelfTest: what the tweak asks SpringBoard
       WIStore.m    WAStore: the App Group the Wingman app keeps its settings in (stock/Shared/WASettings.m does the rest)
 
@@ -18,7 +19,7 @@
 #import <UIKit/UIKit.h>
 #import <Security/Security.h>
 
-#define WI_BUILD @"4"                // counts the builds made of one tweak version
+#define WI_BUILD @"5"                // counts the builds made of one tweak version
 
 // Wingman's windows. One of these is never in a capture, never takes the keyboard (the sheet's does: WPSheetWindow) and
 // has no say about the status bar.
@@ -39,6 +40,8 @@
 + (UIWindow *)mainWindow;                        // the one its pages are in
 + (UIImage *)pictureOfLongEdge:(CGFloat)pixels;  // the screen as the app draws it, that many pixels tall at most, without ...
 + (BOOL)leftOutOf:(NSArray<UIImage *> *)pictures;  // ... what the app keeps out of screenshots: whether one of these has such a place
+// A piece of such a picture as a picture of its own (`frame`: 0 to 1 of it), that many pixels long at most.
++ (UIImage *)pieceOf:(UIImage *)picture frame:(CGRect)frame longEdge:(CGFloat)pixels;
 + (CGFloat)keyboardTop;                          // in points from the top; the screen's height while there is no keyboard
 + (UIView<UITextInput> *)messageBox;             // what a message is typed in, or nil: a page without one
 + (CGFloat)chatEnd;                              // where the chat stops and the box or the keyboard begins, 0 to 1 (1: neither)
@@ -54,6 +57,21 @@
 
 + (NSString *)settingsNote;                      // where the settings are kept, for the Settings page
 + (void)log:(NSString *)line;                    // Documents/Wingman.log: counts, names and states only, never what is on screen
+@end
+
+// A part of the page instead of all of it, framed with a finger (WIPick.m).
+@interface WIPick : NSObject
+// The page as it is now, standing still, for me to drag a frame on. `done` gets the part, or nil when I took it back or
+// the app went away. NO: there is no picture of this page (and `done` is not called).
++ (BOOL)pick:(void (^)(UIImage *part))done;
++ (void)cancel;
++ (BOOL)up;
++ (NSUInteger)partsIn:(NSArray<UIImage *> *)pictures;                       // how many of them are parts; the others are whole screens
+// Where a new part goes among a sheet's pictures: parts of one page stand as they do on it, whichever I picked first.
++ (NSUInteger)placeOf:(UIImage *)part among:(NSArray<UIImage *> *)pictures;
+// For the request (WMPrompts setParts:). count; chat: 1 cut from pages with a box to type in, 0 from pages without, -1 from
+// some of each; side: -1 it stood on the left of its page, 1 on the right, 0 neither clearly (or there are several).
++ (NSDictionary *)about:(NSArray<UIImage *> *)parts;
 @end
 
 // The Keychain's own calls, past whatever the app has put in their place.

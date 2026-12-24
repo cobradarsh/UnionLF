@@ -222,6 +222,13 @@ static NSInteger const kWMQuickReplyCount = 5;
 // Where the keyboard began on the screen when `frame` was captured, as a fraction of the screen's height (1: no
 // keyboard was up). The tweak gets this from SpringBoard; without it the keyboard is looked for in the picture.
 + (void)noteKeyboardTop:(CGFloat)top forFrame:(UIImage *)frame;
+#if WM_IN_APP
+// `part` is a piece I cut out of `page` with a frame (inapp/WIPick.m; `frame`: 0 to 1 of the page). A piece does not show
+// whose a message is, so the page is read in its place, and only the lines inside the frame are kept.
++ (void)notePart:(UIImage *)part of:(UIImage *)page frame:(CGRect)frame;
++ (UIImage *)pageOf:(UIImage *)part;         // nil: it is a whole screen
++ (CGRect)frameOf:(UIImage *)part;           // empty: it is a whole screen
+#endif
 // the ignore ruleset (also used by the prompt)
 + (BOOL)isSystemNotice:(NSString *)line;
 @end
@@ -301,6 +308,9 @@ static NSInteger const kWMQuickReplyCount = 5;
 // while the prompt is put together, so it is set right before the request and cleared right after (1.0.82).
 #if WM_IN_APP
 + (void)setLeftOut:(BOOL)some;                         // the pictures lack what the app keeps out of them (inapp/WIApp.m)
+// The next request is about parts of my screen that I picked with a frame; nil: about whole screens. What +[WIPick about:]
+// says of them, and `screens`: how many whole screens go before them, `around`: what was read on those.
++ (void)setParts:(NSDictionary *)parts;
 #endif
 + (void)setShown:(NSArray<NSString *> *)replies;
 @end

@@ -9,7 +9,8 @@
     works on the main one; its lines go to Documents/lab.txt. run.sh starts it and does what an app cannot: pictures of
     the screen, and another app in front for a while (Documents/ask-*).
 
-      -lab all      everything below but the next one, in order
+      -lab all      everything below but the next two, in order
+      -lab part     a part of the page, framed with a finger: one message, two, one beside whole screens, none after all
       -lab dating   a dating app's pages: a profile, a like with a line for a comment, a chat on a white page, a closed photo
       -lab models   the model list only, many times (the build that checks every memory access)
       -lab die      goes down two seconds after Wingman's start (the start guard)
@@ -26,6 +27,7 @@
 static id call(id o, NSString *sel) { return ((id (*)(id, SEL))objc_msgSend)(o, NSSelectorFromString(sel)); }
 static id call1(id o, NSString *sel, id a) { return ((id (*)(id, SEL, id))objc_msgSend)(o, NSSelectorFromString(sel), a); }
 static void run(id o, NSString *sel) { ((void (*)(id, SEL))objc_msgSend)(o, NSSelectorFromString(sel)); }
+static void run1(id o, NSString *sel, id a) { ((void (*)(id, SEL, id))objc_msgSend)(o, NSSelectorFromString(sel), a); }
 static BOOL yes(id o, NSString *sel) { return ((BOOL (*)(id, SEL))objc_msgSend)(o, NSSelectorFromString(sel)); }
 static CGFloat number(id o, NSString *sel) { return ((CGFloat (*)(id, SEL))objc_msgSend)(o, NSSelectorFromString(sel)); }
 static Class cls(NSString *name) { return NSClassFromString(name); }
@@ -71,7 +73,8 @@ static BOOL until(NSTimeInterval most, BOOL (^ok)(void)) {
 static void ask(NSString *what) {
     NSString *p = docs([@"ask-" stringByAppendingString:what]);
     [@"" writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    for (int i = 0; i < 300 && [[NSFileManager defaultManager] fileExistsAtPath:p]; i++) rest(0.1);
+    int const most = [what isEqualToString:@"away"] ? 900 : 300;
+    for (int i = 0; i < most && [[NSFileManager defaultManager] fileExistsAtPath:p]; i++) rest(0.1);
 }
 static void shot(NSString *name) { rest(0.4); ask([@"shot-" stringByAppendingString:name]); }
 
@@ -81,6 +84,7 @@ static NSTimeInterval gAnswerAfter = 0.3;
 static NSInteger gListPages = 3, gListCalls, gWriteCalls, gOtherCalls, gBadHeaders;
 static NSString *gLastAsked;                       // the text part of the last request for replies
 static NSInteger gLastPictures;                    // and how many pictures it had
+static BOOL gAnswerWhenAway, gAway;                // hold the answer back until the app is in the background; it has been there
 
 @interface LabServer : NSURLProtocol
 @end
@@ -132,6 +136,8 @@ static NSInteger gLastPictures;                    // and how many pictures it h
         answer = @{ @"id": @"msg_lab", @"type": @"message", @"role": @"assistant", @"model": body[@"model"] ?: @"", @"stop_reason": @"end_turn",
                     @"content": @[ @{ @"type": @"text", @"text": text } ], @"usage": @{ @"input_tokens": @10, @"output_tokens": @20 } };
     } else gOtherCalls++;
+    // (The other app can take its time to come to the front on a slow test machine.)
+    for (int i = 0; i < 550 && gAnswerWhenAway && !gAway; i++) [NSThread sleepForTimeInterval:0.1];
     [NSThread sleepForTimeInterval:gAnswerAfter];
     NSHTTPURLResponse *r = [[NSHTTPURLResponse alloc] initWithURL:u statusCode:200 HTTPVersion:@"HTTP/1.1"
                                                      headerFields:@{ @"Content-Type": @"application/json" }];
@@ -432,6 +438,7 @@ static void labTest(NSString *which);
     if (which.length) [NSThread detachNewThreadWithBlock:^{ labTest(which); }];
 }
 - (void)sceneDidEnterBackground:(__unused UIScene *)scene {
+    gAway = YES;
     dispatch_async(dispatch_get_main_queue(), ^{
         gSheetInSwitcher = ![call(cls(@"WPSheet"), @"windowState") isEqualToString:@"none"];
     });
@@ -821,12 +828,225 @@ static NSString *sheetWords(void) {                          // every label on t
     return [words componentsJoinedByString:@" | "];
 }
 
+#pragma mark - a part of the page
+
+// A finger, as far as a view asks: where it is.
+@interface LabTouch : UITouch
+@property (nonatomic) CGPoint at;                            // on the screen
+@end
+@implementation LabTouch
+- (CGPoint)locationInView:(UIView *)v { return v.window ? [v convertPoint:_at fromView:nil] : _at; }
+@end
+
+static UIWindow *pickWindow(void) {                          // the page that stands still for a frame, or nil
+    for (UIWindow *w in gWindow.windowScene.windows)
+        if (!w.hidden && [NSStringFromClass([w.rootViewController class]) isEqualToString:@"WIPickVC"]) return w;
+    return nil;
+}
+static UIView *pickView(void) { return pickWindow().rootViewController.view.subviews.lastObject; }
+static UIButton *buttonIn(UIView *page, NSString *words) {   // by what is written on it, or what it is called
+    NSMutableArray<UIView *> *todo = page ? [NSMutableArray arrayWithObject:page] : nil;
+    while (todo.count) {
+        UIView *v = todo.firstObject;
+        [todo removeObjectAtIndex:0];
+        UIButton *b = [v isKindOfClass:[UIButton class]] && !v.hidden ? (UIButton *)v : nil;
+        if (b && ([b.currentTitle containsString:words] || [b.accessibilityLabel isEqualToString:words])) return b;
+        [todo addObjectsFromArray:v.subviews];
+    }
+    return nil;
+}
+static BOOL press(NSString *words) {                         // a button of the sheet
+    __block BOOL there = NO;
+    on(^{
+        UIButton *b = buttonIn([(UIViewController *)sheet() view], words);
+        there = b != nil;
+        [b sendActionsForControlEvents:UIControlEventTouchUpInside];
+    });
+    return there;
+}
+static void drag(CGPoint a, CGPoint b, NSString *picture) {
+    __block LabTouch *t;
+    __block NSSet *one;
+    on(^{ t = [LabTouch new]; t.at = a; one = [NSSet setWithObject:t]; [pickView() touchesBegan:one withEvent:nil]; });
+    for (int i = 1; i <= 8; i++) {
+        on(^{ t.at = CGPointMake(a.x + (b.x - a.x) * i / 8, a.y + (b.y - a.y) * i / 8); [pickView() touchesMoved:one withEvent:nil]; });
+        rest(0.03);
+    }
+    if (picture) shot(picture);
+    on(^{ [pickView() touchesEnded:one withEvent:nil]; });
+}
+// The whole way: the button on the sheet, the page, the frame, and the sheet again.
+static BOOL framed(CGRect r, NSString *picture) {
+    if (!press(@"Select a part") || !until(8, ^BOOL{ return pickWindow() != nil; })) return NO;
+    rest(0.4);
+    drag(r.origin, CGPointMake(CGRectGetMaxX(r), CGRectGetMaxY(r)), picture);
+    BOOL done = until(3, ^BOOL{ return pickWindow() == nil && sheet() != nil; });
+    rest(0.4);
+    return done;
+}
+static CGRect bubbleOf(UIView *list, NSString *words) {      // where a message, or an answer on a profile, stands on the screen
+    __block CGRect r = CGRectNull;
+    on(^{
+        for (UIView *b in list.subviews) for (UIView *t in b.subviews)
+            if ([t isKindOfClass:[UILabel class]] && [((UILabel *)t).text isEqualToString:words]) r = [b convertRect:b.bounds toView:nil];
+    });
+    return r;
+}
+static NSArray<UIImage *> *sheetFrames(void) { __block NSArray *f; on(^{ f = [[sheet() valueForKey:@"frames"] copy]; }); return f; }
+static NSInteger partsOn(void) {
+    __block NSInteger n = 0;
+    on(^{ n = (NSInteger)((NSUInteger (*)(id, SEL, id))objc_msgSend)(cls(@"WIPick"), NSSelectorFromString(@"partsIn:"), [sheet() valueForKey:@"frames"]); });
+    return n;
+}
+static NSString *askedFor(NSInteger mode) {                  // what the made-up server is asked in this vibe
+    __block NSUInteger had = 0;
+    NSInteger calls = gWriteCalls;
+    on(^{ had = [[sheet() valueForKey:@"allReplies"] count]; [sheet() setValue:@(mode) forKey:@"mode"]; run(sheet(), @"_generate"); });
+    BOOL came = until(240, ^BOOL{ return [[sheet() valueForKey:@"allReplies"] count] == had + 5; });     // (the first reading can take minutes)
+    return came && gWriteCalls == calls + 1 ? gLastAsked : @"";
+}
+static NSString *between(NSString *all, NSString *a, NSString *b) {
+    NSRange from = [all rangeOfString:a];
+    if (from.location == NSNotFound) return @"";
+    NSString *rest = [all substringFromIndex:NSMaxRange(from)];
+    NSRange to = [rest rangeOfString:b];
+    return to.location == NSNotFound ? rest : [rest substringToIndex:to.location];
+}
+
+// How far two pictures are apart, each drawn small: the mean difference of a colour, 0 to 255. 255: one is missing.
+static CGFloat apart(UIImage *a, UIImage *b) {
+    enum { w = 96, h = 24 };
+    static uint8_t px[2][w * h * 4];
+    UIImage *both[2] = { a, b };
+    for (int i = 0; i < 2; i++) {
+        if (!both[i].CGImage) return 255;
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef c = CGBitmapContextCreate(px[i], w, h, 8, w * 4, space, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+        CGColorSpaceRelease(space);
+        if (!c) return 255;
+        CGContextSetInterpolationQuality(c, kCGInterpolationMedium);
+        CGContextDrawImage(c, CGRectMake(0, 0, w, h), both[i].CGImage);
+        CGContextRelease(c);
+    }
+    double sum = 0;
+    for (int i = 0; i < w * h * 4; i++) if (i % 4 != 3) sum += abs(px[0][i] - px[1][i]);
+    return (CGFloat)(sum / (w * h * 3));
+}
+
+static void testPart(void) {
+    say(@"-- a part of the page, framed with a finger");
+    NSString *const hers = @"The cheese will be gone by eleven", *const mine = @"Ten is early for a Sunday", *const last = @"What should we cook afterwards";
+    setBox(@"");
+    on(^{ [gChat.box resignFirstResponder]; [gChat toEnd]; });
+    rest(0.8);
+    on(^{ run(bubble(), @"_tap"); });
+    until(3, ^BOOL{ return sheet() != nil; });
+    rest(0.6);
+    CGSize const all = UIScreen.mainScreen.bounds.size;
+    CGFloat const k = UIScreen.mainScreen.scale;
+
+    check(press(@"Select a part"), @"the sheet has the button for it");
+    check(until(8, ^BOOL{ return pickWindow() != nil; }), @"the page comes up over the sheet, standing still");
+    rest(0.5);
+    shot(@"p1-page");
+    __block BOOL over = NO, key = YES, draws = NO, leaves = NO;
+    on(^{
+        UIWindow *w = pickWindow();
+        over = [w isKindOfClass:cls(@"WIWindow")] && w.windowLevel > [(UIViewController *)sheet() view].window.windowLevel;
+        key = w.isKeyWindow;
+        draws = [w hitTest:CGPointMake(all.width / 2, all.height / 2) withEvent:nil] == pickView();
+        UIButton *x = buttonIn(w, @"Cancel");
+        CGRect r = [x convertRect:x.bounds toView:nil];
+        leaves = x && [w hitTest:CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r)) withEvent:nil] == x;
+    });
+    check(over && !key, @"over it, and the sheet's window stays the key one");
+    check(draws && leaves, @"a finger draws on it anywhere but on Cancel");
+    drag(CGPointMake(200, 400), CGPointMake(212, 406), nil);
+    __block NSString *hint = nil;
+    on(^{ for (UIView *v in pickView().subviews) if ([v isKindOfClass:[UILabel class]] && v.alpha > 0.5) hint = ((UILabel *)v).text; });
+    check(until(1, ^BOOL{ return pickWindow() != nil; }) && [hint containsString:@"Too small"], @"a slip of the finger picks nothing, and it says so");
+    on(^{ [buttonIn(pickWindow(), @"Cancel") sendActionsForControlEvents:UIControlEventTouchUpInside]; });
+    check(until(2, ^BOOL{ return pickWindow() == nil; }) && sheetFrames().count == 1 && partsOn() == 0, @"Cancel leaves the sheet as it was");
+
+    // one message of theirs that is not the last one
+    CGRect f = CGRectInset(bubbleOf(gChat.scroll, hers), -6, -4);
+    check(framed(f, @"p2-frame"), @"a frame round one message, and the sheet is back");
+    UIImage *part = sheetFrames().firstObject;
+    CGFloat w = CGImageGetWidth(part.CGImage), h = CGImageGetHeight(part.CGImage);
+    say([NSString stringWithFormat:@"%.0f x %.0f points framed, a picture of %.0f x %.0f pixels", f.size.width, f.size.height, w, h]);
+    check(sheetFrames().count == 1 && partsOn() == 1 && fabs(w - f.size.width * k) <= 2 && fabs(h - f.size.height * k) <= 2,
+          @"it stands for the whole page now, as sharp as the screen");
+    if (part) savePicture(part, @"part.png");
+    __block UIImage *page;
+    on(^{ page = ((UIImage *(*)(id, SEL, CGFloat))objc_msgSend)(cls(@"WIApp"), NSSelectorFromString(@"pictureOfLongEdge:"), 100000); });
+    CGFloat off = apart(part, cut(page, f)), other = apart(part, cut(page, CGRectOffset(f, 0, 58)));
+    say([NSString stringWithFormat:@"apart from that place on the page by %.2f of 255, from the place below it by %.2f", off, other]);
+    check(off < 2 && other > 4, @"the piece is what stood in the frame");
+    check([sheetWords() containsString:@"1 part picked. The replies are about it alone."], @"the sheet says so");
+    shot(@"p3-sheet");
+    NSString *asked = askedFor(WMReplyModeJustMe);
+    say([@"read from it: " stringByAppendingString:[between(asked, @"these labels mean nothing):\n", @"\n\n") stringByReplacingOccurrencesOfString:@"\n" withString:@" / "]]);
+    check(gLastPictures == 1 && [asked containsString:@"THE PART I PICKED: the picture is not a whole screen"], @"one picture goes to the model, and it is told what it is");
+    check([between(asked, @"these labels mean nothing):\n", @"\n\n") isEqualToString:[@"THEM: " stringByAppendingString:hers]],
+          @"with that message, as theirs, and with nothing else of the page");
+    check(![asked containsString:last] && ![asked containsString:@"Fine, ten it is"], @"(nowhere in the request)");
+    check([asked containsString:@"It was cut out of a chat"] && ![asked containsString:@"find the lowest bubble"], @"it hears that this is a chat, and is not sent looking for sides in the piece");
+    shot(@"p4-replies");
+
+    // the same vibe again while the last answer is still on its way, but of another part: not taken for a second tap
+    gAnswerAfter = 6;
+    __block NSUInteger had = 0;
+    NSInteger calls = gWriteCalls;
+    on(^{ had = [[sheet() valueForKey:@"allReplies"] count]; run(sheet(), @"_generate"); run(sheet(), @"_generate"); });
+    until(60, ^BOOL{ return gWriteCalls == calls + 1; });
+    BOOL other2 = framed(CGRectInset(bubbleOf(gChat.scroll, last), -6, -4), nil);
+    on(^{ run(sheet(), @"_generate"); });
+    until(60, ^BOOL{ return [[sheet() valueForKey:@"allReplies"] count] == had + 10; });
+    gAnswerAfter = 0.3;
+    check(other2 && gWriteCalls == calls + 2 && [gLastAsked containsString:last], @"asked twice at once it is written once; asked of one part more it is a new question");
+    on(^{
+        UIButton *second = [UIButton new];                                   // the ✕ of the lower one
+        second.tag = 1;
+        run1(sheet(), @"_dropPart:", second);
+    });
+    check(sheetFrames().count == 1 && sheetFrames().firstObject == part, @"the lower one is taken off, the upper one stays");
+
+    // a second one, of mine, that stands above it
+    check(framed(CGRectInset(bubbleOf(gChat.scroll, mine), -6, -4), nil) && sheetFrames().count == 2 && partsOn() == 2, @"a second part goes beside the first");
+    asked = askedFor(WMReplyModeJustMe);
+    say([@"read from both: " stringByAppendingString:[between(asked, @"these labels mean nothing):\n", @"\n\n") stringByReplacingOccurrencesOfString:@"\n" withString:@" / "]]);
+    check(gLastPictures == 2 && [between(asked, @"these labels mean nothing):\n", @"\n\n") isEqualToString:[NSString stringWithFormat:@"ME: %@\nTHEM: %@", mine, hers]],
+          @"both in the order they have on the page, mine as mine");
+    shot(@"p5-two");
+    check(press(@"Take this part off") && sheetFrames().count == 1 && partsOn() == 1, @"one is taken off again");
+    check(press(@"Take this part off") && sheetFrames().count == 1 && partsOn() == 0 && [sheetWords() containsString:@"1 screen captured"], @"and with the last one the whole page is back");
+    asked = askedFor(WMReplyModeJustMe);
+    check(gLastPictures == 1 && ![asked containsString:@"THE PART I PICKED"] && [asked containsString:[@"THEM: " stringByAppendingString:last]], @"asked for as a whole page again");
+
+    // beside whole screens
+    on(^{ run1(sheet(), @"appendImage:", call(cls(@"WPCapture"), @"captureNow")); });
+    check(framed(CGRectInset(bubbleOf(gChat.scroll, hers), -6, -4), nil) && sheetFrames().count == 3 && partsOn() == 1, @"with two screens on the sheet a part is added to them");
+    check([sheetWords() containsString:@"with 2 screens as background"], @"the sheet says what they are for");
+    asked = askedFor(WMReplyModeJustMe);
+    check(gLastPictures == 3 && [asked containsString:@"the last picture is not a whole screen"]
+          && [between(asked, @"these labels mean nothing):\n", @"\n\n") isEqualToString:[@"THEM: " stringByAppendingString:hers]], @"the part is what is answered");
+    check([between(asked, @"WHAT ELSE IS ON MY SCREENS", @"\n\n") containsString:last], @"and the rest goes along as background");
+    check([between(asked, @"WHERE THE CHAT STANDS", @"LENGTH:") containsString:hers] && ![between(asked, @"WHERE THE CHAT STANDS", @"LENGTH:") containsString:last], @"what stands open is told from the part");
+
+    // the app goes while the page is up
+    check(press(@"Select a part") && until(8, ^BOOL{ return pickWindow() != nil; }), @"the page is up once more");
+    on(^{ run(cls(@"WPSheet"), @"leftTheApp"); });
+    check(until(2, ^BOOL{ return pickWindow() == nil && sheet() == nil; }), @"the app goes to the background: the page and the sheet are gone at once");
+    rest(0.4);
+    check(until(3, ^BOOL{ return !bubbleWindow().hidden && gWindow.isKeyWindow; }), @"afterwards the app is as it was, with the bubble");
+}
+
 static void testDating(void) {
     until(8, ^BOOL{ return bubbleWindow() && !bubbleWindow().hidden; });
     say(@"-- a dating app: a profile, held and scrolled");
     __block LabProfileVC *page;
     on(^{
-        call1(cls(@"WMApps"), @"setTestFrontApp:", @"com.adarsh.hinge.lab");       // the library asks the app's ID what kind it is
+        run1(cls(@"WMApps"), @"setTestFrontApp:", @"com.adarsh.hinge.lab");       // the library asks the app's ID what kind it is
         page = [LabProfileVC new];
         [gNav popToRootViewControllerAnimated:NO];
         [gNav pushViewController:page animated:NO];
@@ -878,6 +1098,21 @@ static void testDating(void) {
     until(3, ^BOOL{ return sheet() == nil; });
     rest(0.8);
     check(reply.length && [[UIPasteboard generalPasteboard].string isEqualToString:reply], @"no box on this page: a tapped reply is on the clipboard");
+
+    say(@"-- one answer of the profile, framed");
+    on(^{ [page.scroll setContentOffset:CGPointMake(0, -page.scroll.adjustedContentInset.top) animated:NO]; });
+    rest(0.8);
+    on(^{ run(bubble(), @"_tap"); });
+    until(3, ^BOOL{ return sheet() != nil; });
+    rest(0.6);
+    check(framed(bubbleOf(page.scroll, @"Warm bread and a window seat"), @"p6-answer") && partsOn() == 1, @"it is picked");
+    NSString *one = askedFor(WMReplyModeIcebreaker);
+    say([@"read from it: " stringByAppendingString:[between(one, @"top to bottom):\n", @"\n\n") stringByReplacingOccurrencesOfString:@"\n" withString:@" / "]]);
+    check([one containsString:@"Warm bread and a window seat"] && [one containsString:@"My simple pleasures"] && ![one containsString:@"Old maps"], @"the question and her answer, and nothing else she wrote");
+    check(gLastPictures == 1 && [one containsString:@"more likely from a profile"], @"taken for a piece of a profile");
+    shot(@"p7-answer-sheet");
+    on(^{ run(sheet(), @"_close"); });
+    rest(0.4);
 
     say(@"-- a like with a line for a comment");
     __block LabLikeVC *like;
@@ -1001,13 +1236,35 @@ static void testDating(void) {
     check([words containsString:@"without what"] && [words containsString:@"keeps out of pictures"], @"the sheet says what is missing");
     shot(@"5-closed-sheet");
     check(![gLastAsked containsString:@"crossed-out eye"], @"no request so far spoke of closed places");
+    __block NSInteger still = -1, eyes = -1;
+    press(@"Select a part");
+    until(8, ^BOOL{ return pickWindow() != nil; });
+    rest(0.4);
+    on(^{
+        for (UIView *v in pickView().subviews)
+            if ([v isKindOfClass:[UIImageView class]]) { still = coloured(((UIImageView *)v).image, 255, 0, 255); eyes = coloured(((UIImageView *)v).image, 115, 115, 115); }
+    });
+    check(still == 0 && eyes > 200, @"on the page to draw a frame on it is grey as well");
+    drag(CGPointMake(30, 120), CGPointMake(300, 400), @"p8-closed");       // the green square and a good piece of the photo
+    until(3, ^BOOL{ return pickWindow() == nil; });
+    rest(0.4);
+    UIImage *piece = sheetFrames().firstObject;
+    if (piece) savePicture(piece, @"closedpart.png");
+    check(partsOn() == 1 && leftOut(piece) && coloured(piece, 255, 0, 255) == 0 && coloured(piece, 115, 115, 115) > 200 && coloured(piece, 0, 204, 0) > 4,
+          @"a frame drawn over it gets the grey, and the part is marked");
+    check(framed(CGRectMake(30, 130, 100, 90), nil) && partsOn() == 2 && leftOut(sheetFrames().firstObject) && !leftOut(sheetFrames().lastObject),
+          @"a part beside it is not");
+    shot(@"p9-closed-parts");
+    press(@"Take this part off");
+    press(@"Take this part off");
+    check(partsOn() == 0 && leftOut(sheetFrames().firstObject), @"the whole page is back, still marked");
     on(^{ run(sheet(), @"_generate"); });
     until(60, ^BOOL{ return [[sheet() valueForKey:@"allReplies"] count] == 5; });
     check([gLastAsked containsString:@"crossed-out eye"], @"this one tells the model what the grey is");
     check(![gLastAsked containsString:@"Not shown"], @"and nothing of it was read as a message");
     on(^{ run(sheet(), @"_close"); });
     rest(0.4);
-    on(^{ call1(cls(@"WMApps"), @"setTestFrontApp:", nil); });
+    on(^{ run1(cls(@"WMApps"), @"setTestFrontApp:", nil); });
 }
 
 static void testModels(int rounds) {
@@ -1094,7 +1351,9 @@ static void testLeaving(void) {
     on(^{ [gChat toEnd]; run(bubble(), @"_tap"); });
     until(3, ^BOOL{ return sheet() != nil; });
     rest(0.5);
-    gAnswerAfter = 8;
+    gAnswerWhenAway = YES;
+    gAway = NO;
+    gAnswerAfter = 3;
     NSInteger calls = gWriteCalls;
     on(^{ run(sheet(), @"_generate"); });
     until(20, ^BOOL{ return gWriteCalls > calls; });
@@ -1108,9 +1367,10 @@ static void testLeaving(void) {
         }];
         [NSRunLoop.mainRunLoop addTimer:watch forMode:NSRunLoopCommonModes];
     });
-    ask(@"away");                                            // about 14 seconds; the app comes back by itself
+    ask(@"away");                                            // about 14 seconds there; the app comes back by itself
     until(20, ^BOOL{ return UIApplication.sharedApplication.applicationState == UIApplicationStateActive; });
     on(^{ [watch invalidate]; });
+    gAnswerWhenAway = NO;
     gAnswerAfter = 0.3;
     rest(1.0);
     check(inBack, @"the app was in the background");
@@ -1149,11 +1409,15 @@ static void labTest(NSString *which) {
             return;
         }
         rest(1.5);
-        if ([which isEqualToString:@"models"]) {
+        if ([which isEqualToString:@"part"]) {
+            until(8, ^BOOL{ return bubbleWindow() && !bubbleWindow().hidden; });
+            testPart();
+        } else if ([which isEqualToString:@"models"]) {
             until(8, ^BOOL{ return bubbleWindow() != nil; });
             testModels(60);
             testCapture();
             testReplies();
+            testPart();
         } else if ([which isEqualToString:@"dating"]) {
             testDating();
         } else {
@@ -1192,7 +1456,7 @@ static void prepare(void) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        for (NSString *old in @[ @"lab.txt", @"capture.png", @"white.png", @"forbids.png" ]) [[NSFileManager defaultManager] removeItemAtPath:docs(old) error:NULL];
+        for (NSString *old in @[ @"lab.txt", @"capture.png", @"white.png", @"forbids.png", @"part.png", @"closedpart.png" ]) [[NSFileManager defaultManager] removeItemAtPath:docs(old) error:NULL];
         prepare();
         useLabServer();
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([LabApp class]));

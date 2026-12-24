@@ -24,10 +24,10 @@ jobs:
         # an hour, and that happens to one kind while another is free at once. The Intel ones are the slowest and the most
         # likely to be free: two of them share the rounds. Each hands over the library: the first one there will do.
         include:
-          - { runner: xcode-27, part: whole, rounds: all dating guard asan }
-          - { runner: macos-15, part: whole, rounds: all dating guard asan }
+          - { runner: xcode-27, part: whole, rounds: all part dating guard asan }
+          - { runner: macos-15, part: whole, rounds: all part dating guard asan }
           - { runner: macos-15-intel, part: chat, rounds: all guard }
-          - { runner: macos-15-intel, part: dating, rounds: dating asan }
+          - { runner: macos-15-intel, part: dating, rounds: part dating asan }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:

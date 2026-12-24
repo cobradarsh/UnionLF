@@ -178,6 +178,54 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
 #if WM_IN_APP
 static BOOL gWMLeftOut;                 // the pictures of the next request have places the app keeps out of pictures
 + (void)setLeftOut:(BOOL)some { gWMLeftOut = some; }
+
+static NSDictionary *gWMParts;          // the next request is about parts I picked with a frame; nil: about whole screens
+#define WM_PARTS ([gWMParts[@"count"] integerValue])
++ (void)setParts:(NSDictionary *)parts { gWMParts = [parts[@"count"] integerValue] > 0 ? [parts copy] : nil; }
+
+// What a piece of my screen is. A model that knows only whole screens goes by the side a bubble sits on and by who spoke
+// last on the screen; a piece shows neither. And what it lacks is lacking on purpose.
++ (NSString *)_partsWithText:(BOOL)text images:(BOOL)images {
+    NSInteger n = WM_PARTS, screens = [gWMParts[@"screens"] integerValue], chat = [gWMParts[@"chat"] integerValue];
+    NSInteger side = [gWMParts[@"side"] integerValue];
+    BOOL one = n == 1;
+    NSMutableString *s = [NSMutableString stringWithString:@"THE PART I PICKED: "];
+    if (!images)
+        [s appendFormat:@"the text above is not all of my screen. It is only what stands in %@. ",
+         one ? @"a frame I drew round one part of it" : [NSString stringWithFormat:@"%ld frames I drew round parts of it", (long)n]];
+    else if (one)
+        [s appendFormat:@"%@ is not a whole screen. It is a piece of my screen that I cut out with a frame%@. ",
+         screens ? @"the last picture" : @"the picture",
+         screens ? @"; what comes before it are whole screens, which only show what the piece belongs to" : @""];
+    else
+        [s appendFormat:@"the %@%ld pictures are not whole screens. They are pieces of my screen that I cut out with a frame%@. ",
+         screens ? @"last " : @"", (long)n,
+         screens ? @"; what comes before them are whole screens, which only show what the pieces belong to" : @""];
+    [s appendFormat:@"%@ what I want to write about, and every reply is about nothing else:\n"
+                     "- A message of theirs in it is the one I answer, even if it is not their latest.\n"
+                     "- A message of mine in it is the one my reply follows on from.\n"
+                     "- A photo, or a prompt with their answer, is what my reply is about.\n", one ? @"It is" : @"They are"];
+    if (images && text)
+        [s appendString:@"- Inside a piece left and right say nothing, so the rules about bubble sides do not hold there. In a chat "
+                         "the ME: and THEM: labels in the text above decide who wrote it: my phone took them from the whole screen.\n"];
+    else if (images && chat == 1 && side != 0)
+        [s appendFormat:@"- My phone read no words in it. It stood on the %@ side of the chat, so it is %@.\n",
+         side < 0 ? @"left" : @"right", side < 0 ? @"theirs" : @"mine"];
+    if (chat == 1) [s appendString:@"- It was cut out of a chat.\n"];
+    else if (chat == 0) [s appendString:@"- My phone found no box to type in on the page it comes from, so it is more likely from a profile "
+                                         "than from a chat.\n"];
+    [s appendString:@"- What stands round it was left out on purpose: never say that something is missing, cut off or cropped, "
+                     "and never ask to see more.\n\n"];
+    NSString *around = gWMParts[@"around"];
+    if (around.length > 6000)                     // the end of a long chat is the part that matters
+        around = [around substringFromIndex:[around rangeOfComposedCharacterSequenceAtIndex:around.length - 6000].location];
+    if (around.length)
+        [s appendFormat:@"WHAT ELSE IS ON MY SCREENS (read by my phone, top to bottom. It is here so that you know what the piece "
+                         "belongs to. No reply answers it):\n%@\n\n", around];
+    return s;
+}
+#else
+#define WM_PARTS 0
 #endif
 + (void)setShown:(NSArray<NSString *> *)replies {
     NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
@@ -2097,7 +2145,7 @@ static NSString *const kWMAlreadyTold =
     NSInteger asked = [self replyCountForMode:mode];
     if (asked != 3) [t setString:WMForCount([t copy], asked)];
     NSString *standing = [self _standingForTranscript:transcript use:use plain:plain
-                                             handBack:(mode == WMReplyModeAskTheSame) seen:hasImages];
+                                             handBack:(mode == WMReplyModeAskTheSame) seen:(hasImages && !WM_PARTS)];
     if (standing.length) [t appendFormat:@"\n%@", standing];
     return t;
 }
@@ -2195,6 +2243,10 @@ static NSString *const kWMAlreadyTold =
                 : @"No picture reached you, only the text my phone read off the screen and what I typed. On a story "
                    "or status that text is whatever she wrote on it plus the app's own labels, and the ME: and THEM: "
                    "labels mean nothing there. Work from it and from MY CONTEXT.\n\n"];
+        } else if (hasImages && WM_PARTS) {
+            [p appendString:@"Look at the picture(s) and the text above together and decide what this is. If it is from a chat, "
+                             "write my next message so it follows naturally from what is in it. If it is a piece of her profile "
+                             "(a photo, a prompt with her answer), write my first message to her about it in this style.\n\n"];
         } else if (hasImages) {
             [p appendString:@"Look at the screenshot(s) first and decide what this is. If it is a chat: right "
                              "side is me, left side is them, and a quote only shows which message is being "
@@ -2219,6 +2271,7 @@ static NSString *const kWMAlreadyTold =
         [p appendString:@"NOT IN THE PICTURES: a grey area with a crossed-out eye is something the app keeps out of pictures, "
                          "mostly a photo. You don't know what it shows: don't describe it, don't guess at it and don't mention "
                          "the grey area. Work from everything else that can be read or seen.\n\n"];
+    if (WM_PARTS) [p appendString:[self _partsWithText:transcript.length > 0 images:hasImages]];
 #endif
     if (context.length > 0) {
         [p appendFormat:@"MY CONTEXT: \"%@\"\n\n", context];

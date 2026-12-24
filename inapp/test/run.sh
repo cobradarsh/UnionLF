@@ -1,13 +1,13 @@
 #!/bin/bash
 # Runs ChatLab (a made-up chat app with Wingman's library in it) on the iOS Simulator. Does for it what an app cannot do
 # itself: takes pictures of the screen and puts another app in front for a while. Results in out/lab.
-# usage: test/run.sh [all] [dating] [guard] [asan]      only these rounds; without a name every one, in this order
+# usage: test/run.sh [all] [part] [dating] [guard] [asan]      only these rounds; without a name every one, in this order
 set -uo pipefail
 cd "$(dirname "$0")/.."
 BID=com.adarsh.whatsapp.lab
 OUT=$PWD/out/lab
 mkdir -p "$OUT"
-ROUNDS=" ${*:-all dating guard asan} "
+ROUNDS=" ${*:-all part dating guard asan} "
 wanted() { case "$ROUNDS" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 DEV=$(xcrun simctl list devices available -j | python3 -c '
@@ -30,6 +30,10 @@ for dom in com.apple.keyboard.ContinuousPath com.apple.keyboard.preferences com.
   xcrun simctl spawn "$DEV" defaults write $dom DidShowGestureKeyboardIntroduction -bool true || true
 done
 xcrun simctl ui "$DEV" appearance light || true
+# The app that comes in front in one of the tests: its very first start in a new Simulator can take two minutes.
+SECONDS=0; xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null 2>&1 || true
+sleep 2; xcrun simctl terminate "$DEV" com.apple.Preferences >/dev/null 2>&1 || true
+echo "Settings opened once, $SECONDS seconds"
 
 DATA=""
 lab() {   # name of the results, seconds at most, what to test
@@ -53,7 +57,7 @@ lab() {   # name of the results, seconds at most, what to test
   done
   cp "$DATA/Documents/lab.txt" "$OUT/$name.txt" 2>/dev/null || echo "NO OUTPUT" > "$OUT/$name.txt"
   cp "$DATA/Documents/Wingman.log" "$OUT/$name-wingman.log" 2>/dev/null || true
-  for p in capture white forbids; do cp "$DATA/Documents/$p.png" "$OUT/$name-$p.png" 2>/dev/null || true; done
+  for p in capture white forbids part closedpart; do cp "$DATA/Documents/$p.png" "$OUT/$name-$p.png" 2>/dev/null || true; done
   cp "$DATA/Documents/scroll.json" "$OUT/$name-scroll.json" 2>/dev/null || true
 }
 reports() { ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i "^ChatLab" || true; }
@@ -67,9 +71,16 @@ cat "$OUT/all.txt"
 grep -q "LAB DONE: .* 0 failed" "$OUT/all.txt" || BAD=1
 echo "--- Wingman's own log"; cat "$OUT/all-wingman.log" 2>/dev/null
 fi
+if wanted part; then
+echo "=== a part of the page, framed with a finger ==="
+lab part 600 part
+cat "$OUT/part.txt"
+grep -q "LAB DONE: .* 0 failed" "$OUT/part.txt" || BAD=1
+echo "--- Wingman's own log"; grep "part:" "$OUT/part-wingman.log" 2>/dev/null
+fi
 if wanted dating; then
 echo "=== a dating app's pages ==="
-lab dating 480 dating
+lab dating 600 dating
 cat "$OUT/dating.txt"
 grep -q "LAB DONE: .* 0 failed" "$OUT/dating.txt" || BAD=1
 fi
@@ -88,9 +99,9 @@ grep -h "held back" "$OUT/guard1-wingman.log" || true
 fi
 
 if wanted asan; then
-echo "=== the model list and one round of replies, every memory access checked ==="
+echo "=== the model list, replies and parts of a page, every memory access checked ==="
 xcrun simctl uninstall "$DEV" "$BID"; xcrun simctl install "$DEV" out/sim-asan/ChatLab.app
-lab asan 480 models
+lab asan 720 models
 cat "$OUT/asan.txt"
 grep -q "LAB DONE: .* 0 failed" "$OUT/asan.txt" || BAD=1
 if grep -q "ERROR: AddressSanitizer" "$OUT/asan-stderr.txt" 2>/dev/null; then echo "MEMORY FAULT:"; grep -A25 "ERROR: AddressSanitizer" "$OUT/asan-stderr.txt" | head -40; BAD=1; fi

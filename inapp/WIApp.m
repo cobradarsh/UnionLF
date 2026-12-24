@@ -152,11 +152,14 @@ static void WIPaintClosed(CGRect r) {
     [eye drawInRect:CGRectMake(CGRectGetMidX(r) - side / 2, CGRectGetMidY(r) - tall / 2, side, tall)];
 }
 
-static char kWILeftOut;                           // on a picture: a place was painted over
+static char kWILeftOut;                           // on a picture: the places that were painted over, 0 to 1 of it
 
 + (BOOL)leftOutOf:(NSArray<UIImage *> *)pictures {
     for (UIImage *p in pictures) if (objc_getAssociatedObject(p, &kWILeftOut)) return YES;
     return NO;
+}
+static void WINoteClosed(UIImage *img, NSArray<NSValue *> *places) {
+    if (places.count) objc_setAssociatedObject(img, &kWILeftOut, [places copy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 // Everything on screen that is the app's, as it stands (nothing is laid out again for it, so nothing flickers).
@@ -188,8 +191,48 @@ static char kWILeftOut;                           // on a picture: a place was p
         for (NSValue *v in closed) WIPaintClosed(v.CGRectValue);
     }];
     if (drawn == 0 || !img.CGImage) return nil;
-    if (closed.count) objc_setAssociatedObject(img, &kWILeftOut, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSMutableArray<NSValue *> *places = [NSMutableArray array];
+    for (NSValue *v in closed) {
+        CGRect r = v.CGRectValue;
+        [places addObject:[NSValue valueWithCGRect:CGRectMake(r.origin.x / size.width, r.origin.y / size.height,
+                                                              r.size.width / size.width, r.size.height / size.height)]];
+    }
+    WINoteClosed(img, places);
     return img;
+}
+
++ (UIImage *)pieceOf:(UIImage *)picture frame:(CGRect)f longEdge:(CGFloat)pixels {
+    CGImageRef all = picture.CGImage;
+    if (!all) return nil;
+    CGFloat w = CGImageGetWidth(all), h = CGImageGetHeight(all);
+    CGRect r = CGRectIntersection(CGRectIntegral(CGRectMake(f.origin.x * w, f.origin.y * h, f.size.width * w, f.size.height * h)),
+                                  CGRectMake(0, 0, w, h));
+    if (CGRectIsEmpty(r)) return nil;
+    CGImageRef cut = CGImageCreateWithImageInRect(all, r);
+    if (!cut) return nil;
+    CGFloat k = MIN(1, pixels / MAX(r.size.width, r.size.height));
+    CGSize size = CGSizeMake(MAX(1, round(r.size.width * k)), MAX(1, round(r.size.height * k)));
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
+    fmt.scale = 1; fmt.opaque = YES;
+    fmt.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIImage *out = nil;
+    @autoreleasepool {                            // drawn anew: a cut alone would keep the memory of the whole picture
+        UIImage *from = [UIImage imageWithCGImage:cut];
+        out = [[[UIGraphicsImageRenderer alloc] initWithSize:size format:fmt] imageWithActions:^(__unused UIGraphicsImageRendererContext *c) {
+            [from drawInRect:CGRectMake(0, 0, size.width, size.height)];
+        }];
+    }
+    CGImageRelease(cut);
+    if (!out.CGImage) return nil;
+    NSMutableArray<NSValue *> *places = [NSMutableArray array];
+    for (NSValue *v in objc_getAssociatedObject(picture, &kWILeftOut)) {
+        CGRect c = CGRectIntersection(v.CGRectValue, f);
+        if (CGRectIsNull(c) || c.size.width < 0.004 || c.size.height < 0.002) continue;       // two points: its edge only
+        [places addObject:[NSValue valueWithCGRect:CGRectMake((c.origin.x - f.origin.x) / f.size.width, (c.origin.y - f.origin.y) / f.size.height,
+                                                              c.size.width / f.size.width, c.size.height / f.size.height)]];
+    }
+    WINoteClosed(out, places);
+    return out;
 }
 
 #pragma mark - the keyboard

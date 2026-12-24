@@ -23,6 +23,17 @@ the way, and the keyboard of the Wingman app (`stock/`) is.
 
 Not in here: auto-scroll, icon themes, the list of apps, the SSH self-test.
 
+## Only here: a part of the page
+
+"Select a part" on the sheet (`WIPick.m`): the page comes up over the sheet, standing still, and I drag a frame around one
+message, one photo or one answer. Lifting the finger is all it takes. The replies are about that part.
+
+* The page to draw on is a picture like every other: what the app keeps out of pictures is grey there and in the part.
+* What lies outside the frame is not sent. The reader on the phone still reads the whole page, since a piece does not show
+  on which side a bubble sits, and keeps the lines inside the frame. The model is told what it got (`WMPrompts setParts:`).
+* The part stands for the page the sheet opened with. A second part goes beside the first, in the page's order. With several
+  screens on the sheet those stay, as background. The ✕ on a part takes it off; without the last one the page is back.
+
 ## Rules
 
 * A crash in here is a crash of the app. Nothing of the app is hooked or replaced; nothing starts before it is on screen;
@@ -38,17 +49,18 @@ Not in here: auto-scroll, icon themes, the list of apps, the SSH self-test.
 
 ## State, 24 December 2026
 
-Build 4 for Wingman 1.0.105: any app (3), closed places (4). Build 2 was seen on a phone with iOS 27.0 (WhatsApp 26.49.75): the start with the Wingman app's settings
+Build 5 for Wingman 1.0.105: any app (3), closed places (4), a part of the page (5). Build 2 was seen on a phone with iOS 27.0 (WhatsApp 26.49.75): the start with the Wingman app's settings
 and key, real replies, a tapped reply in WhatsApp's own message box, the whole model list, hold and scroll on a settings
 page (three places, three screens). Not tried on a phone: the cursor in the middle of a draft. `test/run.sh` went through
-with build 2 on iOS 27.2 and with build 3 on iOS 26.2.
+with build 2 on iOS 27.2 and with build 3 on iOS 26.2; build 4 on both, but for the round with another app in front on 27.2 (that
+Mac needed two minutes to open Settings; `run.sh` opens it once beforehand now).
 
 ## Building
 
 `.github/workflows/inapp.yml` runs on every push to `wingman-inapp`: the logic tests, `build.sh` (the library, and a
 made-up chat app for the Simulator) and `test/run.sh`, which goes through all of it: bubble, keyboard, capture, reading,
 replies from a made-up server into the box, hold and scroll, the model list, Settings, leaving the app, the start guard.
-Then a made-up dating app: a profile, a like with a line for a comment, a chat on a white page, a photo closed to pictures.
+Then frames drawn on the page. Then a made-up dating app: a profile, a like with a line for a comment, a chat on a white page, a photo closed to pictures.
 `inapp-syntax.yml` compiles it on Linux first (no Mac needed, under a minute). It runs on three kinds of Mac, because
 any of them is sometimes not to be had for an hour. The first text recognition in a new Simulator can take minutes.
 

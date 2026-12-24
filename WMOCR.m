@@ -393,6 +393,33 @@ static char kWMKeyboardKey;
     if (frame && top >= 0) objc_setAssociatedObject(frame, &kWMKeyboardKey, @(top), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+#if WM_IN_APP
+static char kWMPartKey;
+
++ (void)notePart:(UIImage *)part of:(UIImage *)page frame:(CGRect)frame {
+    if (!part || !page || CGRectIsEmpty(frame)) return;
+    objc_setAssociatedObject(part, &kWMPartKey, @{ @"page": page, @"frame": [NSValue valueWithCGRect:frame] }, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static NSDictionary *WMPartNote(UIImage *part) { return part ? objc_getAssociatedObject(part, &kWMPartKey) : nil; }
++ (UIImage *)pageOf:(UIImage *)part { return WMPartNote(part)[@"page"]; }
++ (CGRect)frameOf:(UIImage *)part {
+    NSValue *f = WMPartNote(part)[@"frame"];
+    return f ? f.CGRectValue : CGRectZero;
+}
+#endif
+
+// Whether a line lies in the frame I drew: its middle between the frame's top and bottom, and at least half of it (or half
+// of the frame, where the frame is the narrower one) from side to side. So a frame need not be exact, and what stands on
+// the other side of the same row stays out.
+static BOOL WMInside(NSDictionary *line, CGRect only) {
+    if (CGRectIsInfinite(only)) return YES;                                      // no frame: all of the screen
+    CGFloat mid = ([line[@"top"] doubleValue] + [line[@"bottom"] doubleValue]) / 2;
+    if (mid < CGRectGetMinY(only) || mid > CGRectGetMaxY(only)) return NO;
+    CGFloat a = [line[@"minX"] doubleValue], b = [line[@"maxX"] doubleValue];
+    CGFloat shared = MIN(b, CGRectGetMaxX(only)) - MAX(a, CGRectGetMinX(only));
+    return shared >= 0.5 * MIN(b - a, only.size.width);
+}
+
 // `known`: the keyboard's top as SpringBoard gave it when the frame was captured (1: no keyboard), or nil.
 + (WMKeyboard)_keyboardIn:(CGImageRef)cg lines:(NSArray<NSDictionary *> *)read known:(NSNumber *)known {
     WMKeyboard kb = { NO, 1.0, 1.0 / 932.0, 0, kWMBoxRows, NO, "" };
@@ -503,6 +530,11 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
 }
 
 + (NSArray<NSDictionary *> *)_messagesInImage:(UIImage *)img fast:(BOOL)fast {
+    UIImage *asked = img;
+    CGRect only = CGRectInfinite;               // what of it counts
+#if WM_IN_APP
+    if ([self pageOf:asked]) { img = [self pageOf:asked]; only = [self frameOf:asked]; }
+#endif
     CGImageRef cg = img.CGImage;
     if (!cg) return @[];
 
@@ -514,7 +546,7 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
     BOOL ok = [h performRequests:@[req] error:nil];
     // The accurate reader can fail inside SpringBoard where the fast one works. A text-only model (DeepSeek)
     // then got an empty transcript and said it couldn't read the screen, so fall back to the fast one.
-    if (!fast && (!ok || req.results.count == 0)) return [self _messagesInImage:img fast:YES];
+    if (!fast && (!ok || req.results.count == 0)) return [self _messagesInImage:asked fast:YES];
     if (!ok) return @[];
 
     // every line Vision read (its boxes are normalized, origin bottom-left: turned top-down here)
@@ -854,6 +886,7 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
             [quoted addObject:@(j)];
             prev = top;
         }
+        BOOL counts = WMInside(head, only);
         if (isBar && quoted.count) {
             NSMutableArray<NSString *> *said = [NSMutableArray array];
             for (NSNumber *j in quoted) {
@@ -866,8 +899,8 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
             BOOL mine = [lc isEqualToString:@"you"] || [lc isEqualToString:@"replying to you"]
                      || [lc isEqualToString:@"replying to yourself"];
             // Which side: the bubble on the screen it quotes decides (WMOCR readFrames); this is the fallback.
-            bar = @{ @"bar": @YES, @"who": @(mine ? WMSpeakerMe : WMSpeakerThem),
-                     @"t": [said componentsJoinedByString:@" "] };
+            if (counts) bar = @{ @"bar": @YES, @"who": @(mine ? WMSpeakerMe : WMSpeakerThem),
+                                 @"t": [said componentsJoinedByString:@" "] };
         }
     }
 
@@ -1018,9 +1051,15 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
     NSMutableArray *msgs = [NSMutableArray array];
     NSMutableDictionary *cur = nil;
     NSMutableDictionary *quote = nil;                      // quoted words (pass 2d): the next bubble carries them
+    NSDictionary *framed = nil;                            // ...or, in a frame round nothing but them, no bubble does
     for (NSInteger i = 0; i < n; i++) {
         WMSpeaker w = (WMSpeaker)[who[i] integerValue];
         NSNumber *blank = noWords[@(i)];
+        if (!WMInside(lines[(NSUInteger)i], only)) {       // outside the frame: as if it were not on the screen
+            if (blank || w == WMSpeakerMe || w == WMSpeakerThem) quote = nil;        // the quote's own bubble is
+            cur = nil;
+            continue;
+        }
         if (w == WMSpeakerQuote) {
             BOOL runsOn = quote != nil;                    // the line right after the last one, or after a stray mark
             for (NSInteger k = [quote[@"end"] integerValue] + 1; runsOn && k < i; k++)
@@ -1032,6 +1071,7 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
                 quote = [@{ @"who": quoteOf[@(i)] ?: @(WMSpeakerThem), @"t": texts[i] } mutableCopy];
             if ([guessed containsObject:@(i)]) quote[@"guess"] = @YES;
             quote[@"end"] = @(i);
+            framed = quote;
             cur = nil;
             continue;
         }
@@ -1064,6 +1104,8 @@ static NSDictionary *WMQuoteBox(NSDictionary *quote) {
         }
         cur[@"top"] = ln[@"top"];                          // of its last line so far
     }
+    if (!CGRectIsInfinite(only) && framed && !msgs.count)  // I framed the quoted words alone: they are what I picked
+        [msgs addObject:[@{ @"who": framed[@"who"], @"t": framed[@"t"], @"top": @0, @"bottom": @0 } mutableCopy]];
     if (bar) [msgs addObject:bar];                         // last, and taken off again before screens are joined
     return msgs;
 }

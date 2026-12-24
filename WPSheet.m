@@ -1076,7 +1076,13 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 }
 // The newest captured screen is what lies behind the sheet: how bright it is sets how solid the glass has to be.
 - (void)_measureBehind { [WPStyle setBehind:[self _behind]]; }
-- (CGFloat)_behind { return _openedOver >= 0 ? _openedOver : WPBrightness(_frames.lastObject, 0.12); }
+- (CGFloat)_behind {
+    UIImage *last = _frames.lastObject;
+#if WM_IN_APP
+    last = [WMOCR pageOf:last] ?: last;              // a part I picked says nothing about the page behind the sheet
+#endif
+    return _openedOver >= 0 ? _openedOver : WPBrightness(last, 0.12);
+}
 
 - (void)presentGlobally {
     WPSheet *up = [WPSheet _current];
@@ -1185,6 +1191,9 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
 - (void)_close {
     [self _dropHeld:nil];                            // a batch still held back is never sent from a closed sheet
     if (![self isUp]) return;                        // closed already (a copy closes it a moment later): not the next one
+#if WM_IN_APP
+    [WIPick cancel];                                 // the page I was to draw a frame on lies over this sheet
+#endif
     [_hostTimer invalidate];
     _hostTimer = nil;
     [gWPWindow endEditing:YES];
@@ -1478,10 +1487,19 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
            tapWrites ? [NSString stringWithFormat:@" Tap a vibe and %ld replies are written.", (long)[WPStyle replyCount]] : @""]
         : [NSString stringWithFormat:@"Tap %@ above to add your API key first.", providerName];
 #if WM_IN_APP
-    if (hasKey && [WIApp leftOutOf:_frames])
-        cap.text = [NSString stringWithFormat:@"%lu screen%@ captured, without what %@ keeps out of pictures.%@",
-                    (unsigned long)_frames.count, _frames.count == 1 ? @"" : @"s", [WMApps currentAppName],
-                    tapWrites ? [NSString stringWithFormat:@" Tap a vibe and %ld replies are written.", (long)[WPStyle replyCount]] : @""];
+    NSUInteger parts = [WIPick partsIn:_frames], screens = _frames.count - parts;
+    if (hasKey && (parts || [WIApp leftOutOf:_frames])) {
+        NSMutableString *t = [NSMutableString string];
+        if (parts) [t appendFormat:@"%lu part%@ picked", (unsigned long)parts, parts == 1 ? @"" : @"s"];
+        else [t appendFormat:@"%lu screen%@ captured", (unsigned long)screens, screens == 1 ? @"" : @"s"];
+        if ([WIApp leftOutOf:_frames]) [t appendFormat:@", without what %@ keeps out of pictures", [WMApps currentAppName]];
+        [t appendString:@"."];
+        if (parts) [t appendFormat:@" The replies are about %@%@.", parts == 1 ? @"it" : @"them",
+                    screens ? [NSString stringWithFormat:@", with %lu screen%@ as background", (unsigned long)screens, screens == 1 ? @"" : @"s"]
+                            : @" alone"];
+        if (tapWrites) [t appendFormat:@" Tap a vibe and %ld %@are written.", (long)[WPStyle replyCount], parts ? @"" : @"replies "];
+        cap.text = t;
+    }
 #endif
     CGSize cs = [cap sizeThatFits:CGSizeMake(W-2*m, 80)];
     cap.frame = CGRectMake(m, y, W-2*m, MAX(18, cs.height));
@@ -1495,11 +1513,31 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         strip.showsHorizontalScrollIndicator = NO;
         for (UIImage *f in _frames) {
             CGFloat ratio = (f.size.width > 0 && f.size.height > 0) ? (f.size.width / f.size.height) : 0.46;
-            UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(tx, 0, th * ratio, th)];
+            CGFloat tw = th * ratio;
+#if WM_IN_APP
+            BOOL part = [WMOCR pageOf:f] != nil;
+            if (part) tw = MAX(64, MIN(tw, (W - 2*m) * 0.8));    // one line of a chat is ten times as wide as it is high
+#endif
+            UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(tx, 0, tw, th)];
             iv.image = f; iv.contentMode = UIViewContentModeScaleAspectFit;
             iv.backgroundColor = WP_FIELD; iv.clipsToBounds = YES; iv.layer.cornerRadius = 10;
             [strip addSubview:iv];
-            tx += th * ratio + 8;
+#if WM_IN_APP
+            if (part) {                                          // a slip of the finger can be taken off again
+                UIButton *off = [UIButton buttonWithType:UIButtonTypeCustom];
+                [off setTitle:@"✕" forState:UIControlStateNormal];
+                [off setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+                off.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+                off.backgroundColor = [UIColor colorWithWhite:0 alpha:0.65];
+                off.layer.cornerRadius = 14;
+                off.frame = CGRectMake(tx + tw - 32, 4, 28, 28);
+                off.tag = (NSInteger)[_frames indexOfObjectIdenticalTo:f];
+                off.accessibilityLabel = @"Take this part off";
+                [off addTarget:self action:@selector(_dropPart:) forControlEvents:UIControlEventTouchUpInside];
+                [strip addSubview:off];
+            }
+#endif
+            tx += tw + 8;
         }
         strip.contentSize = CGSizeMake(tx, th);
         [_scroll addSubview:strip];
@@ -1512,6 +1550,14 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     [add addTarget:self action:@selector(_addScreen) forControlEvents:UIControlEventTouchUpInside];
     add.frame = CGRectMake(m, y, add.bounds.size.width, 36);
     [_scroll addSubview:add];
+#if WM_IN_APP
+    UIButton *pick = [self _makeChip:@"✂️  Select a part" size:14];      // a frame round one message, one photo, one answer
+    [self _styleChip:pick selected:NO];
+    [pick addTarget:self action:@selector(_pickPart) forControlEvents:UIControlEventTouchUpInside];
+    pick.frame = CGRectMake(CGRectGetMaxX(add.frame) + 8, y, pick.bounds.size.width, 36);
+    if (CGRectGetMaxX(pick.frame) > W - m) { y += 44; pick.frame = CGRectMake(m, y, pick.bounds.size.width, 36); }
+    [_scroll addSubview:pick];
+#endif
     _lastChip = nil;
     NSString *lastTitle = [self _lastTitle];         // the sheet closed before this one can be brought back
     if (lastTitle) {
@@ -1522,6 +1568,10 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
         back.titleLabel.minimumScaleFactor = 0.8;
         [back addTarget:self action:@selector(_showLast) forControlEvents:UIControlEventTouchUpInside];
         CGFloat bx = CGRectGetMaxX(add.frame) + 8;
+#if WM_IN_APP
+        bx = m;                                             // that row is full
+        y += 44;
+#endif
         back.frame = CGRectMake(bx, y, W - m - bx, 36);     // the rest of the row, whatever the title says later
         [_scroll addSubview:back];
         _lastChip = back;
@@ -1968,6 +2018,9 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
     NSString *extra = (mode == WMReplyModePhotoOpener) ? WPPhotoStyleBrief(style) : nil;
     NSString *ticket = [NSString stringWithFormat:@"%ld|%ld|%ld|%@|%ld|%lu", (long)mode, (long)length,
                         (long)(extra ? style : -1), context, (long)how, (unsigned long)picked.hash];
+#if WM_IN_APP
+    for (UIImage *f in _frames) ticket = [ticket stringByAppendingFormat:@"|%p", (void *)f];     // of another part it is another question
+#endif
     if ([_inFlight containsObject:ticket]) {         // a second tap on what is already being written
         [self _revealStatus];
         return;
@@ -1991,6 +2044,16 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
                   : how == WMRefineLike ? @"more like it" : @"";
     CFAbsoluteTime tapped = CFAbsoluteTimeGetCurrent();
     NSArray<UIImage *> *frames = [_frames copy];
+#if WM_IN_APP
+    // Parts I picked are what the replies are about. Whole screens beside them only show what they belong to.
+    NSIndexSet *cut = [frames indexesOfObjectsPassingTest:^BOOL(UIImage *f, __unused NSUInteger i, __unused BOOL *stop) {
+        return [WMOCR pageOf:f] != nil;
+    }];
+    NSArray<UIImage *> *parts = [frames objectsAtIndexes:cut];
+    NSMutableArray<UIImage *> *screens = [frames mutableCopy];
+    [screens removeObjectsAtIndexes:cut];
+    __block NSString *around = nil;                  // what was read on those screens
+#endif
     void (^finish)(NSArray<NSString *> *, NSError *) = ^(NSArray<NSString *> *replies, NSError *err) {
         [self->_inFlight removeObject:ticket];
         self->_pending = MAX(0, self->_pending - 1);
@@ -2101,6 +2164,10 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
             // first answers in the same order).
 #if WM_IN_APP
             [WMPrompts setLeftOut:[WIApp leftOutOf:frames]];
+            NSMutableDictionary *picks = parts.count ? [[WIPick about:parts] mutableCopy] : nil;
+            picks[@"screens"] = @(screens.count);
+            picks[@"around"] = around;
+            [WMPrompts setParts:picks];
 #endif
             [WMSettings shared].photoStyleExtra = extra;
             [WMPrompts setReplyCount:[WPStyle replyCount]];
@@ -2132,6 +2199,22 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
     // Claude / Kimi see the frames themselves, so the OCR text is only a ME/THEM hint there: use Vision's
     // fast recognizer (several times quicker on a multi-screen capture). DeepSeek is text-only: accurate.
     BOOL fastOCR = (s.provider != WMAPIProviderDeepSeek) && frames.count > 0;
+#if WM_IN_APP
+    if (parts.count) {
+        // A piece does not show whose words are whose, so what the reader says of it has to be right: the accurate one.
+        void (^readParts)(NSArray<UIImage *> *) = ^(NSArray<UIImage *> *before) {
+            [WMOCR readFrames:parts fast:NO completion:^(NSString *transcript, __unused NSInteger count, NSArray<UIImage *> *ordered) {
+                afterHold(transcript, [before arrayByAddingObjectsFromArray:ordered ?: parts]);
+            }];
+        };
+        if (screens.count == 0) { readParts(@[]); return; }
+        [WMOCR readFrames:screens fast:fastOCR completion:^(NSString *transcript, __unused NSInteger count, NSArray<UIImage *> *ordered) {
+            around = transcript;
+            readParts(ordered ?: screens);
+        }];
+        return;
+    }
+#endif
     [WMOCR readFrames:frames fast:fastOCR completion:^(NSString *transcript, NSInteger count, NSArray<UIImage *> *ordered) {
         afterHold(transcript, ordered);              // the reading runs during the wait, so the wait costs next to nothing
     }];
@@ -2277,6 +2360,34 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
 
 #if WM_IN_APP
 #pragma mark - inside an app
+
+// A part of the page in the place of all of it. The page comes up over the sheet, standing still, and I drag a frame on it.
+- (void)_pickPart {
+    [gWPWindow endEditing:YES];
+    BOOL up = [WIPick pick:^(UIImage *part) { if (part && [self isUp]) [self _takePart:part]; }];
+    if (up || [WIPick up]) return;
+    _status.textColor = WP_ERROR;
+    _status.text = @"There is no picture of this page to pick from.";
+    [self _revealStatus];
+}
+
+// The sheet opened with a picture of the whole page. What I picked stands for it now, unless there is more than that one:
+// several screens stay, as background.
+- (void)_takePart:(UIImage *)part {
+    if (_frames.count == 1 && ![WMOCR pageOf:_frames[0]]) [_frames removeAllObjects];
+    [_frames insertObject:part atIndex:[WIPick placeOf:part among:_frames]];
+    [self _rebuild];
+}
+
+// The ✕ on a part. With the last one gone the whole page is back.
+- (void)_dropPart:(UIButton *)b {
+    NSUInteger i = (NSUInteger)b.tag;
+    UIImage *page = i < _frames.count ? [WMOCR pageOf:_frames[i]] : nil;
+    if (!page) return;
+    [_frames removeObjectAtIndex:i];
+    if (_frames.count == 0) [_frames addObject:page];
+    [self _rebuild];
+}
 
 // The app goes to the background: the sheet closes now, before iOS takes the picture for the app switcher (the replies
 // are private). As on every close they are kept for ten minutes.

@@ -583,7 +583,7 @@ check("ATS has its own short and long length", (_short("WMReplyModeAskTheSame"),
 check("ATS hands the question back: its own question line, and the 'real answer' line is swapped for it",
       ("handBack ? kWMQuestionHandedBack" in _prompts,
        len(re.findall(r'mode == WMReplyModeAskTheSame\s*\? @"A question they asked me is the very thing this style hands back', _target)),
-       "handBack:(mode == WMReplyModeAskTheSame) seen:hasImages]" in _target), (True, 1, True))
+       "handBack:(mode == WMReplyModeAskTheSame) seen:(hasImages && !WM_PARTS)]" in _target), (True, 1, True))
 _craft = _prompts[_ib:_prompts.index("#pragma mark - which message the reply answers")]
 check("ATS gets no craft block (its one move is fixed)",
       _craft.index("case WMReplyModeAskTheSame:") < _craft.index("return nil;"), True)
@@ -1312,8 +1312,8 @@ check("WPStyle works the tint out that way, from the newest captured screen",
       ("CGFloat seen = 0.72 * (gBehind < 0 ? 0.6 : gBehind), need = 0;" in _style,
        "else       { if (seen > 0.30) need = (seen - 0.30) / (seen - 0.08); }" in _style,
        "return MAX(0.34, MIN(0.90, need + 0.04));" in _style,
-       "- (void)_measureBehind { [WPStyle setBehind:[self _behind]]; }\n- (CGFloat)_behind { return _openedOver >= 0 ? "
-       "_openedOver : WPBrightness(_frames.lastObject, 0.12); }" in _sheet,
+       "- (void)_measureBehind { [WPStyle setBehind:[self _behind]]; }\n- (CGFloat)_behind {\n    UIImage *last = _frames.lastObject;" in _sheet
+       and "return _openedOver >= 0 ? _openedOver : WPBrightness(last, 0.12);" in _sheet,
        'gGlassAuto = v ? v.boolValue : YES;' in _style), (True, True, True, True, True))
 def _lum(h):
     def f(c): c /= 255.0; return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -2375,6 +2375,45 @@ check("what the app keeps out of screenshots is painted over after everything is
        [n for n, s in _insrc.items() if n.startswith("inapp/") and re.search(r"setDisableUpdateMask|[Ss]ecureTextEntry\s*(=[^=]|:)", s)]), (True, []))
 check("... and the model hears what the grey is, only when a picture has such a place",
       ("if (gWMLeftOut && hasImages)" in _read("WMPrompts.m"), "[WMPrompts setLeftOut:[WIApp leftOutOf:frames]];" in _insrc["WPSheet.m"]), (True, True))
+# a part of the page, framed with a finger (inapp/WIPick.m)
+def inside(line, frame):                                # WMOCR WMInside: line (minX, maxX, top, bottom), frame (x, y, w, h)
+    a, b, top, bottom = line
+    x, y, w, h = frame
+    if not y <= (top + bottom) / 2 <= y + h: return False
+    return min(b, x + w) - max(a, x) >= 0.5 * min(b - a, w)
+_page = {"hers above": (0.05, 0.50, 0.30, 0.316), "mine": (0.55, 0.95, 0.36, 0.376), "hers": (0.05, 0.62, 0.42, 0.436),
+         "hers, second line": (0.05, 0.40, 0.444, 0.460), "her time": (0.52, 0.60, 0.447, 0.458), "mine below": (0.60, 0.95, 0.50, 0.516),
+         "a wide answer": (0.05, 0.95, 0.60, 0.63)}
+def picked(*frame): return [n for n, l in _page.items() if inside(l, frame)]
+check("a frame keeps what is in it, drawn a little too tight or too wide, and nothing from the other side of a row",
+      (picked(0.03, 0.41, 0.62, 0.06), picked(0.09, 0.424, 0.50, 0.03), picked(0.0, 0.34, 0.45, 0.10), picked(0.5, 0.34, 0.5, 0.10),
+       picked(0.03, 0.59, 0.35, 0.05), picked(0.0, 0.0, 1.0, 1.0) == list(_page), picked(0.0, 0.70, 1.0, 0.2)),
+      (["hers", "hers, second line", "her time"], ["hers", "hers, second line", "her time"], ["hers"], ["mine"], ["a wide answer"], True, []))
+_ocrin, _pick, _psheet = _read("WMOCR.m"), _insrc["inapp/WIPick.m"], _insrc["WPSheet.m"]
+check("WMOCR.m does what the model above does, and reads a part on the page it was cut from",
+      ("if (mid < CGRectGetMinY(only) || mid > CGRectGetMaxY(only)) return NO;" in _ocrin,
+       "CGFloat shared = MIN(b, CGRectGetMaxX(only)) - MAX(a, CGRectGetMinX(only));" in _ocrin,
+       "return shared >= 0.5 * MIN(b - a, only.size.width);" in _ocrin,
+       "if ([self pageOf:asked]) { img = [self pageOf:asked]; only = [self frameOf:asked]; }" in _ocrin,
+       "return [self _messagesInImage:asked fast:YES];" in _ocrin), (True,) * 5)
+check("the page to draw on is a picture like every other, with the closed places painted over, and there is no second way to one",
+      ("[WIApp pictureOfLongEdge:CGFLOAT_MAX]" in _pick,
+       [w for w in ("drawViewHierarchy", "renderInContext", "snapshotView", "CreateScreen", "disableUpdateMask", "IOSurface") if w in _pick],
+       "for (NSValue *v in objc_getAssociatedObject(picture, &kWILeftOut)) {" in _insrc["inapp/WIApp.m"]), (True, [], True))
+_ask4 = _psheet[_psheet.index("if (parts.count) {"):]
+_ask4 = _ask4[:_ask4.index("[WMOCR readFrames:frames fast:fastOCR")]
+check("only the parts are sent, and whole screens I left on the sheet beside them; whose words they are is read carefully",
+      ("[WMOCR readFrames:parts fast:NO completion:" in _ask4, "[before arrayByAddingObjectsFromArray:ordered ?: parts]" in _ask4,
+       "pageOf" in _ask4, "if (_frames.count == 1 && ![WMOCR pageOf:_frames[0]]) [_frames removeAllObjects];" in _psheet), (True, True, False, True))
+_close2 = _psheet.split("- (void)_close {")[1].split("\n}")[0]
+check("the same vibe asked of another part is a new question, not a second tap on the one being written",
+      _psheet.index('ticket = [ticket stringByAppendingFormat:@"|%p", (void *)f];') < _psheet.index("if ([_inFlight containsObject:ticket])"), True)
+check("the page goes with the sheet, so it is in no picture for the app switcher", 0 < _close2.index("[WIPick cancel];") < _close2.index("gWPWindow.hidden = YES;"), True)
+_wmp = _read("WMPrompts.m")
+check("a model is told that sides mean nothing in a piece, and is not sent looking for them there; the tweak knows no parts",
+      ("Inside a piece left and right say nothing, so the rules about bubble sides do not hold there." in _wmp,
+       "} else if (hasImages && WM_PARTS) {" in _wmp, "#else%s#define WM_PARTS 0%s#endif" % (("\r\n",) * 2 if "\r\n" in _wmp else ("\n",) * 2) in _wmp),
+      (True, True, True))
 check("a field of one line is the box only while I type in it, and never one for a password, a number or a code",
       ("[v isKindOfClass:[UITextField class]] && v.isFirstResponder && WIForWords" in _insrc["inapp/WIApp.m"],
        "f.isSecureTextEntry || f.textContentType.length" in _insrc["inapp/WIApp.m"]), (True, True))
