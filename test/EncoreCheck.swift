@@ -5,6 +5,7 @@ import MachO
 import Observation
 import SwiftUI
 import Synchronization
+import Translation
 
 private let lines = Mutex<[String]>([])
 private let start = Date()
@@ -66,6 +67,34 @@ struct Bound: View {
     }
 }
 
+// Functions that EncoreGaps16 provides. The parts of a screen only have to show.
+struct Empty: View {
+    let title = "Nothing here"
+    var body: some View {
+        VStack {
+            HStack {
+                ContentUnavailableView("Nothing here", systemImage: "tray", description: Text("With a text"))
+                ContentUnavailableView(title, systemImage: "star")
+                ContentUnavailableView.search
+            }
+            Text("Lift and translation").hoverEffect(.lift).translationTask(nil as TranslationSession.Configuration?) { _ in }
+        }.font(.caption)
+    }
+}
+@MainActor private func checkFunctions() {
+    let now = Date(), later = now.addingTimeInterval(1)
+    report((later >= now && now >= now && !(now >= later) && now <= later && now <= now && !(later <= now) ? "ok  " : "FAIL") + " dates compare")
+    let shapes: [UIShape] = [.rect, .capsule, .circle, .rect(cornerRadius: 8), .fixedRect(CGRect(x: 1, y: 2, width: 3, height: 4), cornerRadius: 5),
+                             .path(UIBezierPath()), .capsule.inset(by: 2), .capsule.inset(by: UIEdgeInsets(top: 3, left: -8, bottom: 3, right: -8))]
+    let button = UIButton(type: .system)
+    for shape in shapes { button.hoverStyle = UIHoverStyle(effect: .lift, shape: shape) }
+    let made = shapes.map { shape -> String in
+        let object = unsafeBitCast(shape, to: NSObject.self)            // what EncoreApps16 keeps in it
+        return ["kind", "cornerRadius", "inset"].map { "\(object.value(forKey: $0) ?? "-")" }.joined(separator: "/")
+    }.joined(separator: " ")
+    report((made == "0/0/0 1/0/0 2/0/0 0/8/0 0/5/0 3/0/0 1/0/2 1/0/3" ? "ok  " : "FAIL") + " shapes: " + made)
+}
+
 struct Screen: View {
     @State private var counter = Counter()
     @State private var plain = 0
@@ -79,6 +108,7 @@ struct Screen: View {
             Plain(counter: counter); WithState(counter: counter); FromEnvironment(); Bound(counter: counter)
         } actions: {
             Button("Add one") { counter.value += 1 }.buttonStyle(.borderedProminent)
+            Empty()
         }
         .environment(counter)
         .sensoryFeedback(.success, trigger: counter.value)
@@ -94,6 +124,7 @@ struct Screen: View {
     private func check() async {
         let images = (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { URL(filePath: String(cString: $0)).lastPathComponent } }
         report("screen shown on iOS \(UIDevice.current.systemVersion), libraries: \(images.filter { $0.hasPrefix("Encore") || $0.contains("ellekit") }.joined(separator: ", "))")
+        checkFunctions()
         await pause(0.5); plain += 1; await pause(0.5); verdict("a plain change")
         counter.value += 1; await pause(0.5); verdict("one change")
         for _ in 1...20 { counter.value += 1; await pause(0.02) }

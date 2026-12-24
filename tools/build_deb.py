@@ -3,15 +3,16 @@
 
   build_deb.py <folder with the built programs> <output folder>
 
-The built folder has encore-patch, EncoreInstaller.dylib and EncoreUIKit16.dylib (see .github/workflows/build.yml). Everything in
-prebuilt/ is a file of the official package dev.px86.encore-lite 0.2.0 (iphoneos-arm64), unchanged: tools/upstream.sha256.
-Needs ldid, because one path inside EncoreApps16 is changed here and the file has to be signed again.
+The built folder has encore-patch, EncoreInstaller.dylib, EncoreUIKit16.dylib and EncoreGaps16.dylib (.github/workflows/build.yml).
+Everything in prebuilt/ is a file of the official package dev.px86.encore-lite 0.2.0 (iphoneos-arm64), unchanged:
+tools/upstream.sha256. Needs ldid, because EncoreApps16 is changed here in two places and has to be signed again.
 """
 import hashlib
 import io
 import lzma
 import plistlib
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -24,6 +25,7 @@ TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
 LIBRARIES = ('EncoreApps16.dylib', 'libswiftObservation.dylib', 'libswiftSynchronization.dylib', 'libswift_errno.dylib',
              'libswift_stdio.dylib', 'libswift_signal.dylib', 'ImagePlayground', 'ContactProvider')
 OLD, NEW = b'/var/jb/usr/lib/libellekit.dylib\0', b'@loader_path/libellekit.dylib\0'
+GAPS = b'@loader_path/EncoreGaps16.dylib\0'
 
 
 def check_upstream():
@@ -34,13 +36,31 @@ def check_upstream():
             raise SystemExit('%s is not the official file' % name)
 
 
+def passing_on(data, library):
+    """The Mach-O file with one more load command, which re-exports the library: what is asked of this file is also looked up there."""
+    count, size = struct.unpack_from('<II', data, 16)
+    at, first = 32, len(data)
+    for _ in range(count):
+        command, length = struct.unpack_from('<II', data, at)
+        if command == 0x19:         # LC_SEGMENT_64: where its sections start in the file
+            for i in range(struct.unpack_from('<I', data, at + 64)[0]):
+                first = min(first, struct.unpack_from('<I', data, at + 72 + 80 * i + 48)[0] or first)
+        at += length
+    name = library.ljust((len(library) + 7) & ~7, b'\0')
+    new = struct.pack('<6I', 0x8000001f, 24 + len(name), 24, 0, 0, 0) + name       # LC_REEXPORT_DYLIB
+    if at + len(new) > first or any(data[at:at + len(new)]):
+        raise SystemExit('no room for another library in the header')
+    return data[:16] + struct.pack('<II', count + 1, size + len(new)) + data[24:at] + new + data[at + len(new):]
+
+
 def compat_library(work):
-    """EncoreApps16, looking for ElleKit next to itself: RootHide has no /var/jb (encore-patch puts a link there)."""
+    """EncoreApps16, looking for ElleKit next to itself: RootHide has no /var/jb (encore-patch puts a link there). It also passes on
+    the functions of EncoreGaps16, which encore-patch puts there too."""
     data = (ROOT / 'prebuilt/EncoreApps16.dylib').read_bytes()
     if data.count(OLD) != 1:
         raise SystemExit('EncoreApps16 names ElleKit %d times, expected once' % data.count(OLD))
     out = work / 'EncoreApps16.dylib'
-    out.write_bytes(data.replace(OLD, NEW.ljust(len(OLD), b'\0')))
+    out.write_bytes(passing_on(data.replace(OLD, NEW.ljust(len(OLD), b'\0')), GAPS))
     subprocess.run(['ldid', '-S', '-IEncoreApps16', str(out)], check=True)
     return out.read_bytes()
 
@@ -54,6 +74,7 @@ def components(built, work):
     pre = ROOT / 'prebuilt'
     files = {'usr/lib/encore-lite/' + n: (pre / n).read_bytes() for n in LIBRARIES}
     files['usr/lib/encore-lite/EncoreApps16.dylib'] = compat_library(work)
+    files['usr/lib/encore-lite/EncoreGaps16.dylib'] = (built / 'EncoreGaps16.dylib').read_bytes()
     files.update({
         'usr/bin/encore-patch': (built / 'encore-patch').read_bytes(),
         'usr/libexec/encore-lite/decrypt': (pre / 'decrypt').read_bytes(),

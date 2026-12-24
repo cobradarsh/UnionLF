@@ -40,9 +40,13 @@ jobs:
             -install_name /Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib installer/EncoreInstaller.m -o out/EncoreInstaller.dylib
           clang -arch arm64 -arch arm64e $FLAGS -fblocks -fvisibility=hidden -dynamiclib -framework Foundation -framework UIKit \
             -framework QuartzCore -framework CoreGraphics -install_name @rpath/EncoreUIKit16.dylib uikit/EncoreUIKit16.m -o out/EncoreUIKit16.dylib
+          bash tools/build_gaps.sh "$SDK" out/EncoreGaps16.dylib
           strip -x out/*
           ldid -Spatcher/entitlements.plist out/encore-patch
-          ldid -S out/EncoreInstaller.dylib out/EncoreUIKit16.dylib
+          ldid -S out/EncoreInstaller.dylib out/EncoreUIKit16.dylib out/EncoreGaps16.dylib
+
+      - name: Check the names of the added functions (gate)
+        run: python3 tools/check_gaps.py out/EncoreGaps16.dylib "$(xcrun --sdk iphoneos --show-sdk-path)"
 
       - name: Check the arm64e slices (gate)
         run: |

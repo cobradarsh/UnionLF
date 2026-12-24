@@ -45,6 +45,7 @@ extern "C" int proc_pidpath(int, void *, uint32_t);
 static const bool kEmbeds = true;
 static NSString *kState, *kData, *kHelper, *kSigner, *kLibraries, *kCompat, *kElleKit;      // set by findPaths()
 static NSString *const kCompatName = @"/usr/lib/EncoreApps16.dylib";       // as the rewriter names it, wherever the file is
+static NSString *const kGaps = @"EncoreGaps16.dylib";                      // EncoreApps16 passes its functions on: always next to it
 static NSString *const kEmbedded = @"Frameworks/encore-lite";              // in an app; shims/mobile/CompatLibrary.h knows this name
 static NSString *const kMarkers = @"encore27/show-jailbreak";              // next to EncoreApps16 (shims/mobile/JailbreakHiding.m)
 static NSString *const kElleKitName = @"libellekit.dylib";                 // a link in an app, see embed()
@@ -204,6 +205,7 @@ static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
     s.forced = readLines([data stringByAppendingPathComponent:@"forced.txt"], true);
     s.splitOverlaySymbols = readLines([data stringByAppendingPathComponent:@"split-overlays.txt"], true);
     encore_read_library(readFile(compatLibrary), s.compatExports, s.reexportedLibraries);
+    encore_read_library(readFile([compatLibrary.stringByDeletingLastPathComponent stringByAppendingPathComponent:kGaps]), s.compatExports, s.reexportedLibraries);
     if (s.compatExports.empty()) fail(@"%@ exports nothing", compatLibrary);
     return s;
 }
@@ -325,22 +327,24 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
             if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins", rel, report.redirected, report.weakened, report.standIns);
             changes.push_back({rel, std::move(out), signingFor(original)});
         } catch (const std::runtime_error &e) {
-            if (verbose) say(@"  %@: left as it is (%s)", rel, e.what());
+            const bool encrypted = encore_is_encrypted(original);
+            if (verbose) say(@"  %@: %s (%s)", rel, embedded && !encrypted ? "only signed again" : "left as it is", e.what());
             // A binary the rewriter never changes (no chained fixups: an Objective-C or prebuilt SDK framework) keeps its
             // original file. Encrypted is fine there: it was not re-signed, so iOS still decrypts it at runtime as the App
             // Store delivered it. Only a chained-fixup binary we must edit but cannot read (still encrypted) is fatal, and an
             // extension is skipped rather than blocking the whole app.
-            if (encore_is_encrypted(original) && [rel rangeOfString:@".appex/"].location == NSNotFound
+            if (encrypted && [rel rangeOfString:@".appex/"].location == NSNotFound
                     && (encore_needs_rewrite(original, settings, found, exports) || (embedded && encore_requires(original, embeddedPaths(rel)))))
                 fail(@"%@ is still encrypted", rel);
-            // Left as it is, but what it loads from this package is not at the system's path.
-            if (embedded && !encore_is_encrypted(original)) {
+            // RootHide runs the adapted program as a platform binary, which cannot load a file that still has the App Store's
+            // signature. What such a file loads from this package is not at the system's path either.
+            if (embedded && !encrypted) {
                 std::set<std::string> moved; Bytes out = encore_move_libraries(original, embeddedPaths(rel), moved);
-                if (!moved.empty()) { embedded->insert(moved.begin(), moved.end()); changes.push_back({rel, std::move(out), signingFor(original)}); }
+                embedded->insert(moved.begin(), moved.end()); changes.push_back({rel, std::move(out), signingFor(original)});
             }
         }
     }
-    if (embedded && !embedded->empty()) embedded->insert(kCompatName.UTF8String);       // the others may need it
+    if (embedded && !embedded->empty()) { embedded->insert(kCompatName.UTF8String); embedded->insert(kGaps.UTF8String); }       // the others may need them
     return changes;
 }
 
@@ -573,10 +577,12 @@ static void refreshEmbedded(const std::vector<App> &apps) {
         NSDictionary *record = recordOf(a.identifier);
         if (![record[@"embedded"] count] || !describes(record, a) || conditionOf(a) != Patched) continue;
         try {
-            NSString *now = digestOf(record[@"embedded"]);
+            NSArray *names = record[@"embedded"];
+            if (![names containsObject:kGaps]) names = [names arrayByAddingObject:kGaps];       // adapted before 0.2.0-3
+            NSString *now = digestOf(names);
             if ([now isEqual:record[@"library"]]) continue;
-            embed(a, record[@"embedded"]);
-            NSMutableDictionary *updated = [record mutableCopy]; updated[@"library"] = now;
+            embed(a, names);
+            NSMutableDictionary *updated = [record mutableCopy]; updated[@"library"] = now; updated[@"embedded"] = names;
             if (![updated writeToFile:[recordFolder(a.identifier) stringByAppendingPathComponent:@"record.plist"] atomically:YES]) fail(@"cannot write the record");
             say(@"%@: libraries updated", a.name);
         } catch (const std::exception &e) { say(@"%@: libraries not updated: %s", a.name, e.what()); }
