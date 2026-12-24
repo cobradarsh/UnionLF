@@ -2,6 +2,7 @@
 // Documents/pages.png.
 import Charts
 import MapKit
+import AVKit
 import SwiftUI
 import TipKit
 
@@ -153,8 +154,9 @@ struct SymbolsPage: View {
             Image(systemName: "wifi").symbolEffect(.variableColor.iterative, options: .repeating, isActive: on)
             Image(systemName: on ? "play" : "pause").contentTransition(.symbolEffect(.replace))
             Image(systemName: "star").symbolEffect(.scale.up, isActive: on)
+            if on { Image(systemName: "moon").transition(.symbolEffect(.appear)) }
         }
-        .font(.largeTitle)
+        .font(.largeTitle).onCameraCaptureEvent(isEnabled: false) { _ in }
         .task { await rest(0.2); withAnimation { on = true }; count += 1; await rest(0.2); inUIKit() }
     }
     private func inUIKit() {

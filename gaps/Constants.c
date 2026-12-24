@@ -12,6 +12,9 @@ NUMBER(continuousAndOrdered, "_$s8PhotosUI21PHPickerConfigurationV9SelectionO20c
 // Calendar.Component.isLeapMonth: iOS 16 tells about the leap month whenever it is asked for the month (2).
 NUMBER(isLeapMonth, "_$s10Foundation8CalendarV9ComponentO11isLeapMonthyA2EmFWC", 2)
 
+// PKInkingTool.InkType.monoline: iOS 16's pen (0) comes closest to a pen whose line is equally wide everywhere.
+NUMBER(monoline, "_$s9PencilKit12PKInkingToolV7InkTypeO8monolineyA2EmFWC", 0)
+
 // Texts. Nothing in iOS 16 answers to them: it knows no such notification, camera, kind of health data, menu or picture.
 #define TEXT(name, value) extern const CFStringRef name; __attribute__((used)) const CFStringRef name = CFSTR(value);
 #define SAME(name) TEXT(name, #name)

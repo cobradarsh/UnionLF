@@ -60,6 +60,7 @@ jobs:
         run: python3 tools/build_deb.py out packages "$(xcrun --sdk iphoneos --show-sdk-path)" "$SDK"
 
       - name: Build the test app and a patcher that accepts it (not in the package)
+        if: ${{ !cancelled() }}     # shows its errors even if the library has some
         run: |
           set -euo pipefail
           APP=test/out/Payload/EncoreCheck.app; mkdir -p "$APP"

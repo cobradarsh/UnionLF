@@ -1,4 +1,5 @@
 // Functions of the system and of Swift's runtime that iOS 16 does not have.
+#include <Accelerate/Accelerate.h>
 #include <errno.h>
 #include <limits.h>
 #include <mach/mach_time.h>
@@ -7,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #define SWIFT __attribute__((swiftcall))
 
@@ -89,6 +91,32 @@ int os_sync_wake_by_address_any(void *address, size_t size, uint32_t flags) {
 int os_sync_wake_by_address_all(void *address, size_t size, uint32_t flags) {
     uint32_t wake = operation(size, flags);
     return wake ? __ulock_wake(wake | WAKE_ALL, address, 0) : (errno = EINVAL, -1);
+}
+
+// MARK: - Pictures
+
+/// Blurs a picture in two steps, first along the rows, then along the columns. iOS 16 can do that with one colour at a time.
+vImage_Error vImageSepConvolve_ARGB8888(const vImage_Buffer *source, const vImage_Buffer *result, void *unused, vImagePixelCount left, vImagePixelCount top,
+                                        const float *kernelX, uint32_t kernelX_width, const float *kernelY, uint32_t kernelY_width,
+                                        float bias, const Pixel_8888 background, vImage_Flags flags) {
+    if (flags & kvImageGetTempBufferSize) return 0;
+    size_t before = source->width * source->height, after = result->width * result->height;
+    uint8_t *memory = malloc(4 * (before + after));
+    if (!memory) return kvImageMemoryAllocationError;
+    vImage_Buffer in[4], out[4];
+    for (int i = 0; i < 4; i++) {
+        in[i] = (vImage_Buffer){memory + i * before, source->height, source->width, source->width};
+        out[i] = (vImage_Buffer){memory + 4 * before + i * after, result->height, result->width, result->width};
+    }
+    vImage_Error error = vImageConvert_ARGB8888toPlanar8(source, &in[0], &in[1], &in[2], &in[3], flags & kvImageDoNotTile);
+    int first = flags & kvImageLeaveAlphaUnchanged ? 1 : 0;
+    if (first) out[0] = (vImage_Buffer){(uint8_t *)in[0].data + top * source->width + left, result->height, result->width, source->width};
+    for (int i = first; i < 4 && !error; i++)
+        error = vImageSepConvolve_Planar8(&in[i], &out[i], NULL, left, top, kernelX, kernelX_width, kernelY, kernelY_width, bias,
+                                          background ? background[i] : 0, flags & ~(vImage_Flags)kvImageLeaveAlphaUnchanged);
+    if (!error) error = vImageConvert_Planar8toARGB8888(&out[0], &out[1], &out[2], &out[3], result, flags & kvImageDoNotTile);
+    free(memory);
+    return error;
 }
 
 // MARK: - SwiftUI

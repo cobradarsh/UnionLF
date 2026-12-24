@@ -29,7 +29,10 @@ def main():
     if data[:4] != b'\xcf\xfa\xed\xfe':
         raise SystemExit('not a library for one kind of processor')
     parts, names = segments(data), []
-    folders = {folder.name.split('+')[0] for folder in (Path(__file__).resolve().parent.parent / 'gaps/modules').iterdir()}
+    # Only a module that has types of its own has a description.
+    sources = (Path(__file__).resolve().parent.parent / 'gaps/modules').glob('*/*.swift')
+    folders = {source.parent.name.split('+')[0] for source in sources
+               if re.search(r'^[^/\n]*\b(?:struct|class|enum|protocol|actor) \w', source.read_text(encoding='utf8'), re.M)}
 
     def place(address):
         return next(at + address - start for start, size, at in parts if start <= address < start + size)

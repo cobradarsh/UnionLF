@@ -132,6 +132,7 @@ struct Screen: View {
         checkPackNames(report)
         checkMethods(report)
         await AddedCheck(report: report).all()
+        await AddedCheck(report: report).services()
         await pause(0.5); plain += 1; await pause(0.5); verdict("a plain change")
         counter.value += 1; await pause(0.5); verdict("one change")
         for _ in 1...20 { counter.value += 1; await pause(0.02) }
