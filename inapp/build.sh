@@ -58,7 +58,7 @@ lab() {   # folder, extra flags...
   local sect="-Wl,-sectcreate,__TEXT,__entitlements,test/lab.entitlements"
   if derq query -f xml -i test/lab.entitlements -o "build/lab.der" --raw 2>/dev/null; then sect="$sect -Wl,-sectcreate,__TEXT,__ents_der,build/lab.der"; fi
   xcrun --sdk iphonesimulator clang -target "$target" -fobjc-arc -g -Wall -Wno-deprecated-declarations "$@" $sect test/ChatLab.m \
-    -framework UIKit -framework Foundation -framework QuartzCore -framework Security \
+    -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore -framework Security \
     -Wl,-rpath,@executable_path/Frameworks "$app/Frameworks/Wingman.dylib" -o "$app/ChatLab"
   cp test/Info.plist "$app/Info.plist"
   # a made-up signing profile: a property list in the middle of other bytes, five groups, one of them Wingman's
