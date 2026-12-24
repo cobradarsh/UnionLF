@@ -460,7 +460,9 @@ private struct Pressed: ButtonStyle {
 /// Fingers as the system reports them: the page writes down where it wants one, and a program on the phone (tap) does it.
 struct TouchPage: View {
     @MainActor static var pressed: [String: Bool] = [:]
+    @MainActor static var appeared = 0
     @State private var counts: [String: Int] = [:]
+    @State private var holds = true
     private func count(_ what: String) { counts[what, default: 0] += 1 }
 
     private func plus(_ name: String) -> some View {
@@ -481,6 +483,14 @@ struct TouchPage: View {
             Button { count("dragged button") } label: { Text("Drag").frame(width: 100, height: 50).background(.green) }
                 .highPriorityGesture(DragGesture(minimumDistance: 10).onEnded { _ in count("drag") })
                 .offset(x: 40, y: 280)
+            // One with the long press in its label, and one whose long press comes and goes: that must not make another button of it.
+            Button { count("label") } label: {
+                Text("Label").frame(width: 100, height: 50).background(.green).gesture(LongPressGesture(minimumDuration: 0.3).onEnded { _ in count("label held") })
+            }
+            .offset(x: 200, y: 280)
+            Button { count("changing"); holds.toggle() } label: { Text("Changing").frame(width: 100, height: 50).background(.green).onAppear { Self.appeared += 1 } }
+                .highPriorityGesture(holds ? LongPressGesture(minimumDuration: 0.3).onEnded { _ in count("changing held") } : nil)
+                .offset(x: 40, y: 460)
             // A small one close to a strip with gestures of its own and before a view of UIKit, as in the box where a message is written.
             Behind().frame(width: 398, height: 56).offset(x: 16, y: 391)
             Color.orange.frame(width: 398, height: 36).contentShape(Rectangle()).gesture(DragGesture().onEnded { _ in count("strip") }).onTapGesture { count("strip") }
@@ -499,6 +509,8 @@ struct TouchPage: View {
             let wanted: [(String, Double, Double, Int, Double)] = [
                 ("plain button", 90, 225, 90, 24), ("button with a long press, tapped", 250, 225, 90, 24), ("the same, held", 250, 225, 700, 24),
                 ("the same, tapped again", 250, 225, 90, 24), ("button with a drag, tapped", 90, 305, 90, 24),
+                ("button with a long press in its label, tapped", 250, 305, 90, 24), ("the same, held", 250, 305, 700, 24),
+                ("long press that comes and goes, tapped while there", 90, 485, 90, 24), ("the same, tapped while gone", 90, 485, 90, 24), ("the same, held", 90, 485, 700, 24),
                 ("small button, centre", 44, 419, 90, 24), ("4 below its upper edge", 44, 405, 90, 24), ("1 below its upper edge", 44, 399, 90, 24),
                 ("3 from its left edge", 25, 419, 90, 24), ("centre, large finger", 44, 419, 90, 40), ("8 below its upper edge, large finger", 44, 405, 90, 40),
                 ("the strip, 4 above its lower edge", 44, 387, 90, 24), ("beside the small button", 100, 419, 90, 24),
@@ -515,6 +527,7 @@ struct TouchPage: View {
                 let still = Self.pressed.filter { $0.value }.keys.sorted()
                 report("     \(name): \(what)" + (still.isEmpty ? "" : ", still pressed: " + still.joined(separator: ", ")))
             }
+            report("     the button whose long press comes and goes appeared \(Self.appeared) times")
         }
     }
 }

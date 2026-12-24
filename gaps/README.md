@@ -21,8 +21,8 @@ the build when any other one is missing.
 - Of a few newer types iOS 16.5 has an unfinished or an older form under the same name: `Section`, `ListSectionSpacing`, `Tab`. Apps must
   get all of such a type from one place. `Section` is still needed to show ours, so ours is `NewerUI.Section`, and `encore-patch` renames
   what the apps ask for (`kOwnTypes` in `patcher/rewrite.cpp`).
-- `highPriorityGesture(_:including:)` works, but not for a long press before a button: a short tap does nothing. Ours
-  (`modules/SwiftUI/LongPress.swift`) uses iOS 16's own function, so it has a name of its own too (`kRenamed`).
+- `highPriorityGesture(_:including:)` around a button and `gesture(_:including:)` in its label work, but not for a long press: a short tap
+  does nothing then. Ours (`modules/SwiftUI/LongPress.swift`) use iOS 16's own functions, so they have names of their own too (`kRenamed`).
 - A function that is declared with `throws(Failure)` hands on the error itself, one with `throws` a box around it. The two must not be mixed.
 
 ## Faults of iOS 16.5 that these apps run into
@@ -76,6 +76,7 @@ Screens
 
 Controls
 - Photo pickers inside a page report the choice when they are closed and have one look. File names of single pictures are not applied.
+- A round border of a button is iOS 16's capsule.
 - Toggles that start an intent are announced as buttons. The progress of an intent is not shown.
 - Shortcuts of an external keyboard (`onKeyPress`) do not work.
 - VoiceOver labels made of other views use only their texts. A magic-tap block is not called.

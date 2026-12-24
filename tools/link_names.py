@@ -20,7 +20,8 @@ REPLACED = ('_swift_getWitnessTable', '_swift_initClassMetadata2', '_swift_alloc
 
 # Of these too, but ours need iOS 16's own. So they get names that Apple does not have, and encore-patch renames what apps ask for (kRenamed in
 # patcher/rewrite.cpp): {ours: how the compiler's name for it looks}
-BESIDE = {'_$encoreHighPriorityGesture': r'25encoreHighPriorityGesture_\w+F$', '_$encoreHighPriorityGestureType': r'25encoreHighPriorityGesture_\w+FQOMQ$'}
+BESIDE = {'_$encoreGesture': r'13encoreGesture_\w+F$', '_$encoreGestureType': r'13encoreGesture_\w+FQOMQ$',
+          '_$encoreHighPriorityGesture': r'25encoreHighPriorityGesture_\w+F$', '_$encoreHighPriorityGestureType': r'25encoreHighPriorityGesture_\w+FQOMQ$'}
 
 
 def beside(mine):

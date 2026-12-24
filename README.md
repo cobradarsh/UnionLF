@@ -24,8 +24,8 @@ What differs from the original:
 - Every program and library of an adapted app is signed again, also those that need no other change: an adapted app cannot load a file
   that still has the App Store's signature.
 
-Brave, Claude, ChatGPT and Grok (December 2026) open with it, Claude also with an account. What the other two do after signing in has not
-been tested.
+Brave, Claude, ChatGPT and Grok (December 2026) run with it, the last three with an account. Their main pages and menus were tried, not every
+function.
 
 `prebuilt/` and most of `data/` are files of the official package, unchanged (`tools/upstream.sha256`); their source is in the original
 repository.

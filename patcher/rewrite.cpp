@@ -73,7 +73,9 @@ const std::map<std::string, std::string> kRenamed = {
     {"_$s9WidgetKit19IntentConfigurationV4kind6intent8provider7contentACyxq_GSS_xmqd__q_5EntryQyd__ctc0C0Qyd__RszAA0C16TimelineProviderRd__lufC", "_$encoreIntentConfiguration"},
     {"_$s7SwiftUI5ImageV10systemNameACSS_tcfC", "_$encoreImageSystemName"},
     {"_$s7SwiftUI5ImageV10systemName13variableValueACSS_SdSgtcfC", "_$encoreImageSystemVariable"},
-    // gaps/modules/SwiftUI/LongPress.swift: the function, and what describes the type of view that it returns
+    // gaps/modules/SwiftUI/LongPress.swift: the functions, and what describes the types of views that they return
+    {"_$s7SwiftUI4ViewPAAE7gesture_9includingQrqd___AA11GestureMaskVtAA0F0Rd__lF", "_$encoreGesture"},
+    {"_$s7SwiftUI4ViewPAAE7gesture_9includingQrqd___AA11GestureMaskVtAA0F0Rd__lFQOMQ", "_$encoreGestureType"},
     {"_$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lF", "_$encoreHighPriorityGesture"},
     {"_$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lFQOMQ", "_$encoreHighPriorityGestureType"},
     {"__availability_version_check", "_encore_availability_check"},
