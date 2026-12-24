@@ -29,7 +29,7 @@ public protocol AxisMark {
     static func _renderAxisMark(_ content: Self, _ inputs: _AxisMarkRenderInputs) -> _AxisMarkRenderOutputs
 }
 
-public struct BuilderEmpty: ChartContent, AxisContent, AxisMark {
+@frozen public struct BuilderEmpty: ChartContent, AxisContent, AxisMark {
     public init() { fatalError() }
     public var body: Never { fatalError() }
     public static func _layoutChartContent(_ content: BuilderEmpty, _ inputs: _ChartContentLayoutInputs) { fatalError() }

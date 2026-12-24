@@ -78,3 +78,36 @@ jobs:
             out/encore-patch
             test/out/*
           if-no-files-found: error
+
+  # For the audit only: what Apple added after iOS 16.5, by name.
+  names:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: List the names
+        run: |
+          python3 tools/new_in_sdk.py 16.5 names.txt AVFAudio AVFoundation AVKit AVRouting Accelerate Accessibility ActivityKit AdServices AdSupport \
+            AppIntents AppTrackingTransparency AudioToolbox AuthenticationServices BackgroundTasks CFNetwork CallKit CarPlay Charts ColorSync Combine Contacts \
+            ContactsUI CoreData CoreFoundation CoreGraphics CoreHaptics CoreImage CoreLocation CoreML CoreMedia CoreMotion CoreNFC CoreServices CoreSpotlight \
+            CoreTelephony CoreText CoreTransferable CoreVideo CryptoKit CryptoTokenKit DeviceCheck EventKit EventKitUI ExtensionFoundation FinanceKit Foundation \
+            GameController HealthKit HomeKit IOSurface ImageIO Intents IntentsUI JavaScriptCore LinkPresentation LocalAuthentication LockedCameraCapture \
+            MapKit MarketplaceKit MediaPlayer MessageUI Metal MetalKit MetricKit NaturalLanguage Network NetworkExtension OSLog ObjectiveC Observation PDFKit \
+            PassKit PencilKit Photos PhotosUI PushKit QuartzCore QuickLook QuickLookThumbnailing ReplayKit SafariServices SceneKit Security SensitiveContentAnalysis \
+            SoundAnalysis Speech StoreKit Swift SwiftUI SwiftUICore Symbols SystemConfiguration TipKit Translation UIKit UniformTypeIdentifiers UserNotifications \
+            VideoToolbox Vision VisionKit WatchConnectivity WebKit WidgetKit XPC _Concurrency
+          wc -l names.txt
+      - name: Show the declarations that the additions follow
+        run: |
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          show() { cat "$SDK/System/Library/Frameworks/$1.framework/Modules/$1.swiftmodule/arm64-apple-ios.swiftinterface" 2>/dev/null \
+            || cat "$SDK/System/Cryptexes/OS/System/Library/Frameworks/$1.framework/Modules/$1.swiftmodule/arm64-apple-ios.swiftinterface"; }
+          show _AuthenticationServices_SwiftUI | grep -A14 "struct WebAuthenticationSession" || true
+          show AuthenticationServices | grep -n "PRF" | cut -c1-400 || true
+          show LocalAuthentication | grep -B2 -A8 "LADomainState" || true
+          show PassKit | grep -A24 "enum ApplePayLaterAvailability" || true
+          show AVFoundation | grep -B3 "func export(to" || true
+          show WebKit | grep -B3 -A3 "proxyConfigurations" || true
+          grep -B4 -A16 "vImageSepConvolve_ARGB8888" "$SDK/System/Library/Frameworks/Accelerate.framework/Frameworks/vImage.framework/Headers/Convolution.h" | grep -v "^ \*" || true
+      - uses: actions/upload-artifact@v4
+        with: { name: names, path: names.txt }
