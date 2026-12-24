@@ -152,6 +152,8 @@ static BOOL gBoxRefuses;
 @interface LabChatBarInputTextView : UITextView
 @end
 @implementation LabChatBarInputTextView
+// (A box's delegate is not asked about text a program puts in, so one that takes nothing has to say so here.)
+- (void)insertText:(NSString *)text { if (!gBoxRefuses) [super insertText:text]; }
 @end
 @interface LabSearchBarTextView : UITextView
 @end
@@ -244,7 +246,6 @@ static NSArray<NSArray *> *messages(void) {                  // 0: theirs, 1: mi
     [self.view layoutIfNeeded];
     [_scroll setContentOffset:CGPointMake(0, MAX(0, _scroll.contentSize.height - _scroll.bounds.size.height)) animated:NO];
 }
-- (BOOL)textView:(__unused UITextView *)v shouldChangeTextInRange:(__unused NSRange)r replacementText:(__unused NSString *)t { return !gBoxRefuses; }
 - (void)textViewDidChange:(UITextView *)v { gBoxChanges++; _send.hidden = v.text.length == 0; }
 @end
 
@@ -312,6 +313,12 @@ static void labTest(NSString *which);
 #pragma mark - the test
 
 static NSString *boxText(void) { __block NSString *t; on(^{ t = [gChat.box.text copy]; }); return t; }
+static NSString *boxState(void) {
+    __block NSString *s;
+    on(^{ s = [NSString stringWithFormat:@"\"%@\" cursor %lu+%lu%@", gChat.box.text, (unsigned long)gChat.box.selectedRange.location,
+               (unsigned long)gChat.box.selectedRange.length, gChat.box.isFirstResponder ? @"" : @", not in use"]; });
+    return s;
+}
 static void setBox(NSString *t) { on(^{ gChat.box.text = t; gChat.box.selectedRange = NSMakeRange(t.length, 0); }); }
 static void savePicture(UIImage *img, NSString *name) { [UIImagePNGRepresentation(img) writeToFile:docs(name) atomically:YES]; }
 
@@ -524,7 +531,19 @@ static void testBox(void) {
     c = tapReply(1);
     check([boxText() isEqualToString:[@"Hey " stringByAppendingString:c]], @"no second space");
     on(^{ gChat.box.text = @"start end"; gChat.box.selectedRange = NSMakeRange(6, 0); });
+    say([@"set: " stringByAppendingString:boxState()]);
+    rest(0.6);
+    say([@"a moment later: " stringByAppendingString:boxState()]);
+    on(^{ run(bubble(), @"_tap"); });
+    until(3, ^BOOL{ return sheet() != nil; });
+    rest(0.6);
+    say([@"under the sheet: " stringByAppendingString:boxState()]);
+    on(^{ run(sheet(), @"_close"); });
+    rest(0.8);
+    say([@"the sheet closed again: " stringByAppendingString:boxState()]);
+    on(^{ gChat.box.text = @"start end"; gChat.box.selectedRange = NSMakeRange(6, 0); });
     c = tapReply(1);
+    say([@"after a reply: " stringByAppendingString:boxState()]);
     check([boxText() isEqualToString:[NSString stringWithFormat:@"start %@end", c]], @"where the cursor is");
     setBox(@"");
     on(^{ [gChat.box resignFirstResponder]; });
@@ -536,6 +555,7 @@ static void testBox(void) {
     gBoxRefuses = YES;
     c = tapReply(1);
     gBoxRefuses = NO;
+    say(boxState());
     check([boxText() isEqualToString:@"mine"], @"a box that takes nothing is left as it was");
     check([[UIPasteboard generalPasteboard].string isEqualToString:c], @"and the reply is on the clipboard");
     shot(@"5-toast");
@@ -636,9 +656,14 @@ static void testPages(void) {
             }
     });
     shot(@"7-settings-end");
-    on(^{ sheetDo(@"back"); sheetDo(@"look"); });
+    on(^{ sheetDo(@"back"); });
+    rest(1.0);
+    on(^{ sheetDo(@"look"); });
+    rest(1.0);
     shot(@"8-look");
-    on(^{ sheetDo(@"back"); sheetDo(@"close"); });
+    on(^{ sheetDo(@"back"); });
+    rest(1.0);
+    on(^{ sheetDo(@"close"); });
     rest(0.5);
 }
 
