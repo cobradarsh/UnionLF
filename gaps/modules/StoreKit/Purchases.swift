@@ -3,8 +3,7 @@ import Foundation
 import StoreKit
 import UIKit
 
-// iOS 16.4 has it, but only for StoreKit itself.
-@_silgen_name("$s8StoreKit7ProductV18SubscriptionPeriodV4unit5valueA2E4UnitO_SitcfC")
+@_silgen_name("encore_subscription_period")
 private func period(_ unit: __owned Product.SubscriptionPeriod.Unit, _ value: Int) -> Product.SubscriptionPeriod
 
 extension Product.SubscriptionPeriod {

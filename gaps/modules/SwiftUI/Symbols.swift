@@ -59,7 +59,7 @@ private struct EncoreOnce<Value: Equatable>: ViewModifier {
 @frozen public struct SymbolEffectTransition: EncoreTransitions.Transition {
     var config: EncoreConfiguration
     var options: EncoreOptions
-    public func body(content: PlaceholderContentView<Self>, phase: EncoreTransitions.TransitionPhase) -> some View {
+    public func body(content: EncoreTransitions.PlaceholderContentView<Self>, phase: EncoreTransitions.TransitionPhase) -> some View {
         content.scaleEffect(phase.isIdentity ? 1 : 0.6).opacity(phase.isIdentity ? 1 : 0)
     }
 }

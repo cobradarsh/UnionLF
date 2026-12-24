@@ -119,9 +119,10 @@ vImage_Error vImageSepConvolve_ARGB8888(const vImage_Buffer *source, const vImag
     return error;
 }
 
-// MARK: - SwiftUI
+// MARK: - Functions whose own names make the compiler look for the body in Apple's declarations, and stop
 
-/// ForEach.init(_:content:) for views, under a name that the compiler does not know from Apple's declarations.
-__attribute__((naked, visibility("hidden"))) void encore_for_each(void) {
-    __asm__("b _$s7SwiftUI7ForEachVAA7Element_2IDQZRs_AA4ViewR0_s12IdentifiableADRpzrlE_7contentACyxq_q0_Gx_q0_AIctcfC");
-}
+#define UNDER_ANOTHER_NAME(function, name) __attribute__((naked, visibility("hidden"))) void function(void) { __asm__("b " name); }
+/// ForEach.init(_:content:) for views.
+UNDER_ANOTHER_NAME(encore_for_each, "_$s7SwiftUI7ForEachVAA7Element_2IDQZRs_AA4ViewR0_s12IdentifiableADRpzrlE_7contentACyxq_q0_Gx_q0_AIctcfC")
+/// Product.SubscriptionPeriod.init(unit:value:), which iOS 16.4 has for StoreKit itself.
+UNDER_ANOTHER_NAME(encore_subscription_period, "_$s8StoreKit7ProductV18SubscriptionPeriodV4unit5valueA2E4UnitO_SitcfC")

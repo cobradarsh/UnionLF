@@ -29,10 +29,11 @@ def main():
     if data[:4] != b'\xcf\xfa\xed\xfe':
         raise SystemExit('not a library for one kind of processor')
     parts, names = segments(data), []
-    # Only a module that has types of its own has a description.
-    sources = (Path(__file__).resolve().parent.parent / 'gaps/modules').glob('*/*.swift')
-    folders = {source.parent.name.split('+')[0] for source in sources
-               if re.search(r'^[^/\n]*\b(?:struct|class|enum|protocol|actor) \w', source.read_text(encoding='utf8'), re.M)}
+    sources = list((Path(__file__).resolve().parent.parent / 'gaps/modules').glob('*/*.swift'))
+    folders = {source.parent.name.split('+')[0] for source in sources}
+    # A module without types of its own may have no description.
+    typed = {source.parent.name.split('+')[0] for source in sources
+             if re.search(r'^[^/\n]*\b(?:struct|class|enum|protocol|actor) \w', source.read_text(encoding='utf8'), re.M)}
 
     def place(address):
         return next(at + address - start for start, size, at in parts if start <= address < start + size)
@@ -50,8 +51,8 @@ def main():
             raise SystemExit('%s is not described as expected: %s' % (match[2], name))
         data[at:at + len(name)] = new.encode().ljust(len(name), b'\0')
         names.append(new)
-    if set(names) != folders:
-        raise SystemExit('not renamed: %s' % ', '.join(sorted(folders - set(names))))
+    if typed - set(names):
+        raise SystemExit('not renamed: %s' % ', '.join(sorted(typed - set(names))))
     open(path, 'wb').write(data)
     print('%d modules renamed:' % len(names), *sorted(names))
 

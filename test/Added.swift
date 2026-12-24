@@ -9,7 +9,7 @@ import SwiftUI
 import TipKit
 
 private struct Item { var value: Int; var name: String }
-private struct Box<Value: Codable>: Codable { var value: Value? }
+private struct Holder<Value: Codable>: Codable { var value: Value? }
 
 struct ExampleTip: Tip {
     @Parameter static var ready: Bool = false
@@ -103,7 +103,7 @@ struct AddedCheck {
         letters.removeSubranges(vowels)
         let moved = letters.moveSubranges(RangeSet(0..<2), to: 5)
         check("moved ranges", chosen == "aei" && String(letters) == "dfgbchj" && moved == 3..<5, "\(chosen) \(String(letters)) \(moved)")
-        let data = try JSONEncoder().encode(Box<Never>()), back = try JSONDecoder().decode(Box<Never>.self, from: data)
+        let data = try JSONEncoder().encode(Holder<Never>()), back = try JSONDecoder().decode(Holder<Never>.self, from: data)
         check("Never as data", String(decoding: data, as: UTF8.self) == "{}" && back.value == nil)
     }
 
@@ -151,7 +151,7 @@ struct AddedCheck {
         let context = JSContext()!, raw = context.jsGlobalContextRef!, digits = JSStringCreateWithUTF8CString("-9007199254740993")!
         defer { JSStringRelease(digits) }
         let big = JSBigIntCreateWithString(raw, digits, nil), same = JSBigIntCreateWithInt64(raw, -9007199254740993, nil)
-        let numbers = [JSValueToInt64(raw, big!, nil), JSValueToInt64(raw, same!, nil), Int64(JSValueCompareInt64(raw, big!, 5, nil).rawValue), context.evaluateScript("2n ** 64n + 7n").toInt64()]
+        let numbers = [JSValueToInt64(raw, big, nil), JSValueToInt64(raw, same, nil), Int64(JSValueCompareInt64(raw, big, 5, nil).rawValue), context.evaluateScript("2n ** 64n + 7n").toInt64()]
         check("big numbers", numbers == [-9007199254740993, -9007199254740993, 3, 7], numbers)
     }
 
