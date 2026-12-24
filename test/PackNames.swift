@@ -1,4 +1,4 @@
-// Types with parameter packs in their names, which iOS 16 cannot read by itself (gaps/TypeNames.cpp, patcher/conformances.cpp).
+// Types with parameter packs in their names, which iOS 16 cannot read by itself (gaps/TypeNames.cpp, patcher/variadic.cpp).
 // Every "got" type comes from a mangled name (an associated type or a field), every "want" type from compiled generic code; they must be
 // the same type. Taken from Encore's scripts/modern/swiftrt/proto/tests/pack_lookup.swift.
 import Foundation

@@ -324,9 +324,9 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         Bytes original = readFile(path); RewriteReport report;
         try {
             Bytes out = encore_rewrite_macho(original, settings, found, exports, widget, report);
-            const int packs = encore_adapt_conformances(out);
+            const int variadic = encore_adapt_variadic(out);
             if (embedded) out = encore_move_libraries(out, embeddedPaths(rel), *embedded);
-            if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins%@", rel, report.redirected, report.weakened, report.standIns, packs ? [NSString stringWithFormat:@", %d variadic conformances", packs] : @"");
+            if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins%@", rel, report.redirected, report.weakened, report.standIns, variadic ? [NSString stringWithFormat:@", %d variadic", variadic] : @"");
             changes.push_back({rel, std::move(out), signingFor(original)});
         } catch (const std::runtime_error &e) {
             const bool encrypted = encore_is_encrypted(original);
