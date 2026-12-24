@@ -7,7 +7,7 @@ import SwiftUI
 import TipKit
 
 enum Page: String, CaseIterable {
-    case text, scrolling, tabs, sections, symbols, movement, keyframes, gestures, effects, controls, charts, map, tips
+    case text, scrolling, rows, tabs, sections, symbols, movement, keyframes, gestures, effects, controls, charts, map, tips
 
     nonisolated(unsafe) static var seen: [String: Double] = [:]     // what the page notices
     static func see(_ what: String, _ value: Double) { seen[what] = value }
@@ -16,6 +16,7 @@ enum Page: String, CaseIterable {
         switch self {
         case .text: TextPage()
         case .scrolling: ScrollPage()
+        case .rows: RowsPage()
         case .tabs: TabsPage()
         case .sections: SectionsPage()
         case .symbols: SymbolsPage()
@@ -32,6 +33,11 @@ enum Page: String, CaseIterable {
 }
 
 @MainActor private func rest(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+/// The views of a kind on the screen.
+@MainActor private func all<V: UIView>(_ type: V.Type) -> [V] {
+    func find(in view: UIView) -> [V] { (view as? V).map { [$0] } ?? view.subviews.flatMap(find) }
+    return UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first.map(find) ?? []
+}
 /// The first view of a kind on the screen.
 @MainActor private func shown<V: UIView>(_ type: V.Type) -> V? {
     func find(in view: UIView) -> V? {
@@ -90,6 +96,99 @@ struct ScrollPage: View {
         .task {
             await rest(0.3); position.scrollTo(y: 300); await rest(0.3); Page.seen["scrolled to 300"] = Page.seen["scrolled"]
             position.scrollTo(id: 40, anchor: .top); await rest(0.4); Page.seen["scrolled to row 40"] = Page.seen["scrolled"]
+        }
+    }
+}
+
+/// An app's own rule for where a scroll view stops.
+struct ToHundred: ScrollTargetBehavior {
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        Page.seen["own rule asked"] = (Page.seen["own rule asked"] ?? 0) + 1
+        Page.seen["speed it is told"] = Double(context.velocity.dy)
+        target.rect.origin.y = (target.rect.minY / 100).rounded() * 100
+    }
+}
+
+@_silgen_name("fingerAt") @MainActor private func fingerAt(_ window: UIWindow, _ x: Double, _ y: Double, _ phase: Int) -> Bool
+/// A finger that moves over the middle of a view, and rests before it leaves or not.
+@MainActor private func drag(_ view: UIView, by way: CGSize, seconds: Double, rests: Bool) async {
+    guard let window = view.window else { return }
+    let start = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil), steps = max(Int(seconds * 60), 3)
+    guard fingerAt(window, start.x, start.y, 0) else { Page.seen["touches cannot be made"] = 1; return }
+    var place = start
+    for step in 1...steps {
+        await rest(1 / 60)
+        let part = CGFloat(step) / CGFloat(steps)
+        place = CGPoint(x: start.x + way.width * part, y: start.y + way.height * part)
+        _ = fingerAt(window, place.x, place.y, 1)
+    }
+    if rests { for _ in 1...10 { await rest(0.02); _ = fingerAt(window, place.x, place.y, 1) } }
+    _ = fingerAt(window, place.x, place.y, 3)
+}
+
+struct RowsPage: View {
+    @State private var first: Int?
+    @State private var position = ScrollPosition(idType: String.self)
+    private let letters = (0..<12).map { String(UnicodeScalar(UInt8(97 + $0))) }
+
+    private var thousand: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(0..<1000, id: \.self) { number in
+                    Text("Row \(number)").frame(maxWidth: .infinity).frame(height: 50).border(.gray)
+                        .onAppear { Page.seen["rows built"] = (Page.seen["rows built"] ?? 0) + 1 }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .frame(height: 250).scrollTargetBehavior(.viewAligned).scrollPosition(id: $first, anchor: .top)
+        .onScrollTargetVisibilityChange(idType: Int.self) { ids in
+            (Page.seen["rows in sight"], Page.seen["first in sight"]) = (Double(ids.count), Double(ids.first ?? -1))
+        }
+    }
+    private var alphabet: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Text("Title").frame(height: 30)
+                ForEach(letters, id: \.self) { letter in
+                    Text(letter).frame(maxWidth: .infinity).frame(height: 70).background(.yellow)
+                        .scrollTransition(.interactive(timingCurve: .linear)) { content, phase in
+                            content.opacity(phase.isIdentity ? 1 : 0.2).scaleEffect(phase.isIdentity ? 1 : 0.2)
+                        }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .frame(height: 200).border(.blue).scrollTargetBehavior(ToHundred()).scrollPosition($position)
+    }
+    private var pages: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) { ForEach(0..<5) { Color(hue: Double($0) / 5, saturation: 0.5, brightness: 1).containerRelativeFrame(.horizontal) } }.scrollTargetLayout()
+        }
+        .frame(height: 100).scrollTargetBehavior(.paging)
+    }
+
+    var body: some View {
+        VStack(spacing: 8) { thousand; alphabet; pages }
+        .onChange(of: first) { _, new in Page.seen["row it is told"] = Double(new ?? -1) }
+        .task {
+            await rest(0.5)
+            let views = all(UIScrollView.self).sorted { $0.convert(CGPoint.zero, to: nil).y < $1.convert(CGPoint.zero, to: nil).y }
+            Page.seen["scroll views"] = Double(views.count)
+            guard views.count == 3 else { return }
+            Page.seen["built at first"] = Page.seen["rows built"]
+            Page.seen["pages"] = views[2].isPagingEnabled ? 1 : 0
+            first = 500
+            await rest(0.6); Page.seen["row 500 is at"] = Double(views[0].contentOffset.y)
+            await drag(views[0], by: CGSize(width: 0, height: -115), seconds: 0.3, rests: true)
+            await rest(0.7); Page.seen["a drag by 115 ends at"] = Double(views[0].contentOffset.y)
+            await drag(views[1], by: CGSize(width: 0, height: -125), seconds: 0.3, rests: true)
+            await rest(0.7); Page.seen["own rule ends at"] = Double(views[1].contentOffset.y)
+            Page.seen["moved by the user"] = position.isPositionedByUser ? 1 : 0
+            Page.seen["letter it is told"] = position.viewID(type: String.self).flatMap { letters.firstIndex(of: $0) }.map { Double($0) } ?? -1
+            await drag(views[2], by: CGSize(width: -150, height: 0), seconds: 0.15, rests: false)
+            await rest(0.6); Page.seen["pages turned"] = Double(views[2].contentOffset.x / max(views[2].bounds.width, 1))
+            Page.seen["finished"] = 1
         }
     }
 }

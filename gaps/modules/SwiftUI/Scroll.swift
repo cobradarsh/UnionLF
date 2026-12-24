@@ -1,4 +1,4 @@
-// Scrolling: ScrollPosition, onScrollTargetVisibilityChange, scrollTransition.
+// Scrolling: ScrollPosition, and what finds the UIScrollView that a modifier is about.
 //
 // Every file in this folder is compiled into one module that carries the name SwiftUI in its symbols, so that apps find these types and
 // functions under Apple's names (tools/build_gaps.sh). A type that is nested in one of iOS 16's own types starts with "Encore" here;
@@ -15,30 +15,37 @@ public struct ScrollPosition: @unchecked Sendable {
     var y: CGFloat?
     var user = false
     var request = 0             // goes up with each scrollTo, so that the same place can be asked for again
+    var kind: ((AnyHashable) -> (any Hashable & Sendable)?)?        // tells the IDs of the rows it is about from others
 
     init(view: (any Hashable & Sendable)? = nil, anchor: UnitPoint? = nil, side: Edge? = nil, x: CGFloat? = nil, y: CGFloat? = nil) {
         (self.view, self.anchor, self.side, self.x, self.y) = (view, anchor, side, x, y)
     }
+    private static func only<ID: Hashable & Sendable>(_ type: ID.Type) -> (AnyHashable) -> (any Hashable & Sendable)? { { $0.base as? ID } }
+    fileprivate func about<ID: Hashable & Sendable>(_ type: ID.Type) -> ScrollPosition {
+        var new = self
+        new.kind = Self.only(type)
+        return new
+    }
     fileprivate mutating func go(_ next: ScrollPosition) {
-        let count = request
+        let (count, old) = (request, kind)
         self = next
-        request = count &+ 1
+        (request, kind) = (count &+ 1, next.kind ?? old)
     }
     fileprivate var isSet: Bool { view != nil || side != nil || x != nil || y != nil }
 }
 
 extension ScrollPosition {
-    public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { self.init(view: id, anchor: anchor) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self) { self.init(view: nil) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { self.init(side: edge) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { self.init(x: point.x, y: point.y) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { self.init(view: nil, x: x, y: y) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { self.init(view: nil, x: x) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { self.init(view: nil, y: y) }
+    public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { self = ScrollPosition(view: id, anchor: anchor).about(type(of: id)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self) { self = ScrollPosition(view: nil).about(idType) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { self = ScrollPosition(side: edge).about(idType) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { self = ScrollPosition(x: point.x, y: point.y).about(idType) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { self = ScrollPosition(view: nil, x: x, y: y).about(idType) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { self = ScrollPosition(view: nil, x: x).about(idType) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { self = ScrollPosition(view: nil, y: y).about(idType) }
 }
 
 extension ScrollPosition {
-    public mutating func scrollTo(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { go(ScrollPosition(view: id, anchor: anchor)) }
+    public mutating func scrollTo(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { go(ScrollPosition(view: id, anchor: anchor).about(type(of: id))) }
     public mutating func scrollTo(edge: Edge) { go(ScrollPosition(side: edge)) }
     public mutating func scrollTo(point: CGPoint) { go(ScrollPosition(x: point.x, y: point.y)) }
     public mutating func scrollTo(x: CGFloat, y: CGFloat) { go(ScrollPosition(x: x, y: y)) }
@@ -65,21 +72,33 @@ extension ScrollPosition: Equatable {
 }
 
 /// Sits behind the scroll view that the modifier describes, finds the UIScrollView of it, and moves that.
-private final class EncoreScrollFinder: UIView {
+final class EncoreScrollFinder: UIView {
     var move: (() -> Void)?
-    var touched: (() -> Void)?
-    private var watch: NSKeyValueObservation?
+    var touched: (() -> Void)?          // the user moves it
+    var moved: (() -> Void)?            // it is at another place, or its content has another size
+    /// The user lets it go: where it was when the finger came, and how fast the finger is.
+    var released: ((UIScrollView, CGPoint, CGPoint) -> Void)?
+    private var start = CGPoint.zero
+    private var watch: [NSKeyValueObservation] = []
     private weak var known: UIScrollView?
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { later() } else { watch = nil; known = nil }
+        if window != nil { later() } else { leave() }
+    }
+    private func leave() {
+        known?.panGestureRecognizer.removeTarget(self, action: #selector(pan))
+        (watch, known) = ([], nil)
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if known == nil { later() }
     }
     func later() { DispatchQueue.main.async { [weak self] in self?.move?() } }
 
     func scrollView() -> UIScrollView? {
         if let known, known.window != nil, known.window === window { return known }
-        known = nil
+        leave()
         let region = convert(bounds, to: nil)
         var node = superview
         while let view = node {
@@ -95,10 +114,18 @@ private final class EncoreScrollFinder: UIView {
             if let best { known = best; break }
             node = view.superview
         }
-        watch = known?.observe(\.contentOffset) { [weak self] scroll, _ in
+        guard let found = known else { return nil }
+        watch = [found.observe(\.contentOffset) { [weak self] scroll, _ in
             if scroll.isDragging { DispatchQueue.main.async { self?.touched?() } }
-        }
-        return known
+            self?.moved?()
+        }, found.observe(\.contentSize) { [weak self] _, _ in self?.moved?() }]
+        found.panGestureRecognizer.addTarget(self, action: #selector(pan))
+        return found
+    }
+    @objc private func pan(_ pan: UIPanGestureRecognizer) {
+        guard let scroll = pan.view as? UIScrollView, scroll === known else { return }
+        if pan.state == .began { start = scroll.contentOffset }
+        if pan.state == .ended { released?(scroll, start, pan.velocity(in: scroll)) }
     }
 }
 
@@ -117,7 +144,7 @@ private struct EncoreScrollDriver: UIViewRepresentable {
 
     func updateUIView(_ view: EncoreScrollFinder, context: Context) {
         let next = position, state = context.coordinator, animation = context.transaction.animation, reader = reader, anchor = anchor
-        view.touched = { if !position.user { var now = position; now.go(ScrollPosition()); now.user = true; now.request = position.request; position = now } }
+        view.touched = { if !position.user { var now = position; now.go(ScrollPosition()); (now.user, now.request, now.anchor) = (true, position.request, position.anchor); position = now } }
         guard !next.user, next.isSet, next != state.done else { view.move = nil; return }
         view.move = { [weak view] in
             guard let view, view.window != nil, let scroll = view.scrollView() else { return }
@@ -175,76 +202,31 @@ extension View {
     public func scrollClipDisabled(_ disabled: Bool = true) -> some View { background(EncoreScrollClip(disabled: disabled).allowsHitTesting(false)) }
 
     nonisolated public func scrollPosition(_ position: Binding<ScrollPosition>, anchor: UnitPoint? = nil) -> some View {
+        modifier(EncoreScrollPlace(position: position, anchor: anchor))
+    }
+}
+private struct EncoreScrollPlace: ViewModifier {
+    @Binding var position: ScrollPosition
+    let anchor: UnitPoint?
+    @State private var targets = EncoreTargets()
+
+    func body(content: Content) -> some View {
         ScrollViewReader { reader in
-            self.background(EncoreScrollDriver(position: position, anchor: anchor, reader: reader).allowsHitTesting(false))
+            content.modifier(EncoreAroundRows(targets: targets, moved: {
+                // Once the user has moved it, the position says which row is there.
+                guard position.user, let kind = position.kind,
+                      let id = targets.nearest(position.anchor ?? anchor).lazy.compactMap({ kind($0) }).first else { return }
+                if let old = position.view, AnyHashable(old) == AnyHashable(id) { return }
+                position.view = id
+            }))
+            .background(EncoreScrollDriver(position: $position, anchor: anchor, reader: reader).allowsHitTesting(false))
         }
     }
-
-    /// iOS 16 does not say which rows of a scroll view are visible, so the action never runs.
-    nonisolated public func onScrollTargetVisibilityChange<ID: Hashable>(idType: ID.Type, threshold: Double = 0.5,
-                                                                         _ action: @escaping ([ID]) -> Void) -> some View { self }
 }
 
 extension ScrollPhase {
     public var isScrolling: Bool {
         if case .idle = self { return false }
         return true
-    }
-}
-
-// MARK: - scrollTransition
-
-public struct ScrollTransitionConfiguration: Sendable {
-    let animation: Animation?
-    let isIdentity: Bool
-    init(_ animation: Animation? = nil, isIdentity: Bool = false) { (self.animation, self.isIdentity) = (animation, isIdentity) }
-
-    public static func animated(_ animation: Animation = .default) -> ScrollTransitionConfiguration { ScrollTransitionConfiguration(animation) }
-    public static var animated: ScrollTransitionConfiguration { ScrollTransitionConfiguration(.default) }
-    public static func interactive(timingCurve: UnitCurve = .easeInOut) -> ScrollTransitionConfiguration { ScrollTransitionConfiguration() }
-    public static var interactive: ScrollTransitionConfiguration { ScrollTransitionConfiguration() }
-    public static var identity: ScrollTransitionConfiguration { ScrollTransitionConfiguration(isIdentity: true) }
-    public func animation(_ animation: Animation) -> ScrollTransitionConfiguration { ScrollTransitionConfiguration(animation, isIdentity: isIdentity) }
-    public func threshold(_ threshold: Threshold) -> ScrollTransitionConfiguration { self }
-}
-
-extension ScrollTransitionConfiguration {
-    public struct Threshold: Sendable {
-        let amount: Double
-        public static var visible: Threshold { Threshold(amount: 1) }
-        public static var hidden: Threshold { Threshold(amount: 0) }
-        public static var centered: Threshold { Threshold(amount: 0.5) }
-        public static func visible(_ amount: Double) -> Threshold { Threshold(amount: amount) }
-        public func interpolated(towards other: Threshold, amount: Double) -> Threshold {
-            Threshold(amount: self.amount + (other.amount - self.amount) * amount)
-        }
-        public func inset(by distance: Double) -> Threshold { self }
-    }
-}
-
-@frozen public enum ScrollTransitionPhase: Hashable, Sendable {
-    case topLeading, identity, bottomTrailing
-    public var isIdentity: Bool { self == .identity }
-    public var value: Double {
-        switch self {
-        case .topLeading: return -1
-        case .identity: return 0
-        case .bottomTrailing: return 1
-        }
-    }
-}
-
-extension View {
-    /// Rows look the way they do in the middle of the screen: on iOS 16 they do not change at its edges.
-    nonisolated public func scrollTransition<E: VisualEffect>(
-        _ configuration: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil,
-        transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> E) -> some View {
-        modifier(EncoreEffects(steps: transition(EmptyVisualEffect(), .identity)._encoreSteps))
-    }
-
-    nonisolated public func scrollTransition<E: VisualEffect>(
-        topLeading: ScrollTransitionConfiguration, bottomTrailing: ScrollTransitionConfiguration, axis: Axis? = nil,
-        transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> E) -> some View {
-        modifier(EncoreEffects(steps: transition(EmptyVisualEffect(), .identity)._encoreSteps))
     }
 }

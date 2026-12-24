@@ -36,6 +36,73 @@ public enum EncoreStep: Equatable, Sendable {
         default: return nil
         }
     }
+
+    /// The numbers in it, always in the same order.
+    var numbers: [Double] {
+        switch self {
+        case .opacity(let by), .brightness(let by), .contrast(let by), .grayscale(let by), .saturation(let by): return [by]
+        case .blur(let radius, opaque: _): return [Double(radius)]
+        case .offset(let by), .scale(let by, _): return [Double(by.width), Double(by.height)]
+        case .rotation(let angle, _), .hue(let angle), .rotation3D(let angle, x: _, y: _, z: _, _, anchorZ: _, perspective: _): return [angle.radians]
+        case .affine(let by): return [by.a, by.b, by.c, by.d, by.tx, by.ty].map { Double($0) }
+        case .projection(let by): return [by.m11, by.m12, by.m13, by.m21, by.m22, by.m23, by.m31, by.m32, by.m33].map { Double($0) }
+        }
+    }
+    /// The same step with other numbers.
+    func with(_ next: () -> Double) -> EncoreStep {
+        func length() -> CGFloat { CGFloat(next()) }
+        func size() -> CGSize { let width = length(); return CGSize(width: width, height: length()) }
+        switch self {
+        case .opacity: return .opacity(next())
+        case .brightness: return .brightness(next())
+        case .contrast: return .contrast(next())
+        case .grayscale: return .grayscale(next())
+        case .saturation: return .saturation(next())
+        case .hue: return .hue(.radians(next()))
+        case .blur(_, let opaque): return .blur(length(), opaque: opaque)
+        case .offset: return .offset(size())
+        case .scale(_, let anchor): return .scale(size(), anchor)
+        case .rotation(_, let anchor): return .rotation(.radians(next()), anchor)
+        case .rotation3D(_, let x, let y, let z, let anchor, let anchorZ, let perspective):
+            return .rotation3D(.radians(next()), x: x, y: y, z: z, anchor, anchorZ: anchorZ, perspective: perspective)
+        case .affine:
+            var by = CGAffineTransform.identity
+            (by.a, by.b, by.c, by.d, by.tx, by.ty) = (length(), length(), length(), length(), length(), length())
+            return .affine(by)
+        case .projection:
+            var by = ProjectionTransform()
+            (by.m11, by.m12, by.m13, by.m21, by.m22) = (length(), length(), length(), length(), length())
+            (by.m23, by.m31, by.m32, by.m33) = (length(), length(), length(), length())
+            return .projection(by)
+        }
+    }
+    static func with(_ numbers: [Double], _ steps: [EncoreStep]) -> [EncoreStep] {
+        var left = numbers[...]
+        return steps.map { step in step.with { left.popFirst() ?? 0 } }
+    }
+    /// What lies between two effects that are made of the same steps.
+    static func between(_ from: [EncoreStep], _ to: [EncoreStep], _ amount: Double) -> [EncoreStep] {
+        let start = from.flatMap(\.numbers), end = to.flatMap(\.numbers)
+        guard from.count == to.count, start.count == end.count else { return amount < 0.5 ? from : to }
+        return with(zip(start, end).map { $0 + ($1 - $0) * amount }, to)
+    }
+}
+
+/// The numbers of an effect, for animations. With another number of them it is another effect, and nothing lies between the two.
+struct EncoreNumbers: VectorArithmetic {
+    var values: [Double] = []
+    static var zero: EncoreNumbers { EncoreNumbers() }
+    static func + (one: EncoreNumbers, other: EncoreNumbers) -> EncoreNumbers {
+        if one.values.isEmpty { return other }
+        return one.values.count == other.values.count ? EncoreNumbers(values: zip(one.values, other.values).map { $0 + $1 }) : one
+    }
+    static func - (one: EncoreNumbers, other: EncoreNumbers) -> EncoreNumbers {
+        if other.values.isEmpty { return one }
+        if one.values.isEmpty { return EncoreNumbers(values: other.values.map { -$0 }) }
+        return EncoreNumbers(values: one.values.count == other.values.count ? zip(one.values, other.values).map { $0 - $1 } : one.values.map { _ in 0 })
+    }
+    mutating func scale(by factor: Double) { values = values.map { $0 * factor } }
+    var magnitudeSquared: Double { values.reduce(0) { $0 + $1 * $1 } }
 }
 
 public protocol VisualEffect: Sendable, Animatable {
@@ -57,8 +124,11 @@ struct EncoreEffect: VisualEffect {
 }
 
 private struct EncoreMotion: GeometryEffect {
-    let steps: [EncoreStep]
-    typealias AnimatableData = EmptyAnimatableData
+    var steps: [EncoreStep]
+    var animatableData: EncoreNumbers {
+        get { EncoreNumbers(values: steps.flatMap(\.numbers)) }
+        set { if newValue.values.count == animatableData.values.count { steps = EncoreStep.with(newValue.values, steps) } }
+    }
     func effectValue(size: CGSize) -> ProjectionTransform {
         steps.reduce(ProjectionTransform()) { sum, step in step.transform(size).map { sum.concatenating($0) } ?? sum }
     }

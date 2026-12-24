@@ -65,10 +65,11 @@ jobs:
           set -euo pipefail
           APP=test/out/Payload/EncoreCheck.app; mkdir -p "$APP"
           xcrun -sdk iphoneos clang++ -target arm64-apple-ios18.0 -std=c++20 -O2 -fobjc-arc -fobjc-arc-exceptions -Wall -Werror -c test/Exceptions.mm -o test/Exceptions.o
+          xcrun -sdk iphoneos clang -target arm64-apple-ios18.0 -O2 -fobjc-arc -Wall -Werror -c test/Finger.m -o test/Finger.o
           FRAMEWORKS=()     # their classes have to be there for test/Methods.swift
           for name in AVFAudio AVFoundation CarPlay CoreML CoreMotion CoreSpotlight EventKit GameController HealthKit Intents LocalAuthentication MapKit Metal \
               MetricKit NaturalLanguage NetworkExtension PassKit PencilKit PhotosUI WebKit; do FRAMEWORKS+=(-Xlinker -needed_framework -Xlinker $name); done
-          xcrun -sdk iphoneos swiftc -O -target arm64-apple-ios18.0 -parse-as-library test/*.swift test/Exceptions.o -lc++ "${FRAMEWORKS[@]}" -o "$APP/EncoreCheck"
+          xcrun -sdk iphoneos swiftc -O -target arm64-apple-ios18.0 -parse-as-library test/*.swift test/Exceptions.o test/Finger.o -lc++ "${FRAMEWORKS[@]}" -o "$APP/EncoreCheck"
           cp test/Info.plist "$APP/"
           codesign -f -s - --entitlements test/entitlements.plist --generate-entitlement-der "$APP"
           (cd test/out && zip -qr EncoreCheck.ipa Payload && rm -r Payload)
