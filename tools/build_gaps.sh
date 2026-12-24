@@ -63,7 +63,7 @@ module() {      # <folder>
 }
 first=(Foundation Symbols)       # others use these
 for name in "${first[@]}"; do start "$name" module "$name"; done
-finish
+finish || :                      # the last one stops the build: so all errors are shown together
 for name in $(ls "$root/gaps/modules"); do [ -e "$work/objects/$name.o" ] || start "$name" module "$name"; done
 finish
 

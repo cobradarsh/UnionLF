@@ -140,12 +140,8 @@ extension PredicateExpressions {
         arg
     }
     
-    @usableFromInline static func build_KeyPath<Root, Value>(root: Root, keyPath: Swift.KeyPath<Root.Output, Value>) -> PredicateExpressions.KeyPath<Root, Value> {
+    public static func build_KeyPath<Root, Value>(root: Root, keyPath: Swift.KeyPath<Root.Output, Value>) -> PredicateExpressions.KeyPath<Root, Value> {
         KeyPath(root: root, keyPath: unsafeBitCast(keyPath, to: (Swift.KeyPath<Root.Output, Value> & Sendable).self))
-    }
-    @_alwaysEmitIntoClient
-    public static func build_KeyPath<Root, Value>(root: Root, keyPath: Swift.KeyPath<Root.Output, Value> & Sendable) -> PredicateExpressions.KeyPath<Root, Value> {
-        PredicateExpressions.build_KeyPath(root: root, keyPath: keyPath as Swift.KeyPath<Root.Output, Value>)
     }
 }
 
