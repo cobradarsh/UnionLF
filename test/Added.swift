@@ -33,5 +33,6 @@ struct Pickers: View {
         }
         .photosPicker(isPresented: $open, selection: $items, maxSelectionCount: 3, selectionBehavior: .continuous, matching: .any(of: [.images, .videos]),
                       preferredItemEncoding: .current, photoLibrary: .shared())
+        .photosPickerStyle(.presentation).photosPickerDisabledCapabilities([.search]).photosPickerAccessoryVisibility(.hidden, edges: .bottom)
     }
 }
