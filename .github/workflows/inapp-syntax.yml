@@ -1,0 +1,40 @@
+# Compiles every source of the version that lives inside an app, without linking, on a Linux machine: those are free
+# within seconds when GitHub's Macs are scarce. inapp.yml does the real build and the test.
+name: Wingman inside an app, does it compile
+on:
+  push:
+    branches: [wingman-inapp]
+    paths:
+      - 'inapp/**'
+      - 'WP*.m'
+      - 'WM*.m'
+      - 'WPlus.h'
+      - 'Wingman.h'
+      - 'stock/Shared/WASettings.m'
+      - '.github/workflows/inapp-syntax.yml'
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The iOS headers
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/sdk.tar.xz" https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz
+          mkdir -p "$RUNNER_TEMP/sdk" && tar xf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP/sdk"
+      - name: Compile
+        run: |
+          clang --version | head -1
+          SRC=$(sed -n '/^SRC="/,/"$/p' inapp/build.sh | tr -d '"\r' | sed 's/^SRC=//')
+          FLAGS="-fsyntax-only -x objective-c -target arm64-apple-ios16.0 -isysroot $RUNNER_TEMP/sdk/iPhoneOS16.5.sdk -fobjc-arc
+                 -DWM_IN_APP=1 -I. -Iinapp -Istock/Shared -Wall -Wno-deprecated-declarations -Wno-incomplete-implementation"
+          fail=0
+          for f in $SRC inapp/test/ChatLab.m; do
+            case $f in inapp/*) strict=-Werror ;; *) strict= ;; esac
+            echo "== $f"; clang $FLAGS $strict "$f" || fail=1
+          done
+          echo "== the tweak itself, as far as it shares these files"
+          for f in WPBubble.m WPCapture.m WPSheet.m WMAPIClient.m WMModels.m; do
+            clang ${FLAGS/-DWM_IN_APP=1/} "$f" 2>&1 | grep -A4 "error:" && fail=1
+          done
+          exit $fail
