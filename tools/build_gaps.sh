@@ -45,7 +45,9 @@ compile() {     # <module> <module name in its symbols> <sources and options>
 }
 
 start TypeNames type_names
-start Constants xcrun clang -target arm64-apple-ios16.0 -isysroot "$sdk" -O2 -Wall -Werror -c "$root/gaps/Constants.c" -o "$work/objects/Constants.o"
+for name in Constants Runtime; do
+    start $name xcrun clang -target arm64-apple-ios16.0 -isysroot "$sdk" -O2 -Wall -Werror -c "$root/gaps/$name.c" -o "$work/objects/$name.o"
+done
 # stubs: what the modules need to know of EncoreApps16's own modules. Nothing of it goes into the library.
 for source in "$root"/gaps/stubs/*.swift; do
     name=$(basename "$source" .swift)
@@ -53,10 +55,14 @@ for source in "$root"/gaps/stubs/*.swift; do
 done
 start Functions compile EncoreGaps16 EncoreGaps16 "$root/gaps/Functions.swift" -emit-object -o "$work/objects/Functions.o"
 # modules: each folder is compiled under the name that it has, so that the types and functions in it get Apple's names.
-for folder in "$root"/gaps/modules/*/; do
-    name=$(basename "$folder")
-    start "$name" compile "Encore_$name" "$name" "$folder"*.swift -emit-object -o "$work/objects/$name.o"
-done
+module() {      # <folder>
+    local extra
+    extra=(); [ "$1" != Swift ] || extra=(-Xfrontend -enable-builtin-module)
+    compile "Encore_$1" "$1" "$root/gaps/modules/$1"/*.swift -emit-module -emit-module-path "$work/Encore_$1.swiftmodule" -emit-object -o "$work/objects/$1.o" \
+        ${extra[@]+"${extra[@]}"}
+}
+module Symbols      # first: others use it
+for name in $(ls "$root/gaps/modules" | grep -vx Symbols); do start "$name" module "$name"; done
 finish
 
 # The objects name every Swift library of Xcode's SDK to have it linked. Nothing uses those that iOS 16 does not have.

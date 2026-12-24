@@ -1,4 +1,6 @@
-// Compiled under the module name SwiftUI. An iPhone has no pointer, so the effect only has to exist.
+// An iPhone has no pointer, so the effects only have to exist.
 import EncoreViews
 
 public struct LiftHoverEffect: CustomHoverEffect {}
+public struct HighlightHoverEffect: CustomHoverEffect {}
+extension CustomHoverEffect where Self == HighlightHoverEffect { public static var highlight: HighlightHoverEffect { HighlightHoverEffect() } }

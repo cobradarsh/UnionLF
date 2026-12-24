@@ -8,7 +8,9 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = re.compile(r'\bEncore(?:Views|SwiftUIMissing|Coord)\.')     # EncoreApps16's helper modules, where some of SwiftUI's types are
+# EncoreApps16's helper modules, where some of Apple's types are
+MODULES = {re.compile(r'\bEncore(?:Views|SwiftUIMissing|Coord|SwiftUI27|Transitions|UnitCurve|LazyState|BindingSupport|TraitBridge|X)\.'): 'SwiftUI.',
+           re.compile(r'\bEncoreIntents\.'): 'AppIntents.'}
 
 
 def wanted():
@@ -37,7 +39,12 @@ def meanings(names):
     lines = out.split('\n')[:len(names)]
     if len(lines) != len(names):
         raise SystemExit('swift-demangle left out names')
-    return {n: re.sub(r'\bEncore(?=[A-Z])', '', MODULES.sub('SwiftUI.', re.sub(r'\(extension in \w+\):', '', t))) for n, t in zip(names, lines)}
+    def plain(text):
+        text = re.sub(r'\(extension in \w+\):', '', text)
+        for module, apple in MODULES.items():
+            text = module.sub(apple, text)
+        return re.sub(r'\bEnc(?:ore)?(?=[A-Z])', '', text)
+    return {n: plain(t) for n, t in zip(names, lines)}
 
 
 def pairs(missing, have):
@@ -59,7 +66,7 @@ def native(sdk):
 
 def encore_names(sdk):
     """What EncoreApps16 has and iOS 16's own libraries do not."""
-    return {n for n in exported(ENCORE) if re.match(r'_(\$s|swift_allocate(Metadata|WitnessTable)Pack$)', n)} - native(sdk)
+    return {n for n in exported(ENCORE) if re.match(r'_(\$s|swift_allocate(Metadata|WitnessTable)Pack$|swift_task_isCurrentExecutor$)', n)} - native(sdk)
 
 
 def replaced(ours, sdk):
