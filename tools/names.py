@@ -66,7 +66,7 @@ def native(sdk):
 
 def encore_names(sdk):
     """What EncoreApps16 has and iOS 16's own libraries do not."""
-    return {n for n in exported(ENCORE) if re.match(r'_(\$s|swift_allocate(Metadata|WitnessTable)Pack$|swift_task_isCurrentExecutor$)', n)} - native(sdk)
+    return {n for n in exported(ENCORE) if re.match(r'_(\$s|swift_allocate(Metadata|WitnessTable)Pack$|swift_task_isCurrentExecutor$|swift_willThrowTypedImpl$)', n)} - native(sdk)
 
 
 def replaced(ours, sdk):
