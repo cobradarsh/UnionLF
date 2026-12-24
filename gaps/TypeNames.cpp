@@ -13,6 +13,7 @@
 //  * swift_getWitnessTable copies packs of witness tables that a caller has on its stack.
 //  * swift_initClassMetadata2 finds the methods of a variadic class.
 //  * swift_allocateGenericClassMetadata and swift_allocateGenericValueMetadata copy only as many arguments as there are.
+//  * nameForObjectiveC() names classes that iOS 16 has no name for.
 //  * ElleKit is the copy next to this library.
 //
 // EncoreApps16 offers a name first, and again (systemFailed) after the system runtime failed on it: iOS 16 rejects a
@@ -34,6 +35,7 @@
 #include <cstring>
 #include <dlfcn.h>
 #include <functional>
+#include <inttypes.h>
 #include <mach-o/dyld.h>
 #include <mach-o/nlist.h>
 #include <mach/mach.h>
@@ -954,7 +956,68 @@ void *behindEntry(void *entry) {
   return nullptr;
 }
 
+// ------------------------------------------------------------------------------------- the names of classes in Objective-C
+
+// Can iOS 16 spell this type? Not one that has a pack, an integer argument or `any P<X>` somewhere in it.
+bool hasOldName(const Metadata *type) {
+  if (!type) return false;
+  switch (type->getKind()) {
+  case MetadataKind::Class:
+  case MetadataKind::Struct:
+  case MetadataKind::Enum:
+  case MetadataKind::Optional:
+  case MetadataKind::ForeignClass: {
+    auto description = type->getTypeContextDescriptor();
+    auto generics = description ? description->getGenericContext() : nullptr;
+    if (!generics) return true;
+    for (const auto &param : generics->getGenericParams())
+      if (param.getKind() != GenericParamKind::Type) return false;
+    auto argument = type->getGenericArgs();
+    for (const auto &param : generics->getGenericParams())
+      if (param.hasKeyArgument() && !hasOldName(*argument++)) return false;
+    return true;
+  }
+  case MetadataKind::Tuple: {
+    auto tuple = cast<TupleTypeMetadata>(type);
+    for (size_t i = 0; i < tuple->NumElements; i++)
+      if (!hasOldName(tuple->getElement(unsigned(i)).Type)) return false;
+    return true;
+  }
+  case MetadataKind::Function: {
+    auto function = cast<FunctionTypeMetadata>(type);
+    for (size_t i = 0; i < function->getNumParameters(); i++)
+      if (!hasOldName(function->getParameter(unsigned(i)))) return false;
+    return hasOldName(function->ResultType);
+  }
+  case MetadataKind::Metatype:
+    return hasOldName(cast<MetatypeMetadata>(type)->InstanceType);
+  case MetadataKind::ExistentialMetatype:
+    return hasOldName(cast<ExistentialMetatypeMetadata>(type)->InstanceType);
+  case MetadataKind::Existential: {
+    auto superclass = cast<ExistentialTypeMetadata>(type)->getSuperclassConstraint();
+    return !superclass || hasOldName(superclass);
+  }
+  case MetadataKind::ObjCClassWrapper:
+  case MetadataKind::Opaque:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Objective-C asks for the name of a generic class when somebody wants to know it, as UIKit does for every view controller that gets
+// its view. iOS 16 crashes when it cannot spell it. Later systems then make a name from the address, and so does this.
+objc_hook_lazyClassNamer systemNameForObjectiveC;
+const char *nameForObjectiveC(Class theClass) {
+  auto type = reinterpret_cast<const ClassMetadata *>(theClass);
+  if (!type->isTypeMetadata() || hasOldName(type)) return systemNameForObjectiveC(theClass);
+  char *name = nullptr;
+  asprintf(&name, "$SwiftEmergencyPlaceholderClassName%016" PRIxPTR, reinterpret_cast<uintptr_t>(theClass));
+  return name;
+}
+
 __attribute__((constructor)) void install() {
+  objc_setHook_lazyClassNamer(nameForObjectiveC, &systemNameForObjectiveC);
   void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD);
   void *conforms = core ? dlsym(core, "swift_conformsToProtocol") : nullptr;
   void *generic = core ? behindEntry(dlsym(core, "swift_getGenericMetadata")) : nullptr;
