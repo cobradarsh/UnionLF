@@ -12,6 +12,8 @@ What differs from the original:
 - An adapted app gets the file `_TrollStoreLite` next to its `.app`. RootHide trusts changed files of an app only with it.
 - `EncoreApps16` looks for ElleKit at `@loader_path/libellekit.dylib`, a link that `encore-patch` puts there.
 - Apps installed with TrollStore are left alone.
+- Views that have properties of their own follow `@Observable` values (`uikit/Observation.h`). With the original they keep their old
+  content on iOS 16.5, for example a loading screen.
 
 `prebuilt/` and most of `data/` are files of the official package, unchanged (`tools/upstream.sha256`); their source is in the original
 repository.

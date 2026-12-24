@@ -1,10 +1,11 @@
-// Only add absent public selectors. Do not replace existing implementations,
-// read app data, override the OS version or alter the app's loading policy.
+// Only add absent public selectors, and let views follow observed values (Observation.h). Do not replace other existing
+// implementations, read app data, override the OS version or alter the app's loading policy.
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <mach-o/dyld.h>
 #include "Eligibility.h"
 #include "Controls.h"
+#include "Observation.h"
 
 _Bool encore_scroll_animating(id object, SEL selector) {
     UIScrollView *view = object;
@@ -60,6 +61,7 @@ static void activate(void) {
                              stringValue(bundle.infoDictionary[@"MinimumOSVersion"]))) return;
         install_ui_traits();
         install_controls();
+        install_observation();
         add_missing(objc_getMetaClass("UIView"),
                     "animateWithSpringDuration:bounce:initialSpringVelocity:delay:options:animations:completion:",
                     (IMP)spring, "v@:ddddQ@?@?");
