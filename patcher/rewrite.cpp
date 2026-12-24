@@ -357,8 +357,8 @@ Bytes encore_rewrite_macho(const Bytes &original, const RewriteSettings &S, cons
     for (auto &type : kOwnTypes) {
         const std::string &apple = type.first, &ours = type.second;
         auto there = [&](const std::string &n) { return ours + n.substr(apple.size()); };
-        if (std::any_of(info.entries.begin(), info.entries.end(), [&](const Import &e) { return starts(e.name, apple) && !inExports(there(e.name)); })) continue;
-        for (auto &e : info.entries) if (starts(e.name, apple)) {
+        if (std::any_of(info.entries.begin(), info.entries.end(), [&](const Import &e) { return starts(e.name, apple.c_str()) && !inExports(there(e.name)); })) continue;
+        for (auto &e : info.entries) if (starts(e.name, apple.c_str())) {
             memcpy(data.data() + e.nameOffset, ours.data(), ours.size());
             e.name = there(e.name); forced.insert(e.name);
         }
