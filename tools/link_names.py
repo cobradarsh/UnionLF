@@ -27,9 +27,10 @@ def main():
     apple, native, mine = names.in_sdk(xcode) | set(names.wanted()), names.in_sdk(old), defined(objects)
     exports = {n for n in mine if n in apple and n not in native} | {n for n in REPLACED if n in mine}
     aliases = names.pairs({n for n in apple - native - mine if n.startswith('_$s')}, {n for n in mine - apple if n.startswith('_$s')})
-    (folder / 'exports.txt').write_text(''.join(n + '\n' for n in sorted(exports | set(aliases))))
+    ours = exports | set(aliases)
+    (folder / 'exports.txt').write_text(''.join(n + '\n' for n in sorted(ours)))
     (folder / 'aliases.txt').write_text(''.join('%s %s\n' % (have, new) for new, have in sorted(aliases.items())))
-    linkable = names.encore_names(old) | set(names.encore_aliases(apple - native - mine - set(aliases)))
+    linkable = names.encore_names(old) - ours | set(names.encore_aliases(apple - native - ours, ours, old))
     (folder / 'EncoreApps16.tbd').write_text(
         "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '@loader_path/EncoreApps16.dylib'\nexports:\n"
         "  - targets: [ arm64-ios ]\n    symbols: [ %s ]\n...\n" % ', '.join("'%s'" % n for n in sorted(linkable)))

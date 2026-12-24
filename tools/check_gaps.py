@@ -31,20 +31,17 @@ def main():
         wrong += len(other)
         print('not meant to be seen from outside:', *other[:20])
 
-    # Types that apps no longer get from EncoreApps16: from here or from iOS 16 instead.
-    before, kind = names.exported(names.ENCORE), re.compile(r'_\$s.*M[np]$')
-    says = names.meanings(n for n in before | ours if n.startswith('_$s'))
-    types = {says[n].split(' for ', 1)[1] for n in before - official | before & ours if kind.match(n)}
-    mixed = re.compile(r'(?<![\w.])(?:%s)(?![\w])' % '|'.join(re.escape(t) for t in sorted(types))) if types else None
-    for name in sorted(n for n in official - ours if n.startswith('_$s')) if types else ():
-        if mixed.search(says[name]):
+    # What apps can still ask EncoreApps16 for must not be about a type that they get from here or from iOS 16 instead.
+    count, other = names.replaced(ours, sys.argv[3])
+    for name, meaning in sorted(names.meanings(n for n in (official - ours) & (apple | wanted) if n.startswith('_$s')).items()):
+        if other(meaning):
             wrong += 1
-            print('EncoreApps16 has another type for this:', says[name])
+            print('EncoreApps16 has another type for this:', meaning)
 
-    have = ours | official | set(names.encore_aliases(wanted - ours))
+    have = ours | official | set(names.encore_aliases(wanted - ours, ours, sys.argv[3]))
     missing = sorted(n for n in wanted - have if n not in old)
     print('%d of the %d wanted names are still missing' % (len(missing), len(wanted)))
-    print('%d names checked, %d wrong; %d types replace those of EncoreApps16' % (len(ours), wrong, len(types)))
+    print('%d names checked, %d wrong; %d types replace those of EncoreApps16' % (len(ours), wrong, count))
     return 1 if wrong else 0
 
 

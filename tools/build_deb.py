@@ -67,7 +67,7 @@ def compat_library(built, work, xcode, old):
         raise SystemExit('EncoreApps16 names ElleKit %d times, expected once' % data.count(OLD))
     data = passing_on(data.replace(OLD, NEW.ljust(len(OLD), b'\0')), GAPS)
     ours, native = names.exported(built / 'EncoreGaps16.dylib'), names.native(old)
-    aliases = names.encore_aliases((names.in_sdk(xcode) | set(names.wanted())) - names.in_sdk(old) - ours)
+    aliases = names.encore_aliases((names.in_sdk(xcode) | set(names.wanted())) - names.in_sdk(old) - ours, ours, old)
     table = exports.read(data)
     print('EncoreApps16: %d names, %d hidden for EncoreGaps16, %d for iOS 16, %d added'
           % (len(table), len(ours & set(table)), len(native & set(table)), len(aliases)), *sorted(aliases), sep='\n  + ')

@@ -62,7 +62,19 @@ def encore_names(sdk):
     return {n for n in exported(ENCORE) if re.match(r'_(\$s|swift_allocate(Metadata|WitnessTable)Pack$)', n)} - native(sdk)
 
 
-def encore_aliases(missing):
-    """{missing name: the name that EncoreApps16 has for it}"""
-    have = exported(ENCORE)
-    return pairs({n for n in missing if n.startswith('_$s') and n not in have}, {n for n in have if n.startswith('_$s')})
+def replaced(ours, sdk):
+    """Types that apps do not get from EncoreApps16 any more, but from EncoreGaps16 (with the names `ours`) or iOS 16: (their number, a
+    function that tells whether a meaning is about one of them)"""
+    before, kind = exported(ENCORE), re.compile(r'_\$s.*M[np]$')
+    gone = {n for n in before if n in ours or n in native(sdk)}
+    types = {m.split(' for ', 1)[1] for m in meanings(n for n in gone if kind.match(n)).values()}
+    mixed = re.compile(r'(?<![\w.])(?:%s)(?!\w)' % '|'.join(re.escape(t) for t in sorted(types)))
+    return len(types), lambda meaning: bool(types and mixed.search(meaning))
+
+
+def encore_aliases(missing, ours, sdk):
+    """{missing name: the name that EncoreApps16 has for it}, except for what is about a type that is replaced"""
+    have, (_, other) = exported(ENCORE), replaced(ours, sdk)
+    found = pairs({n for n in missing if n.startswith('_$s') and n not in have}, {n for n in have if n.startswith('_$s')})
+    says = meanings(found)
+    return {n: there for n, there in found.items() if not other(says[n])}
