@@ -4,5 +4,6 @@
 <dict>
 	<key>application-identifier</key><string>ENCORETEST.com.adarsh.encorecheck</string>
 	<key>com.apple.developer.team-identifier</key><string>ENCORETEST</string>
+	<key>com.apple.developer.associated-domains</key><array><string>webcredentials:example.com</string></array>
 </dict>
 </plist>

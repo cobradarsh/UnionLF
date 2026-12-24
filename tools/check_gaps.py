@@ -40,7 +40,7 @@ def main():
 
     have = ours | official | set(names.encore_aliases(wanted - ours, ours, sys.argv[3]))
     missing = sorted(n for n in wanted - have if n not in old)
-    print('%d of the %d wanted names are still missing' % (len(missing), len(wanted)))
+    print('%d of the %d wanted names are still missing' % (len(missing), len(wanted)), *missing, sep='\n  - ')
     print('%d names checked, %d wrong; %d types replace those of EncoreApps16' % (len(ours), wrong, count))
     return 1 if wrong else 0
 

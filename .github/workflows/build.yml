@@ -1,4 +1,4 @@
-# Builds Encore Lite for RootHide with Xcode's compiler. The two hook libraries go into Apple's own processes, which are arm64e
+# Builds Encore Lite for RootHide with Xcode's compiler. The three hook libraries go into Apple's own processes, which are arm64e
 # on an A12 or newer and only load the versioned arm64e ABI (cpusubtype 0x80000002): the gate below checks for it.
 name: Build Encore Lite (RootHide)
 on:
@@ -40,10 +40,12 @@ jobs:
             -install_name /Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib installer/EncoreInstaller.m -o out/EncoreInstaller.dylib
           clang -arch arm64 -arch arm64e $FLAGS -fblocks -fvisibility=hidden -dynamiclib -framework Foundation -framework UIKit \
             -framework QuartzCore -framework CoreGraphics -install_name @rpath/EncoreUIKit16.dylib uikit/EncoreUIKit16.m -o out/EncoreUIKit16.dylib
+          clang -arch arm64 -arch arm64e $FLAGS -fobjc-arc -dynamiclib -framework Foundation -framework Security \
+            -install_name /Library/MobileSubstrate/DynamicLibraries/EncoreSignIn16.dylib signin/EncoreSignIn16.m -o out/EncoreSignIn16.dylib
           bash tools/build_gaps.sh "$SDK" out/EncoreGaps16.dylib
           strip -x out/*
           ldid -Spatcher/entitlements.plist out/encore-patch
-          ldid -S out/EncoreInstaller.dylib out/EncoreUIKit16.dylib out/EncoreGaps16.dylib
+          ldid -S out/EncoreInstaller.dylib out/EncoreUIKit16.dylib out/EncoreSignIn16.dylib out/EncoreGaps16.dylib
 
       - name: Check the names of the added functions (gate)
         run: python3 tools/check_gaps.py out/EncoreGaps16.dylib "$(xcrun --sdk iphoneos --show-sdk-path)" "$SDK"
@@ -52,6 +54,7 @@ jobs:
         run: |
           python3 tools/verify_arm64e.py out/EncoreInstaller.dylib
           python3 tools/verify_arm64e.py out/EncoreUIKit16.dylib
+          python3 tools/verify_arm64e.py out/EncoreSignIn16.dylib
 
       - name: Pack
         run: python3 tools/build_deb.py out packages "$(xcrun --sdk iphoneos --show-sdk-path)" "$SDK"
@@ -60,7 +63,11 @@ jobs:
         run: |
           set -euo pipefail
           APP=test/out/Payload/EncoreCheck.app; mkdir -p "$APP"
-          xcrun -sdk iphoneos swiftc -O -target arm64-apple-ios18.0 -parse-as-library test/*.swift -o "$APP/EncoreCheck"
+          xcrun -sdk iphoneos clang++ -target arm64-apple-ios18.0 -std=c++20 -O2 -fobjc-arc -fobjc-arc-exceptions -Wall -Werror -c test/Exceptions.mm -o test/Exceptions.o
+          FRAMEWORKS=()     # their classes have to be there for test/Methods.swift
+          for name in AVFAudio AVFoundation CarPlay CoreML CoreMotion CoreSpotlight EventKit GameController HealthKit Intents LocalAuthentication MapKit Metal \
+              MetricKit NaturalLanguage NetworkExtension PassKit PencilKit PhotosUI WebKit; do FRAMEWORKS+=(-Xlinker -needed_framework -Xlinker $name); done
+          xcrun -sdk iphoneos swiftc -O -target arm64-apple-ios18.0 -parse-as-library test/*.swift test/Exceptions.o -lc++ "${FRAMEWORKS[@]}" -o "$APP/EncoreCheck"
           cp test/Info.plist "$APP/"
           codesign -f -s - --entitlements test/entitlements.plist --generate-entitlement-der "$APP"
           (cd test/out && zip -qr EncoreCheck.ipa Payload && rm -r Payload)
@@ -78,36 +85,3 @@ jobs:
             out/encore-patch
             test/out/*
           if-no-files-found: error
-
-  # For the audit only: what Apple added after iOS 16.5, by name.
-  names:
-    runs-on: macos-15-intel
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: List the names
-        run: |
-          python3 tools/new_in_sdk.py 16.5 names.txt AVFAudio AVFoundation AVKit AVRouting Accelerate Accessibility ActivityKit AdServices AdSupport \
-            AppIntents AppTrackingTransparency AudioToolbox AuthenticationServices BackgroundTasks CFNetwork CallKit CarPlay Charts ColorSync Combine Contacts \
-            ContactsUI CoreData CoreFoundation CoreGraphics CoreHaptics CoreImage CoreLocation CoreML CoreMedia CoreMotion CoreNFC CoreServices CoreSpotlight \
-            CoreTelephony CoreText CoreTransferable CoreVideo CryptoKit CryptoTokenKit DeviceCheck EventKit EventKitUI ExtensionFoundation FinanceKit Foundation \
-            GameController HealthKit HomeKit IOSurface ImageIO Intents IntentsUI JavaScriptCore LinkPresentation LocalAuthentication LockedCameraCapture \
-            MapKit MarketplaceKit MediaPlayer MessageUI Metal MetalKit MetricKit NaturalLanguage Network NetworkExtension OSLog ObjectiveC Observation PDFKit \
-            PassKit PencilKit Photos PhotosUI PushKit QuartzCore QuickLook QuickLookThumbnailing ReplayKit SafariServices SceneKit Security SensitiveContentAnalysis \
-            SoundAnalysis Speech StoreKit Swift SwiftUI SwiftUICore Symbols SystemConfiguration TipKit Translation UIKit UniformTypeIdentifiers UserNotifications \
-            VideoToolbox Vision VisionKit WatchConnectivity WebKit WidgetKit XPC _Concurrency
-          wc -l names.txt
-      - name: Show the declarations that the additions follow
-        run: |
-          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-          show() { cat "$SDK/System/Library/Frameworks/$1.framework/Modules/$1.swiftmodule/arm64-apple-ios.swiftinterface" 2>/dev/null \
-            || cat "$SDK/System/Cryptexes/OS/System/Library/Frameworks/$1.framework/Modules/$1.swiftmodule/arm64-apple-ios.swiftinterface"; }
-          show _AuthenticationServices_SwiftUI | grep -A14 "struct WebAuthenticationSession" || true
-          show AuthenticationServices | grep -n "PRF" | cut -c1-400 || true
-          show LocalAuthentication | grep -B2 -A8 "LADomainState" || true
-          show PassKit | grep -A24 "enum ApplePayLaterAvailability" || true
-          show AVFoundation | grep -B3 "func export(to" || true
-          show WebKit | grep -B3 -A3 "proxyConfigurations" || true
-          grep -B4 -A16 "vImageSepConvolve_ARGB8888" "$SDK/System/Library/Frameworks/Accelerate.framework/Frameworks/vImage.framework/Headers/Convolution.h" | grep -v "^ \*" || true
-      - uses: actions/upload-artifact@v4
-        with: { name: names, path: names.txt }

@@ -1,4 +1,4 @@
-// What newer versions of libc++ use to make an exception without throwing it (std::make_exception_ptr).
+// What newer compilers and versions of libc++ use for exceptions: std::make_exception_ptr, and catching an NSException.
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -48,3 +48,10 @@ void *__cxa_init_primary_exception(void *thrown, void *type, void (*destroy)(voi
 /// std::exception_ptr::__from_native_exception_pointer(void *): an exception_ptr is the pointer, counted, and is returned through x8.
 __attribute__((naked)) void from_native_exception_pointer(void *thrown) __asm__("__ZNSt13exception_ptr31__from_native_exception_pointerEPv");
 void from_native_exception_pointer(void *thrown) { __asm__("str x0, [x8]\n b ___cxa_increment_exception_refcount"); }
+
+/// How code says that it catches NSExceptions. Apps for iOS 16 have this themselves; since iOS 17 Foundation has it for all.
+struct objc_typeinfo { const void *const *functions; const char *name; const void *class; };
+extern const void *const objc_ehtype_vtable[];
+extern const char exception_class[] __asm__("_OBJC_CLASS_$_NSException");
+extern const struct objc_typeinfo exception_type __asm__("_OBJC_EHTYPE_$_NSException");
+__attribute__((used)) const struct objc_typeinfo exception_type = {objc_ehtype_vtable + 2, "NSException", exception_class};

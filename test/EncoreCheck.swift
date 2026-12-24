@@ -98,8 +98,12 @@ struct Screen: View {
     @State private var counter = Counter()
     @State private var plain = 0
     @State private var picker = false
+    @State private var page: Page?
 
     var body: some View {
+        ZStack { if let page { page.view } else { first } }.task { await check() }
+    }
+    @ViewBuilder private var first: some View {
         let _ = Seen.body("owner", counter.value)
         ContentUnavailableView {
             Label("Encore Check", systemImage: "checkmark.seal")
@@ -114,7 +118,6 @@ struct Screen: View {
         .environment(counter)
         .sensoryFeedback(.success, trigger: counter.value)
         .onChange(of: counter.value, initial: true) { old, new in report("onChange \(old) -> \(new)") }
-        .task { await check() }
     }
 
     private func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
@@ -127,7 +130,8 @@ struct Screen: View {
         report("screen shown on iOS \(UIDevice.current.systemVersion), libraries: \(images.filter { $0.hasPrefix("Encore") || $0.contains("ellekit") }.joined(separator: ", "))")
         checkFunctions()
         checkPackNames(report)
-        AddedCheck(report: report).picker()
+        checkMethods(report)
+        await AddedCheck(report: report).all()
         await pause(0.5); plain += 1; await pause(0.5); verdict("a plain change")
         counter.value += 1; await pause(0.5); verdict("one change")
         for _ in 1...20 { counter.value += 1; await pause(0.02) }
@@ -142,7 +146,19 @@ struct Screen: View {
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         report((window?.rootViewController?.presentedViewController == nil ? "FAIL" : "ok  ") + " the photo picker opens")
         picker = false; await pause(1)
+        report("a sign-in that ends at an address of the app: " + (await SignIn().run(host: "example.com", seconds: 8)))
+        report("a sign-in that ends at an address of others: " + (await SignIn().run(host: "www.iana.org", seconds: 4)))
+        await showPages()
         report("finished")
+    }
+    private func showPages() async {
+        let sheet = ContactSheet()
+        for next in Page.allCases {
+            report("     page \(next.rawValue) ..."); page = next
+            await pause(next == .movement || next == .scrolling ? 1.6 : 1); sheet.add()
+        }
+        page = nil; await pause(0.3)
+        report("     seen: " + Page.seen.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.formatted(.number.precision(.fractionLength(0...1))))" }.joined(separator: ", "))
     }
 }
 

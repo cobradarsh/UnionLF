@@ -1,8 +1,8 @@
 #!/bin/sh
-# Load the new hooks into the installer and the App Store service, then start both jobs.
+# Load the new hooks into the installer, the App Store service and the process that shows web sign-ins, then start both jobs.
 [ "$1" = configure ] || [ "$1" = triggered ] || exit 0
 mkdir -p /var/log /var/lib/encore-lite
-for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService; do
+for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService SafariViewService; do
     killall -9 "$name" 2>/dev/null
 done
 for job in dev.encore.widget-memory dev.encore.patch; do

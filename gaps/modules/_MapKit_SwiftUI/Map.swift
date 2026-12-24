@@ -2,9 +2,11 @@ import MapKit
 import SwiftUI
 
 private struct EncoreStyleKey: EnvironmentKey { static var defaultValue: MapStyle? { nil } }
+private struct EncoreControlsKey: EnvironmentKey { static var defaultValue: Visibility { .automatic } }
 private struct EncoreWatchersKey: EnvironmentKey { static var defaultValue: [(MapCameraUpdateFrequency, (MapCameraUpdateContext) -> Void)] { [] } }
 extension EnvironmentValues {
     fileprivate var encoreMapStyle: MapStyle? { get { self[EncoreStyleKey.self] } set { self[EncoreStyleKey.self] = newValue } }
+    fileprivate var encoreMapControls: Visibility { get { self[EncoreControlsKey.self] } set { self[EncoreControlsKey.self] = newValue } }
     fileprivate var encoreMapWatchers: [(MapCameraUpdateFrequency, (MapCameraUpdateContext) -> Void)] {
         get { self[EncoreWatchersKey.self] }
         set { self[EncoreWatchersKey.self] = newValue }
@@ -12,6 +14,7 @@ extension EnvironmentValues {
 }
 extension View {
     public func mapStyle(_ value: MapStyle) -> some View { environment(\.encoreMapStyle, value) }
+    public func mapControlVisibility(_ visibility: Visibility) -> some View { environment(\.encoreMapControls, visibility) }
     public func onMapCameraChange(frequency: MapCameraUpdateFrequency = .onEnd, _ action: @escaping (MapCameraUpdateContext) -> Void) -> some View {
         transformEnvironment(\.encoreMapWatchers) { $0.append((frequency, action)) }
     }
@@ -45,6 +48,7 @@ private struct EncoreMap: UIViewRepresentable {
         (keeper.binding, keeper.select, keeper.watchers) = (position, select, context.environment.encoreMapWatchers)
         (map.isScrollEnabled, map.isZoomEnabled) = (modes.contains(.pan), modes.contains(.zoom))
         (map.isRotateEnabled, map.isPitchEnabled) = (all || modes.contains(.rotate), all || modes.contains(.pitch))
+        map.showsCompass = context.environment.encoreMapControls != .hidden
         if let style = context.environment.encoreMapStyle { map.preferredConfiguration = style.make() }
         keeper.show(parts, on: map)
         let wanted = position?.wrappedValue ?? first
@@ -99,7 +103,7 @@ private final class EncoreMapKeeper: NSObject, MKMapViewDelegate {
         }
         if map.showsUserLocation != (user != nil) { map.showsUserLocation = user != nil }
         // Points that are still there keep their views.
-        if points.count == self.points.count, zip(points, self.points).allSatisfy({ $0.title == $1.title }) {
+        if points.count == self.points.count, zip(points, self.points).allSatisfy({ $0.title == $1.title && $0.part.titles == $1.part.titles }) {
             for (new, old) in zip(points, self.points) {
                 old.part = new.part
                 if old.coordinate.latitude != new.coordinate.latitude || old.coordinate.longitude != new.coordinate.longitude { old.coordinate = new.coordinate }
@@ -169,7 +173,9 @@ private final class EncoreMapKeeper: NSObject, MKMapViewDelegate {
         if annotation is MKUserLocation, case .user(let anchor, let content)? = user?.kind { return host(content, anchor) }
         guard let point = annotation as? EncorePoint else { return nil }
         if case .view(_, let anchor, let content) = point.part.kind { return host(content, anchor) }
-        return MKMarkerAnnotationView(annotation: point, reuseIdentifier: nil)
+        let marker = MKMarkerAnnotationView(annotation: point, reuseIdentifier: nil)
+        if point.part.titles != .automatic { marker.titleVisibility = point.part.titles == .hidden ? .hidden : .visible }
+        return marker
     }
     func mapView(_ map: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
         guard let line = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }

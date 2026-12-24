@@ -3,7 +3,8 @@
 
   build_deb.py <folder with the built programs> <output folder> <Xcode's iOS SDK> <iOS 16.5 SDK>
 
-The built folder has encore-patch, EncoreInstaller.dylib, EncoreUIKit16.dylib and EncoreGaps16.dylib (.github/workflows/build.yml).
+The built folder has encore-patch, EncoreInstaller.dylib, EncoreUIKit16.dylib, EncoreSignIn16.dylib and EncoreGaps16.dylib
+(.github/workflows/build.yml).
 Everything in prebuilt/ is a file of the official package dev.px86.encore-lite 0.2.0 (iphoneos-arm64), unchanged:
 tools/upstream.sha256. Needs ldid, because EncoreApps16 is changed here (compat_library) and has to be signed again.
 """
@@ -95,13 +96,13 @@ def components(built, work, xcode, old):
         'usr/bin/encore-patch': (built / 'encore-patch').read_bytes(),
         'usr/libexec/encore-lite/decrypt': (pre / 'decrypt').read_bytes(),
         'usr/libexec/encore-lite/widget-memory': (pre / 'widget-memory').read_bytes(),
-        TWEAKS + 'EncoreInstaller.dylib': (built / 'EncoreInstaller.dylib').read_bytes(),
-        TWEAKS + 'EncoreUIKit16.dylib': (built / 'EncoreUIKit16.dylib').read_bytes(),
+        **{TWEAKS + n: (built / n).read_bytes() for n in ('EncoreInstaller.dylib', 'EncoreUIKit16.dylib', 'EncoreSignIn16.dylib')},
     })
     out = {k: (v, 0o755) for k, v in files.items()}
     texts = {
         TWEAKS + 'EncoreInstaller.plist': ROOT / 'installer/EncoreInstaller.plist',
         TWEAKS + 'EncoreUIKit16.plist': ROOT / 'uikit/EncoreUIKit16.plist',
+        TWEAKS + 'EncoreSignIn16.plist': ROOT / 'signin/EncoreSignIn16.plist',
         'usr/share/doc/encore-lite/LICENSE': ROOT / 'LICENSE',
         'usr/share/doc/encore-lite/THIRD_PARTY_NOTICES.md': ROOT / 'THIRD_PARTY_NOTICES.md',
         'usr/share/doc/encore-lite/README.md': ROOT / 'README.md',

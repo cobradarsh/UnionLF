@@ -51,8 +51,11 @@ def main():
     apple, native, mine = names.in_sdk(xcode) | set(names.wanted()), names.in_sdk(old), defined(objects)
     exports = {n for n in mine if n in apple and n not in native} | {n for n in REPLACED if n in mine}
     aliases = names.pairs({n for n in apple - native - mine if n.startswith('_$s')}, {n for n in mine - apple if n.startswith('_$s')})
-    needed = {n for n in undefined(objects) | set(names.wanted()) if n.startswith('_$s') and n.endswith('WP')} - native - mine - set(aliases)
-    source, made = tables(needed - names.encore_names(old), mine, native | names.encore_names(old))
+    # EncoreApps16's tables are for its own types, so those of the types that are replaced are made here too.
+    official, (_, other) = names.encore_names(old), names.replaced(exports | set(aliases), old)
+    stale = {n for n, m in names.meanings(n for n in official if n.startswith('_$s') and n.endswith('WP')).items() if other(m)}
+    needed = {n for n in undefined(objects) | set(names.wanted()) if n.startswith('_$s') and n.endswith('WP')} - official | stale
+    source, made = tables(needed - native - mine - set(aliases), mine, native | official)
     (folder / 'tables.inc').write_text(source)
     ours = exports | set(aliases) | made & apple
     (folder / 'exports.txt').write_text(''.join(n + '\n' for n in sorted(ours)))

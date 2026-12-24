@@ -45,8 +45,9 @@ compile() {     # <module> <module name in its symbols> <sources and options>
 }
 
 start TypeNames type_names
-for name in Constants Exceptions JavaScript Runtime; do
-    start $name xcrun clang -target arm64-apple-ios16.0 -isysroot "$sdk" -O2 -Wall -Werror -c "$root/gaps/$name.c" -o "$work/objects/$name.o"
+for source in "$root"/gaps/{Constants,Exceptions,JavaScript,Runtime}.c "$root"/gaps/*.m; do
+    name=$(basename "${source%.*}"); arc=; [ "${source##*.}" = c ] || arc=-fobjc-arc
+    start "$name" xcrun clang -target arm64-apple-ios16.0 -isysroot "$sdk" -O2 -Wall -Werror $arc -c "$source" -o "$work/objects/$name.o"
 done
 # stubs: what the modules need to know of EncoreApps16's own modules. Nothing of it goes into the library.
 for source in "$root"/gaps/stubs/*.swift; do
@@ -75,9 +76,10 @@ nm -gju "$work"/objects/*.o | grep '^__swift_FORCE_LOAD_' | sort -u | while read
 done >> "$work/markers.s"
 xcrun clang -target arm64-apple-ios16.0 -c "$work/markers.s" -o "$work/markers.o"
 
+frameworks=(); for name in Foundation CoreGraphics CoreImage CoreVideo JavaScriptCore QuartzCore SwiftUI UIKit Vision; do frameworks+=(-framework $name); done
 python3 "$root/tools/link_names.py" "$xcode" "$sdk" "$work" "$work"/objects/*.o "$work"/names/TypeNames.o
 xcrun clang -target arm64-apple-ios16.0 -isysroot "$sdk" -O2 -Wall -Werror -I "$work" -c "$root/gaps/WitnessTables.c" -o "$work/tables.o"
 xcrun clang -arch arm64 -isysroot "$sdk" -miphoneos-version-min=16.0 -dynamiclib -install_name @loader_path/EncoreGaps16.dylib -L"$sdk/usr/lib/swift" \
-    "$work"/objects/*.o "$work"/{markers,tables}.o "$work"/names/*.o -lswift{Core,Network,UIKit,CoreGraphics,HealthKit,PhotosUI} -lobjc -lc++ -lc++abi -framework Foundation -framework CoreGraphics -framework UIKit -framework SwiftUI -framework JavaScriptCore \
+    "$work"/objects/*.o "$work"/{markers,tables}.o "$work"/names/*.o -lswift{Core,Network,UIKit,CoreGraphics,HealthKit,PhotosUI} -lobjc -lc++ -lc++abi "${frameworks[@]}" \
     "$work/EncoreApps16.tbd" -weak_library "$work/Newer.tbd" -Wl,-dead_strip -Wl,-exported_symbols_list,"$work/exports.txt" -Wl,-alias_list,"$work/aliases.txt" -o "$out"
 python3 "$root/tools/module_names.py" "$out"

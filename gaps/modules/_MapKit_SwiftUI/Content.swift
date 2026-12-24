@@ -15,6 +15,7 @@ public struct EncorePart {
     var tag: AnyHashable?
     var color: UIColor?
     var stroke = StrokeStyle(lineWidth: 1)
+    var titles = Visibility.automatic
 }
 
 public protocol MapContent {
@@ -104,6 +105,7 @@ extension MapContent {
         return EncoreChanged(content: self) { ($0.color, $0.stroke) = (color, style) }
     }
     public func stroke(_ content: some ShapeStyle, lineWidth: CGFloat = 1) -> some MapContent { stroke(content, style: StrokeStyle(lineWidth: lineWidth)) }
+    public func annotationTitles(_ visibility: Visibility) -> some MapContent { EncoreChanged(content: self) { $0.titles = visibility } }
 }
 
 // MARK: - Where a map looks
