@@ -46,7 +46,7 @@ jobs:
           ldid -S out/EncoreInstaller.dylib out/EncoreUIKit16.dylib out/EncoreGaps16.dylib
 
       - name: Check the names of the added functions (gate)
-        run: python3 tools/check_gaps.py out/EncoreGaps16.dylib "$(xcrun --sdk iphoneos --show-sdk-path)"
+        run: python3 tools/check_gaps.py out/EncoreGaps16.dylib "$(xcrun --sdk iphoneos --show-sdk-path)" "$SDK"
 
       - name: Check the arm64e slices (gate)
         run: |
@@ -54,13 +54,13 @@ jobs:
           python3 tools/verify_arm64e.py out/EncoreUIKit16.dylib
 
       - name: Pack
-        run: python3 tools/build_deb.py out packages
+        run: python3 tools/build_deb.py out packages "$(xcrun --sdk iphoneos --show-sdk-path)" "$SDK"
 
       - name: Build the test app and a patcher that accepts it (not in the package)
         run: |
           set -euo pipefail
           APP=test/out/Payload/EncoreCheck.app; mkdir -p "$APP"
-          xcrun -sdk iphoneos swiftc -O -target arm64-apple-ios18.0 -parse-as-library test/EncoreCheck.swift test/PackNames.swift -o "$APP/EncoreCheck"
+          xcrun -sdk iphoneos swiftc -O -target arm64-apple-ios18.0 -parse-as-library test/*.swift -o "$APP/EncoreCheck"
           cp test/Info.plist "$APP/"
           codesign -f -s - --entitlements test/entitlements.plist --generate-entitlement-der "$APP"
           (cd test/out && zip -qr EncoreCheck.ipa Payload && rm -r Payload)

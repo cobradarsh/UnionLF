@@ -1,0 +1,68 @@
+"""Names of Swift functions and types, compared by what they stand for.
+
+The compiler does not give a function that is added to someone else's type the name that it has in Apple's library: it says that it comes
+from an extension. This finds the pairs that differ in this only.
+"""
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MODULES = re.compile(r'\bEncore(?:Views|SwiftUIMissing|Coord)\.')     # EncoreApps16's helper modules, where some of SwiftUI's types are
+
+
+def wanted():
+    """What apps have asked for that neither iOS 16.5 nor EncoreApps16 has."""
+    return (ROOT / 'gaps/wanted.txt').read_text().split()
+
+
+def exported(path):
+    return set(subprocess.check_output(['nm', '-gjU', str(path)], text=True, stderr=subprocess.DEVNULL).split())
+
+
+def in_sdk(sdk, folders=('System/Library/Frameworks', 'usr/lib')):
+    """All Swift names in the SDK's lists."""
+    names = set()
+    for folder in folders:
+        for path in sorted((Path(sdk) / folder).rglob('*.tbd')):
+            if not path.is_symlink():
+                names.update(re.findall(r"_\$s[\w$.]+", path.read_text(errors='replace')))
+    return names
+
+
+def meanings(names):
+    """{name: what it stands for, without where it comes from}"""
+    names = sorted(names)
+    out = subprocess.run(['xcrun', 'swift-demangle', '-compact'], input='\n'.join(names) + '\n', text=True, capture_output=True, check=True).stdout
+    lines = out.split('\n')[:len(names)]
+    if len(lines) != len(names):
+        raise SystemExit('swift-demangle left out names')
+    return {n: re.sub(r'\bEncore(?=[A-Z])', '', MODULES.sub('SwiftUI.', re.sub(r'\(extension in \w+\):', '', t))) for n, t in zip(names, lines)}
+
+
+def pairs(missing, have):
+    """{missing name: a name in `have` for the same thing}"""
+    found = {}
+    for name, meaning in meanings(have).items():
+        found.setdefault(meaning, name)
+    return {n: found[m] for n, m in meanings(missing).items() if m in found}
+
+
+ENCORE = ROOT / 'prebuilt/EncoreApps16.dylib'
+PASSED_ON = ('Network', 'UIKit', 'CoreGraphics', 'HealthKit', 'PhotosUI')       # iOS 16's Swift libraries that EncoreApps16 re-exports
+
+
+def native(sdk):
+    """What those libraries have on iOS 16.5."""
+    return {n for name in PASSED_ON for n in re.findall(r"_\$s[\w$.]+", (Path(sdk) / ('usr/lib/swift/libswift%s.tbd' % name)).read_text())}
+
+
+def encore_names(sdk):
+    """What EncoreApps16 has and iOS 16's own libraries do not."""
+    return {n for n in exported(ENCORE) if re.match(r'_(\$s|swift_allocate(Metadata|WitnessTable)Pack$)', n)} - native(sdk)
+
+
+def encore_aliases(missing):
+    """{missing name: the name that EncoreApps16 has for it}"""
+    have = exported(ENCORE)
+    return pairs({n for n in missing if n.startswith('_$s') and n not in have}, {n for n in have if n.startswith('_$s')})

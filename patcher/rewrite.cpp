@@ -197,9 +197,34 @@ ImportTable encore_parse_imports(const Bytes &d) {
     return t;
 }
 
+// The names in the table that dyld looks things up in. tools/build_deb.py adds some that the symbol table does not have.
+static void trieNames(const Bytes &d, uint64_t start, uint32_t size, std::unordered_set<std::string> &names) {
+    auto number = [&](uint64_t &at) {
+        uint64_t value = 0;
+        for (unsigned shift = 0; shift < 64; shift += 7) { uint8_t b = load<uint8_t>(d, at++); value |= (uint64_t)(b & 0x7f) << shift; if (!(b & 0x80)) break; }
+        return value;
+    };
+    std::vector<std::pair<uint64_t, std::string>> todo;
+    if (size) todo.push_back({0, ""});
+    while (!todo.empty()) {
+        auto [offset, prefix] = std::move(todo.back()); todo.pop_back();
+        if (offset >= size || prefix.size() > 8192) fail("bad table of exported names");
+        uint64_t at = start + offset, length = number(at);
+        if (length) names.insert(prefix);
+        at += length;
+        for (uint8_t n = load<uint8_t>(d, at++); n; n--) {
+            std::string label = cstring(d, at); at += label.size() + 1;
+            uint64_t child = number(at);
+            todo.push_back({child, prefix + label});
+        }
+    }
+}
+
 void encore_read_library(const Bytes &d, std::unordered_set<std::string> &exports, std::vector<std::string> &reexports) {
     eachCommand(d, [&](uint32_t cmd, uint32_t, uint64_t at) {
         if (cmd == LC_REEXPORT) reexports.push_back(cstring(d, at + load<uint32_t>(d, at + 8)));
+        if ((cmd & 0x7fffffff) == 0x22) trieNames(d, load<uint32_t>(d, at + 40), load<uint32_t>(d, at + 44), exports);      // LC_DYLD_INFO
+        if (cmd == 0x80000033) trieNames(d, load<uint32_t>(d, at + 8), load<uint32_t>(d, at + 12), exports);                // LC_DYLD_EXPORTS_TRIE
         if (cmd != LC_SYMBOLS) return;
         uint64_t table = load<uint32_t>(d, at + 8), strings = load<uint32_t>(d, at + 16);
         for (uint32_t i = 0, n = load<uint32_t>(d, at + 12); i < n; i++) {

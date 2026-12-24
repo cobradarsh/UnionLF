@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""What the linker has to know about names: link_names.py <Xcode's iOS SDK> <iOS 16.5 SDK> <folder for the lists> <object files>
+
+exports.txt: what EncoreGaps16 shows to others: only names that Apple's libraries have and iOS 16.5 does not.
+aliases.txt: Apple's names for functions that the compiler named differently (tools/names.py).
+EncoreApps16.tbd: what can be linked from EncoreApps16. What iOS 16's own Swift libraries have too is left out (tools/build_deb.py).
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+import names
+
+# Of these iOS 16 has its own, and encore-patch lets apps use ours.
+REPLACED = ('_swift_getWitnessTable', '_swift_initClassMetadata2')
+
+
+def defined(paths):
+    """Names that the object files offer to others."""
+    lines = subprocess.check_output(['nm', '-gUm', *paths], text=True).splitlines()
+    return {line.split(' external ', 1)[1].split()[-1] for line in lines if ' external ' in line and ' private external ' not in line}
+
+
+def main():
+    xcode, old, folder, *objects = sys.argv[1:]
+    folder = Path(folder)
+    apple, native, mine = names.in_sdk(xcode) | set(names.wanted()), names.in_sdk(old), defined(objects)
+    exports = {n for n in mine if n in apple and n not in native} | {n for n in REPLACED if n in mine}
+    aliases = names.pairs({n for n in apple - native - mine if n.startswith('_$s')}, {n for n in mine - apple if n.startswith('_$s')})
+    (folder / 'exports.txt').write_text(''.join(n + '\n' for n in sorted(exports | set(aliases))))
+    (folder / 'aliases.txt').write_text(''.join('%s %s\n' % (have, new) for new, have in sorted(aliases.items())))
+    linkable = names.encore_names(old) | set(names.encore_aliases(apple - native - mine - set(aliases)))
+    (folder / 'EncoreApps16.tbd').write_text(
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '@loader_path/EncoreApps16.dylib'\nexports:\n"
+        "  - targets: [ arm64-ios ]\n    symbols: [ %s ]\n...\n" % ', '.join("'%s'" % n for n in sorted(linkable)))
+    print('%d names in the objects, %d of them Apple\'s, %d more renamed' % (len(mine), len(exports), len(aliases)))
+
+
+if __name__ == '__main__':
+    main()

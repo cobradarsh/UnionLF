@@ -97,6 +97,7 @@ struct Empty: View {
 struct Screen: View {
     @State private var counter = Counter()
     @State private var plain = 0
+    @State private var picker = false
 
     var body: some View {
         let _ = Seen.body("owner", counter.value)
@@ -108,6 +109,7 @@ struct Screen: View {
         } actions: {
             Button("Add one") { counter.value += 1 }.buttonStyle(.borderedProminent)
             Empty()
+            Pickers(open: $picker)
         }
         .environment(counter)
         .sensoryFeedback(.success, trigger: counter.value)
@@ -125,6 +127,7 @@ struct Screen: View {
         report("screen shown on iOS \(UIDevice.current.systemVersion), libraries: \(images.filter { $0.hasPrefix("Encore") || $0.contains("ellekit") }.joined(separator: ", "))")
         checkFunctions()
         checkPackNames(report)
+        AddedCheck(report: report).picker()
         await pause(0.5); plain += 1; await pause(0.5); verdict("a plain change")
         counter.value += 1; await pause(0.5); verdict("one change")
         for _ in 1...20 { counter.value += 1; await pause(0.02) }
@@ -135,6 +138,10 @@ struct Screen: View {
         await pause(0.5); verdict("a change off the main thread")
         await pause(1.5); verdict("at rest")
         takePicture()
+        picker = true; await pause(1.5)
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        report((window?.rootViewController?.presentedViewController == nil ? "FAIL" : "ok  ") + " the photo picker opens")
+        picker = false; await pause(1)
         report("finished")
     }
 }

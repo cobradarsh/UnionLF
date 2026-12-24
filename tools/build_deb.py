@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Pack Encore Lite for RootHide.
 
-  build_deb.py <folder with the built programs> <output folder>
+  build_deb.py <folder with the built programs> <output folder> <Xcode's iOS SDK> <iOS 16.5 SDK>
 
 The built folder has encore-patch, EncoreInstaller.dylib, EncoreUIKit16.dylib and EncoreGaps16.dylib (.github/workflows/build.yml).
 Everything in prebuilt/ is a file of the official package dev.px86.encore-lite 0.2.0 (iphoneos-arm64), unchanged:
-tools/upstream.sha256. Needs ldid, because EncoreApps16 is changed here in two places and has to be signed again.
+tools/upstream.sha256. Needs ldid, because EncoreApps16 is changed here (compat_library) and has to be signed again.
 """
 import hashlib
 import io
@@ -18,6 +18,9 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
+
+import exports
+import names
 
 ROOT = Path(__file__).resolve().parent.parent
 TIME = 1798070400      # fixed, so the same inputs give the same package
@@ -53,14 +56,23 @@ def passing_on(data, library):
     return data[:16] + struct.pack('<II', count + 1, size + len(new)) + data[24:at] + new + data[at + len(new):]
 
 
-def compat_library(work):
-    """EncoreApps16, looking for ElleKit next to itself: RootHide has no /var/jb (encore-patch puts a link there). It also passes on
-    the functions of EncoreGaps16, which encore-patch puts there too."""
+def compat_library(built, work, xcode, old):
+    """EncoreApps16, looking for ElleKit next to itself: RootHide has no /var/jb (encore-patch puts a link there).
+
+    It also passes on EncoreGaps16, which encore-patch puts there too. What that has, and what the libraries of iOS 16 that EncoreApps16
+    passes on have, is taken out of its own table of names, because dyld looks there first: its copies of iOS 16's types cannot be given to
+    iOS 16's functions. Types that it has under a name of its own get Apple's name as well."""
     data = (ROOT / 'prebuilt/EncoreApps16.dylib').read_bytes()
     if data.count(OLD) != 1:
         raise SystemExit('EncoreApps16 names ElleKit %d times, expected once' % data.count(OLD))
+    data = passing_on(data.replace(OLD, NEW.ljust(len(OLD), b'\0')), GAPS)
+    ours, native = names.exported(built / 'EncoreGaps16.dylib'), names.native(old)
+    aliases = names.encore_aliases((names.in_sdk(xcode) | set(names.wanted())) - names.in_sdk(old) - ours)
+    table = exports.read(data)
+    print('EncoreApps16: %d names, %d hidden for EncoreGaps16, %d for iOS 16, %d added'
+          % (len(table), len(ours & set(table)), len(native & set(table)), len(aliases)), *sorted(aliases), sep='\n  + ')
     out = work / 'EncoreApps16.dylib'
-    out.write_bytes(passing_on(data.replace(OLD, NEW.ljust(len(OLD), b'\0')), GAPS))
+    out.write_bytes(exports.adjusted(data, ours | native, aliases))
     subprocess.run(['ldid', '-S', '-IEncoreApps16', str(out)], check=True)
     return out.read_bytes()
 
@@ -70,10 +82,10 @@ def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
 
-def components(built, work):
+def components(built, work, xcode, old):
     pre = ROOT / 'prebuilt'
     files = {'usr/lib/encore-lite/' + n: (pre / n).read_bytes() for n in LIBRARIES}
-    files['usr/lib/encore-lite/EncoreApps16.dylib'] = compat_library(work)
+    files['usr/lib/encore-lite/EncoreApps16.dylib'] = compat_library(built, work, xcode, old)
     files['usr/lib/encore-lite/EncoreGaps16.dylib'] = (built / 'EncoreGaps16.dylib').read_bytes()
     files.update({
         'usr/bin/encore-patch': (built / 'encore-patch').read_bytes(),
@@ -121,12 +133,12 @@ def archive(files):
 
 
 def main():
-    built, out = Path(sys.argv[1]), Path(sys.argv[2])
+    built, out, xcode, old = map(Path, sys.argv[1:])
     if not shutil.which('ldid'):
         raise SystemExit('ldid is needed')
     check_upstream()
     with tempfile.TemporaryDirectory() as folder:
-        files = components(built, Path(folder))
+        files = components(built, Path(folder), xcode, old)
     control = (ROOT / 'package/control').read_text()
     size = sum(len(d) for d, _ in files.values()) // 1024
     meta = {'control': ((control.rstrip('\n') + '\nInstalled-Size: %d\n' % size).encode(), 0o644),
