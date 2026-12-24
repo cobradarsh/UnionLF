@@ -26,6 +26,18 @@ struct ExampleTip: Tip {
     }
 }
 
+/// Types that write only what they have to: the protocols do the rest.
+struct PlainTip: Tip { var title: Text { Text("Plain") } }
+private struct PlainTransition: Transition { func body(content: Content, phase: TransitionPhase) -> some View { content } }
+private struct PlainKey: TransactionKey { static var defaultValue: Int { 3 } }
+private final class PlainExecutor: TaskExecutor { func enqueue(_ job: consuming ExecutorJob) {} }
+private struct PlainAnimation: CustomAnimation {
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+        let merges = shouldMerge(previous: .default, value: value, time: time, context: &context)
+        return velocity(value: value, time: time, context: context) == nil && !merges && time < 0.2 ? value.scaled(by: time / 0.2) : nil
+    }
+}
+
 @_silgen_name("exceptionsWork") private func exceptionsWork() -> Int32
 
 private func bytes(_ hexadecimal: String) -> Data {
@@ -64,6 +76,7 @@ struct AddedCheck {
         await step("tips") { try await tips() }
         await step("animation values") { animationValues() }
         await step("keyframes") { keyframes() }
+        await step("defaults") { defaults() }
         await step("authentication state") {
             let state = LAContext().domainState
             check("authentication state", state.companion.availableCompanionTypes.isEmpty && state.stateHash == state.biometry.stateHash)
@@ -176,6 +189,19 @@ struct AddedCheck {
         check("tip's state", tip.status == .pending && !tip.shouldDisplay && ExampleTip.ready, tip.status)
         tip.invalidate(reason: .actionPerformed)
         for await shown in tip.shouldDisplayUpdates { check("tip that is not shown", !shown); break }
+    }
+
+    /// What the protocols do by themselves.
+    @MainActor func defaults() {
+        func words(_ tip: some Tip) -> String { "\(tip.id) \(tip.message == nil) \(tip.image == nil) \(tip.actions.count) \(tip.rules.count) \(tip.options.count)" }
+        func moves<T: Transition>(_ transition: T) -> Bool { T.properties.hasMotion }
+        func equal<K: TransactionKey>(_ key: K.Type, _ first: K.Value, _ second: K.Value) -> Bool { K._valuesEqual(first, second) }
+        func use(_ executor: some TaskExecutor) { _ = executor.asUnownedTaskExecutor() }
+        check("a plain tip", words(PlainTip()) == "PlainTip true true 0 0 0", words(PlainTip()))
+        check("a plain transition", moves(PlainTransition()))
+        check("a plain key", equal(PlainKey.self, 1, 1) && !equal(PlainKey.self, 1, 2))
+        check("a plain animation", Animation(PlainAnimation()) != .default, Animation(PlainAnimation()))
+        use(PlainExecutor()); check("a plain executor", true)
     }
 
     func keyframes() {

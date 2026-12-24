@@ -18,6 +18,18 @@ private func report(_ line: String) {
     try? text.write(to: .documentsDirectory.appending(path: "report.txt"), atomically: true, encoding: .utf8)
 }
 
+/// A step that keeps the main thread busy for ever is ended, so that the others get their turn at the next start.
+private let missed = Mutex(0)
+@MainActor private func watch() {
+    Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in missed.withLock { $0 = 0 } }
+    Thread.detachNewThread {
+        while true {
+            Thread.sleep(forTimeInterval: 1)
+            if missed.withLock({ $0 += 1; return $0 }) > 8 { report("FAIL it hangs"); abort() }
+        }
+    }
+}
+
 /// The steps that were begun, in earlier starts too.
 @MainActor enum Steps {
     private static let file = URL.documentsDirectory.appending(path: "steps.txt")
@@ -139,6 +151,7 @@ struct Screen: View {
     }
 
     private func check() async {
+        watch()
         let images = (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { URL(filePath: String(cString: $0)).lastPathComponent } }
         report("screen shown on iOS \(UIDevice.current.systemVersion), libraries: \(images.filter { $0.hasPrefix("Encore") || $0.contains("ellekit") }.joined(separator: ", "))")
         if Steps.begin("shapes") { checkFunctions() }

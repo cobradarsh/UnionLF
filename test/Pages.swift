@@ -245,11 +245,16 @@ struct Touches: UIGestureRecognizerRepresentable {
         (Page.seen["touched x"], Page.seen["touched y"]) = (place.x, place.y)
     }
 }
+/// Writes only what it has to.
+struct Silent: UIGestureRecognizerRepresentable {
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer { UILongPressGestureRecognizer() }
+}
 struct GesturesPage: View {
     var body: some View {
         NavigationStack {
             VStack {
                 Text("Touch me").frame(width: 200, height: 100).background(.yellow).gesture(Touches())
+                Text("Hold me").gesture(Silent())
                 ScrollView { Rectangle().fill(.blue).frame(width: 40, height: 40).offset(x: -30) }.frame(width: 120, height: 60).border(.red).scrollClipDisabled()
             }
             .navigationTitle("Not to be seen").toolbarVisibility(.hidden, for: .navigationBar)
@@ -355,6 +360,6 @@ struct MapPage: View {
 
 struct TipsPage: View {
     var body: some View {
-        VStack { TipView(ExampleTip()).tipViewStyle(.miniTip); Text("Nothing above").popoverTip(ExampleTip()) }
+        VStack { TipView(ExampleTip()).tipViewStyle(.miniTip); TipView(PlainTip()); Text("Nothing above").popoverTip(ExampleTip()) }
     }
 }

@@ -40,7 +40,7 @@ def meanings(names):
     if len(lines) != len(names):
         raise SystemExit('swift-demangle left out names')
     def plain(text):
-        text = re.sub(r'\(extension in \w+\):|\bdispatch thunk of ', '', text)        # a method and its thunk are called alike
+        text = re.sub(r'\(extension in \w+\):|\bdispatch thunk of ', '', text)        # pairs() tells them apart
         for module, apple in MODULES.items():
             text = module.sub(apple, text)
         return re.sub(r'\bEncore(?=_)|\bEnc(?:ore)?(?=[A-Z])', '', text)
@@ -48,11 +48,16 @@ def meanings(names):
 
 
 def pairs(missing, have):
-    """{missing name: a name in `have` for the same thing}"""
-    found = {}
+    """{missing name: a name in `have` for the same thing}
+
+    A call through a type's table (a dispatch thunk) never stands for the function itself: what a protocol does by itself would call itself
+    for ever. The function does stand for the call where there is none, because a type has no table here or iOS 16's protocol lacks the entry.
+    """
+    found, thunk = {}, lambda name: name.endswith(('Tj', 'TjTu'))
     for name, meaning in meanings(have).items():
-        found.setdefault(meaning, name)
-    return {n: found[m] for n, m in meanings(missing).items() if m in found}
+        found.setdefault((meaning, thunk(name)), name)
+    there = {n: found.get((m, thunk(n))) or thunk(n) and found.get((m, False)) for n, m in meanings(missing).items()}
+    return {n: name for n, name in there.items() if name}
 
 
 def doubles(mine, apple, old):
