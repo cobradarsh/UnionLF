@@ -1,4 +1,5 @@
-// Numbers that apps look up by name.
+// Numbers and texts that apps look up by name.
+#include <CoreFoundation/CoreFoundation.h>
 #include <stdint.h>
 
 #define NUMBER(variable, name, value) extern const uint32_t variable __asm__(name); __attribute__((used)) const uint32_t variable = value;
@@ -10,3 +11,28 @@ NUMBER(continuousAndOrdered, "_$s8PhotosUI21PHPickerConfigurationV9SelectionO20c
 
 // Calendar.Component.isLeapMonth: iOS 16 tells about the leap month whenever it is asked for the month (2).
 NUMBER(isLeapMonth, "_$s10Foundation8CalendarV9ComponentO11isLeapMonthyA2EmFWC", 2)
+
+// Texts. Nothing in iOS 16 answers to them: it knows no such notification, camera, kind of health data, menu or picture.
+#define TEXT(name, value) extern const CFStringRef name; __attribute__((used)) const CFStringRef name = CFSTR(value);
+#define SAME(name) TEXT(name, #name)
+SAME(AVAudioApplicationInputMuteStateChangeNotification)
+SAME(AVAudioApplicationMuteStateKey)
+SAME(AVCaptureDeviceTypeExternal)
+SAME(HKQuantityTypeIdentifierCyclingCadence)
+SAME(HKQuantityTypeIdentifierCyclingFunctionalThresholdPower)
+SAME(HKQuantityTypeIdentifierCyclingPower)
+SAME(HKQuantityTypeIdentifierCyclingSpeed)
+SAME(HKQuantityTypeIdentifierDistanceCrossCountrySkiing)
+SAME(HKQuantityTypeIdentifierDistancePaddleSports)
+SAME(HKQuantityTypeIdentifierDistanceRowing)
+SAME(HKQuantityTypeIdentifierDistanceSkatingSports)
+SAME(HKQuantityTypeIdentifierEstimatedWorkoutEffortScore)
+SAME(HKQuantityTypeIdentifierPhysicalEffort)
+SAME(HKQuantityTypeIdentifierTimeInDaylight)
+SAME(HKQuantityTypeIdentifierWorkoutEffortScore)
+SAME(NSDeviceCertificationiPhonePerformanceGaming)
+SAME(kCGImageAuxiliaryDataInfoColorSpace)
+SAME(kCGImageAuxiliaryDataTypeISOGainMap)
+TEXT(UIMenuAutoFill, "com.apple.menu.autofill")
+TEXT(UITextContentTypeCreditCardName, "cc-name")
+TEXT(UITextItemTagAttributeName, "UITextItemTag")

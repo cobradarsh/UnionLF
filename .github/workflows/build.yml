@@ -81,7 +81,7 @@ jobs:
 
   # For the audit only: what Apple added after iOS 16.5, by name.
   names:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

@@ -45,7 +45,7 @@ compile() {     # <module> <module name in its symbols> <sources and options>
 }
 
 start TypeNames type_names
-for name in Constants Runtime; do
+for name in Constants Exceptions JavaScript Runtime; do
     start $name xcrun clang -target arm64-apple-ios16.0 -isysroot "$sdk" -O2 -Wall -Werror -c "$root/gaps/$name.c" -o "$work/objects/$name.o"
 done
 # stubs: what the modules need to know of EncoreApps16's own modules. Nothing of it goes into the library.
@@ -78,6 +78,6 @@ xcrun clang -target arm64-apple-ios16.0 -c "$work/markers.s" -o "$work/markers.o
 python3 "$root/tools/link_names.py" "$xcode" "$sdk" "$work" "$work"/objects/*.o "$work"/names/TypeNames.o
 xcrun clang -target arm64-apple-ios16.0 -isysroot "$sdk" -O2 -Wall -Werror -I "$work" -c "$root/gaps/WitnessTables.c" -o "$work/tables.o"
 xcrun clang -arch arm64 -isysroot "$sdk" -miphoneos-version-min=16.0 -dynamiclib -install_name @loader_path/EncoreGaps16.dylib -L"$sdk/usr/lib/swift" \
-    "$work"/objects/*.o "$work"/{markers,tables}.o "$work"/names/*.o -lswift{Core,Network,UIKit,CoreGraphics,HealthKit,PhotosUI} -lobjc -lc++ -framework Foundation -framework CoreGraphics -framework UIKit -framework SwiftUI \
+    "$work"/objects/*.o "$work"/{markers,tables}.o "$work"/names/*.o -lswift{Core,Network,UIKit,CoreGraphics,HealthKit,PhotosUI} -lobjc -lc++ -framework Foundation -framework CoreGraphics -framework UIKit -framework SwiftUI -framework JavaScriptCore \
     "$work/EncoreApps16.tbd" -weak_library "$work/Newer.tbd" -Wl,-dead_strip -Wl,-exported_symbols_list,"$work/exports.txt" -Wl,-alias_list,"$work/aliases.txt" -o "$out"
 python3 "$root/tools/module_names.py" "$out"

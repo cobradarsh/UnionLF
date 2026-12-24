@@ -8,6 +8,7 @@ import re
 import struct
 import subprocess
 import sys
+from pathlib import Path
 
 
 def segments(data):
@@ -28,26 +29,28 @@ def main():
     if data[:4] != b'\xcf\xfa\xed\xfe':
         raise SystemExit('not a library for one kind of processor')
     parts, names = segments(data), []
+    folders = {folder.name.split('+')[0] for folder in (Path(__file__).resolve().parent.parent / 'gaps/modules').iterdir()}
 
     def place(address):
         return next(at + address - start for start, size, at in parts if start <= address < start + size)
 
     for line in subprocess.check_output(['nm', path], text=True).splitlines():
-        match = re.fullmatch(r'([0-9a-f]+) \w _\$s\d+(Encore\w+)MXM', line)
-        if not match or match[2] == 'EncoreGaps16':
+        match = re.fullmatch(r'([0-9a-f]+) \w (_\$s\d+Encore\w+MXM)', line)
+        if not match or match[2] == '_$s12EncoreGaps16MXM':
             continue
         described = int(match[1], 16)
         flags, _, distance = struct.unpack_from('<IIi', data, place(described))
-        name = match[2].encode() + b'\0'
         at = place(described + 8 + distance)
-        if flags & 0x1f != 0 or data[at:at + len(name)] != name:
-            raise SystemExit('%s is not described as expected' % match[2])
-        data[at:at + len(name)] = name[len('Encore'):].ljust(len(name), b'\0')
-        names.append(match[2])
-    if not names:
-        raise SystemExit('no modules found')
+        name = bytes(data[at:data.index(b'\0', at)]).decode()
+        new = name[len('Encore'):]
+        if flags & 0x1f != 0 or not name.startswith('Encore') or new not in folders:
+            raise SystemExit('%s is not described as expected: %s' % (match[2], name))
+        data[at:at + len(name)] = new.encode().ljust(len(name), b'\0')
+        names.append(new)
+    if set(names) != folders:
+        raise SystemExit('not renamed: %s' % ', '.join(sorted(folders - set(names))))
     open(path, 'wb').write(data)
-    print('%d modules renamed:' % len(names), *sorted(n[len('Encore'):] for n in names))
+    print('%d modules renamed:' % len(names), *sorted(names))
 
 
 if __name__ == '__main__':
