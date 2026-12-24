@@ -114,6 +114,12 @@ struct Parts<each Part: View>: View {
     var body: some View { if on { HStack { TupleView((repeat each parts)) } } }
 }
 
+// The name of a class in Objective-C. UIKit asks for it whenever a view controller gets its view: in the Claude app that was one whose
+// type has a view with a pack in it.
+final class Keeper<T>: NSObject {}
+@inline(never) @_optimize(none) func className<T>(_ type: T.Type) -> String { NSStringFromClass(Keeper<T>.self) }
+struct Holder<T> { var value: T }
+
 @MainActor func checkPackNames(_ report: (String) -> Void) {
     var passed = 0, total = 0
     func expect(_ label: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
@@ -170,6 +176,14 @@ struct Parts<each Part: View>: View {
     expect("class without fields, others", plain(Double.self, String.self).count() == 2 && plain().count() == 0 && plain(Int.self) is PlainCursor<Int>)
     expect("fixed layout", places(Fixed<Int, String>()) == "3 4 five" && places(Fixed<Bool>()) == "3 4 five", places(Fixed<Int, String>()))
     expect("fixed layout, sometimes Copyable", places(Sometimes<Int>()) == "3 4 five", places(Sometimes<Int>()))
+    let made = "$SwiftEmergencyPlaceholderClassName"
+    expect("class name, ordinary", className((Int, [String], any Hashable).self).hasPrefix("_TtGC11EncoreCheck6KeeperT"), className((Int, [String], any Hashable).self))
+    expect("class name, pack", className(Box<Int, String>.self).hasPrefix(made) && className(Box<Int>.self) != className(Box<String>.self), className(Box<Int, String>.self))
+    expect("class name, pack within", className((Int, Holder<Holder<Tup<Int>>?>).self).hasPrefix(made) && className(((Need<Int>) -> Void).self).hasPrefix(made))
+    expect("class name, nested in a pack type", className(PackOuter<Int>.Inner<Int>.self).hasPrefix(made))
+    expect("class name, any P<X>", className(Holder<any Collection<Int>>.self).hasPrefix(made), className(Holder<any Collection<Int>>.self))
+    let screen = UIHostingController(rootView: HStack { Text("a"); Parts(Text("b"), Color.red) })
+    expect("view controller with a pack", screen.view != nil && "\(screen)".contains(made), "\(screen)")
     mirror("fields <Int, String>", 1, "a")
     mirror("fields <Double>", 2.0)
     report("\(passed == total ? "ok  " : "FAIL") packs: \(passed) of \(total)")
