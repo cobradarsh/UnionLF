@@ -1,16 +1,8 @@
 // EncoreGaps16: functions of iOS 17 and 18 that EncoreApps16 does not have. An app that calls one of those gets a stand-in that returns
-// nothing: it crashes where it needs a value, or takes a wrong turn. EncoreApps16 passes these on (tools/build_deb.py), each under the
-// name apps ask for; tools/check_gaps.py compares the names with Apple's SDK. Types that iOS 16 lacks come from EncoreApps16.
+// nothing, and crashes if it needed a value. EncoreApps16 passes these on (tools/build_deb.py), each under the name apps ask for;
+// tools/check_gaps.py compares the names with Apple's SDK. Types that iOS 16 lacks come from EncoreApps16.
 import SwiftUI
 import UIKit
-
-// MARK: - Date
-
-@_silgen_name("$s10Foundation4DateV2geoiySbAC_ACtFZ")
-public func isNotBefore(_ a: Date, _ b: Date) -> Bool { a.timeIntervalSinceReferenceDate >= b.timeIntervalSinceReferenceDate }
-
-@_silgen_name("$s10Foundation4DateV2leoiySbAC_ACtFZ")
-public func isNotAfter(_ a: Date, _ b: Date) -> Bool { a.timeIntervalSinceReferenceDate <= b.timeIntervalSinceReferenceDate }
 
 // MARK: - UIShape
 
@@ -26,12 +18,12 @@ extension UIShape {
     public static var encoreRect: UIShape { @_silgen_name("$s5UIKit7UIShapeV4rectACvgZ") get { shape("rectShape") } }
     public static var encoreCapsule: UIShape { @_silgen_name("$s5UIKit7UIShapeV7capsuleACvgZ") get { shape("capsuleShape") } }
 
-    @_silgen_name("$s5UIKit7UIShapeV4rect12cornerRadius0D5Curve13maskedCornersAC12CoreGraphics7CGFloatV_So08UICornerF0OSo12UIRectCornerVtFZ")
+    @_silgen_name("$s5UIKit7UIShapeV4rect12cornerRadius0D5Curve13maskedCornersAC12CoreGraphics7CGFloatV_So08UICornerF0VSo12UIRectCornerVtFZ")
     public static func encoreRounded(cornerRadius: CGFloat, cornerCurve: UICornerCurve, maskedCorners: UIRectCorner) -> UIShape {
         shape("rectShape", ["cornerRadius": cornerRadius])
     }
 
-    @_silgen_name("$s5UIKit7UIShapeV9fixedRect_12cornerRadius0E5Curve13maskedCornersACSo6CGRectV_12CoreGraphics7CGFloatVSo08UICornerG0OSo12UIRectCornerVtFZ")
+    @_silgen_name("$s5UIKit7UIShapeV9fixedRect_12cornerRadius0E5Curve13maskedCornersACSo6CGRectV_12CoreGraphics7CGFloatVSo08UICornerG0VSo12UIRectCornerVtFZ")
     public static func encoreFixed(_ rect: CGRect, cornerRadius: CGFloat, cornerCurve: UICornerCurve, maskedCorners: UIRectCorner) -> UIShape {
         shape("rectShape", ["fixedRect": NSValue(cgRect: rect), "cornerRadius": cornerRadius])
     }

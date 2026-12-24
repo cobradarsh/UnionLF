@@ -15,7 +15,7 @@ What differs from the original:
 - Views that have properties of their own follow `@Observable` values (`uikit/Observation.h`). With the original they keep their old
   content on iOS 16.5, for example a loading screen.
 - `EncoreGaps16` (`gaps/`) adds functions of iOS 17 and 18 for which the original only has a stand-in that returns nothing, for example
-  comparing two dates with `>=`, `UIShape.capsule` and `ContentUnavailableView` with a title and a symbol. `EncoreApps16` passes them on.
+  `UIShape.capsule` and `ContentUnavailableView` with a title and a symbol. `EncoreApps16` passes them on.
 - Every program and library of an adapted app is signed again, also those that need no other change: an adapted app cannot load a file
   that still has the App Store's signature.
 

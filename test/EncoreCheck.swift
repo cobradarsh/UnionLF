@@ -82,8 +82,6 @@ struct Empty: View {
     }
 }
 @MainActor private func checkFunctions() {
-    let now = Date(), later = now.addingTimeInterval(1)
-    report((later >= now && now >= now && !(now >= later) && now <= later && now <= now && !(later <= now) ? "ok  " : "FAIL") + " dates compare")
     let shapes: [UIShape] = [.rect, .capsule, .circle, .rect(cornerRadius: 8), .fixedRect(CGRect(x: 1, y: 2, width: 3, height: 4), cornerRadius: 5),
                              .path(UIBezierPath()), .capsule.inset(by: 2), .capsule.inset(by: UIEdgeInsets(top: 3, left: -8, bottom: 3, right: -8))]
     let button = UIButton(type: .system)

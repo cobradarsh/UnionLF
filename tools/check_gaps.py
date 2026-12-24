@@ -23,7 +23,7 @@ def exported(path):
 def main():
     ours, official = exported(sys.argv[1]), exported(ROOT / 'prebuilt/EncoreApps16.dylib')
     apple = set()
-    for name in ('SwiftUI', 'SwiftUICore', 'UIKit', 'Foundation', '_Translation_SwiftUI'):
+    for name in ('SwiftUI', 'SwiftUICore', 'UIKit', '_Translation_SwiftUI'):
         text = (Path(sys.argv[2]) / ('System/Library/Frameworks/%s.framework/%s.tbd' % (name, name))).read_text()
         apple.update(re.findall(r'_\$s\w+', text))
     wanted = re.findall(r'@_silgen_name\("([^"]+)"\)', (ROOT / 'gaps/Functions.swift').read_text())
