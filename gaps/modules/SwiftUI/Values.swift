@@ -126,9 +126,9 @@ public struct MeshGradient: ShapeStyle, View, Equatable, @unchecked Sendable {
             return Color(uiColor: UIColor { traits in
                 var sum = [CGFloat](repeating: 0, count: 4)
                 for part in parts {
-                    var c = [CGFloat](repeating: 0, count: 4)
-                    part.resolvedColor(with: traits).getRed(&c[0], green: &c[1], blue: &c[2], alpha: &c[3])
-                    for i in 0..<4 { sum[i] += c[i] / CGFloat(parts.count) }
+                    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+                    part.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+                    for (i, value) in [red, green, blue, alpha].enumerated() { sum[i] += value / CGFloat(parts.count) }
                 }
                 return UIColor(red: sum[0], green: sum[1], blue: sum[2], alpha: sum[3])
             })

@@ -61,8 +61,10 @@ module() {      # <folder>
     compile "Encore_$1" "$1" "$root/gaps/modules/$1"/*.swift -emit-module -emit-module-path "$work/Encore_$1.swiftmodule" -emit-object -o "$work/objects/$1.o" \
         ${extra[@]+"${extra[@]}"}
 }
-module Symbols      # first: others use it
-for name in $(ls "$root/gaps/modules" | grep -vx Symbols); do start "$name" module "$name"; done
+first=(Foundation Symbols)       # others use these
+for name in "${first[@]}"; do start "$name" module "$name"; done
+finish
+for name in $(ls "$root/gaps/modules"); do [ -e "$work/objects/$name.o" ] || start "$name" module "$name"; done
 finish
 
 # The objects name every Swift library of Xcode's SDK to have it linked. Nothing uses those that iOS 16 does not have.

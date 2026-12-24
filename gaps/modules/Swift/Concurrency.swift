@@ -65,8 +65,10 @@ extension UnownedSerialExecutor {
     public init<E: SerialExecutor>(complexEquality executor: __shared E) { self.init(ordinary: executor) }
 }
 
+private func following<Iterator: AsyncIteratorProtocol>(_ iterator: inout Iterator) async throws -> Iterator.Element? { try await iterator.next() }
+private func same<Failure: Error>(_ error: any Error, as type: Failure.Type) -> Failure { error as! Failure }
 extension AsyncDropFirstSequence.Iterator {
     public mutating func next(isolation actor: isolated (any Actor)?) async throws(AsyncDropFirstSequence<Base>.Failure) -> Base.Element? {
-        do { return try await next() } catch { throw error as! AsyncDropFirstSequence<Base>.Failure }
+        do { return try await following(&self) } catch { throw same(error, as: AsyncDropFirstSequence<Base>.Failure.self) }
     }
 }

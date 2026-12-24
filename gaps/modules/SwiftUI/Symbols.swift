@@ -55,5 +55,5 @@ private struct EncoreOnce<Value: Equatable>: ViewModifier {
 }
 
 extension ContentTransition {
-    public static func symbolEffect<T: Encore_Symbols.ContentTransitionSymbolEffect & Encore_Symbols.SymbolEffect>(_ effect: T, options: EncoreOptions = .default) -> ContentTransition { .opacity }
+    public static func symbolEffect<T: Encore_Symbols.ContentTransitionSymbolEffect & Encore_Symbols.SymbolEffect>(_ effect: T, options: EncoreOptions) -> ContentTransition { .opacity }
 }

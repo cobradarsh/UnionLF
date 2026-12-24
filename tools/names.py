@@ -40,7 +40,7 @@ def meanings(names):
     if len(lines) != len(names):
         raise SystemExit('swift-demangle left out names')
     def plain(text):
-        text = re.sub(r'\(extension in \w+\):', '', text)
+        text = re.sub(r'\(extension in \w+\):|\bdispatch thunk of ', '', text)        # a method and its thunk are called alike
         for module, apple in MODULES.items():
             text = module.sub(apple, text)
         return re.sub(r'\bEnc(?:ore)?(?=[A-Z])', '', text)

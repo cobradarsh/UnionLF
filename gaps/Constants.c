@@ -7,3 +7,6 @@
 // reports each choice becomes one that reports the choices when it is closed.
 NUMBER(continuous, "_$s8PhotosUI21PHPickerConfigurationV9SelectionO10continuousyA2EmFWC", 0)
 NUMBER(continuousAndOrdered, "_$s8PhotosUI21PHPickerConfigurationV9SelectionO20continuousAndOrderedyA2EmFWC", 1)
+
+// Calendar.Component.isLeapMonth: iOS 16 tells about the leap month whenever it is asked for the month (2).
+NUMBER(isLeapMonth, "_$s10Foundation8CalendarV9ComponentO11isLeapMonthyA2EmFWC", 2)
