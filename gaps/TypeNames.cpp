@@ -8,6 +8,7 @@
 //  * EncoreApps16 hooks libswiftCore's swift_getTypeByMangledName and offers every name to its own small
 //    encore_resolve_type_name, which knows one type of AppIntents. install() puts the one below in its place, and
 //    appIntentsSpecification() keeps that type (the original also misses an argument and would write to address 0).
+//  * install() also starts EncoreApps16's own support for instantiating such types (Encore's packs.cpp), see there.
 //  * swift_getWitnessTable copies packs of witness tables that a caller has on its stack.
 //  * ElleKit is the copy next to this library.
 //
@@ -869,13 +870,18 @@ int resolveTypeName(size_t request, const char *name, size_t len, const void *co
 
 // ------------------------------------------------------------------------------------------------- installation
 
-// encore_resolve_type_name of EncoreApps16. It is not exported, but the library's symbol table names it.
-void *officialReader() {
-  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
-    const char *path = _dyld_get_image_name(i), *leaf = path ? strrchr(path, '/') : nullptr;
-    if (!leaf || strcmp(leaf, "/EncoreApps16.dylib")) continue;
-    auto header = (const mach_header_64 *)_dyld_get_image_header(i);
-    auto slide = _dyld_get_image_vmaddr_slide(i);
+// Parts of EncoreApps16 that it does not export, but its symbol table names them.
+struct Official {
+  void *reader = nullptr, *generic = nullptr, *originalGeneric = nullptr;
+  Official() {
+    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+      const char *path = _dyld_get_image_name(i), *leaf = path ? strrchr(path, '/') : nullptr;
+      if (!leaf || strcmp(leaf, "/EncoreApps16.dylib")) continue;
+      search((const mach_header_64 *)_dyld_get_image_header(i), _dyld_get_image_vmaddr_slide(i));
+      break;
+    }
+  }
+  void search(const mach_header_64 *header, intptr_t slide) {
     const symtab_command *table = nullptr;
     const segment_command_64 *linkedit = nullptr;
     auto at = (const char *)(header + 1);
@@ -884,28 +890,46 @@ void *officialReader() {
       auto segment = (const segment_command_64 *)at;
       if (segment->cmd == LC_SEGMENT_64 && !strcmp(segment->segname, SEG_LINKEDIT)) linkedit = segment;
     }
-    if (!table || !linkedit) return nullptr;
+    if (!table || !linkedit) return;
     auto base = (const char *)(linkedit->vmaddr + slide - linkedit->fileoff);
     auto symbols = (const nlist_64 *)(base + table->symoff);
-    for (uint32_t s = 0; s < table->nsyms; s++)
-      if ((symbols[s].n_type & (N_STAB | N_TYPE)) == N_SECT &&
-          !strcmp(base + table->stroff + symbols[s].n_un.n_strx, "_encore_resolve_type_name"))
-        return (void *)(symbols[s].n_value + slide);
+    for (uint32_t s = 0; s < table->nsyms; s++) {
+      if ((symbols[s].n_type & (N_STAB | N_TYPE)) != N_SECT) continue;
+      const char *name = base + table->stroff + symbols[s].n_un.n_strx;
+      auto address = (void *)(symbols[s].n_value + slide);
+      if (!strcmp(name, "_encore_resolve_type_name")) reader = address;
+      else if (strncmp(name, "__ZN12_GLOBAL__N_1", 18)) continue;      // those of packs.cpp are in an anonymous namespace
+      else if (strstr(name, "24hookedGetGenericMetadataE")) generic = address;
+      else if (strstr(name, "26originalGetGenericMetadataE")) originalGeneric = address;
+    }
   }
+};
+
+// swift_getGenericMetadata is only a few instructions that end in a branch to the function itself, which the runtime's own
+// callers use directly: on an A11 just the branch, from the A12 on first a check of the third argument (`mov x16, x2`).
+void *behindEntry(void *entry) {
+  auto code = (const uint32_t *)entry;
+  if (!code || (code[0] != 0xaa0203f0 && (code[0] & 0xfc000000) != 0x14000000)) return entry;
+  for (int i = 0; i < 12; i++)
+    if ((code[i] & 0xfc000000) == 0x14000000) return (void *)(code + i + (int32_t(code[i] << 6) >> 6));
   return nullptr;
 }
 
 __attribute__((constructor)) void install() {
   void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD);
-  void *conforms = core ? dlsym(core, "swift_conformsToProtocol") : nullptr, *reader = officialReader();
+  void *conforms = core ? dlsym(core, "swift_conformsToProtocol") : nullptr;
+  void *generic = core ? behindEntry(dlsym(core, "swift_getGenericMetadata")) : nullptr;
   void *ellekit = dlopen("@loader_path/libellekit.dylib", RTLD_LAZY);
   auto hook = ellekit ? (void (*)(void *, void *, void **))dlsym(ellekit, "MSHookFunction") : nullptr;
-  if (!hook || !reader || !conforms) {
-    os_log_error(OS_LOG_DEFAULT, "encore: newer type names stay unresolved (ElleKit %d, EncoreApps16 %d, runtime %d)", !!hook,
-                 !!reader, !!conforms);
+  Official official;
+  if (!hook || !conforms || !generic || !official.reader || !official.generic || !official.originalGeneric) {
+    os_log_error(OS_LOG_DEFAULT, "encore: variadic types stay unresolved (ElleKit %d, runtime %d %d, EncoreApps16 %d %d %d)", !!hook,
+                 !!conforms, !!generic, !!official.reader, !!official.generic, !!official.originalGeneric);
     return;
   }
-  hook(reader, (void *)resolveTypeName, nullptr);
+  // EncoreApps16 would do the first itself, but it only knows ElleKit's place on jailbreaks that change /usr/lib.
+  hook(generic, official.generic, (void **)official.originalGeneric);
+  hook(official.reader, (void *)resolveTypeName, nullptr);
   hook(conforms, (void *)conformsToProtocol, (void **)&originalConformsToProtocol);
 }
 
