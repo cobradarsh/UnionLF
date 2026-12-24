@@ -3,7 +3,7 @@
 name: Build Encore Lite (RootHide)
 on:
   push:
-    branches: [encore-roothide, encore-roothide-next]
+    branches: [encore-roothide]
     paths-ignore: [README.md]
   workflow_dispatch:
 
