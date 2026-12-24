@@ -169,10 +169,13 @@ static NSTimeInterval const kWPHostCheckSeconds = 0.3;
 // keyboard. canBecomeKeyWindow + makeKeyAndVisible makes it key, and WPFocus asks
 // SpringBoard for keyboard focus while the sheet is up (without that the app in front
 // keeps the keyboard). The clipboard "Paste" buttons stay as a fallback.
-@interface WPSheetWindow : UIWindow
+@interface WPSheetWindow : WPOverlayWindow
 @end
 @implementation WPSheetWindow
 - (BOOL)canBecomeKeyWindow { return YES; }
+#if WM_IN_APP
+- (void)makeKeyAndVisible { [WPFocus noteAppWindow]; [super makeKeyAndVisible]; }   // who gets the keyboard back afterwards
+#endif
 @end
 
 // Ask SpringBoard for keyboard focus on the next run-loop turn, once the sheet window is
@@ -465,12 +468,20 @@ static void WPApplyDark(void) {
 
     UILabel *al = [[UILabel alloc] initWithFrame:CGRectMake(m, y, W-2*m-64, 44)];
     al.text = @"Hold 🪽 on a profile to scroll it for me"; al.font = [UIFont systemFontOfSize:15]; al.numberOfLines = 2;
+#if WM_IN_APP
+    al.text = @"A tap on a reply puts it into the message box";      // (nothing scrolls by itself in here)
+#endif
     [sc addSubview:al];
     UISwitch *auto_ = [[UISwitch alloc] init];
     CGSize sw = auto_.intrinsicContentSize;
     auto_.frame = CGRectMake(W - m - sw.width, y + (44 - sw.height) / 2, sw.width, sw.height);
     auto_.on = s.autoScroll; auto_.onTintColor = WP_ACCENT;
+#if WM_IN_APP
+    auto_.on = [WIApp typesReplies];
+    [auto_ addTarget:self action:@selector(_typesChanged:) forControlEvents:UIControlEventValueChanged];
+#else
     [auto_ addTarget:self action:@selector(_autoScrollChanged:) forControlEvents:UIControlEventValueChanged];
+#endif
     [sc addSubview:auto_]; y += 52;
 
     // The floating bubble: how see-through it is, and whether it is drawn like the icon theme in use. A sample
@@ -498,6 +509,7 @@ static void WPApplyDark(void) {
     [tr addTarget:self action:@selector(_transparencySet:)
         forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [sc addSubview:tr]; y += 80;
+#if !WM_IN_APP                          // no icon themes and no other apps in here
     UILabel *tl = [[UILabel alloc] initWithFrame:CGRectMake(m, y, W-2*m-64, 22)];
     tl.text = @"Match my icon theme"; tl.font = [UIFont systemFontOfSize:15];
     [sc addSubview:tl];
@@ -510,14 +522,22 @@ static void WPApplyDark(void) {
     match.on = s.plusBubbleThemed; match.onTintColor = WP_ACCENT;
     [match addTarget:self action:@selector(_themeMatchChanged:) forControlEvents:UIControlEventValueChanged];
     [sc addSubview:match]; y += 52;
+#endif
     [self _showBubbleSample:(CGFloat)tr.value];
 
+#if WM_IN_APP
+    UILabel *where = [[UILabel alloc] initWithFrame:CGRectMake(m, y, W-2*m, 36)];
+    where.text = [WIApp settingsNote];
+    where.font = [UIFont systemFontOfSize:12]; where.textColor = WP_SUBTEXT; where.numberOfLines = 2;
+    [sc addSubview:where]; y += 44;
+#else
     UIButton *apps = [UIButton buttonWithType:UIButtonTypeSystem];
     apps.frame = CGRectMake(m, y, W-2*m, 40);
     [apps setTitle:@"Choose apps that show the bubble…" forState:UIControlStateNormal];
     apps.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     [apps addTarget:self action:@selector(_pickApps) forControlEvents:UIControlEventTouchUpInside];
     [sc addSubview:apps]; y += 48;
+#endif
 
     sc.contentSize = CGSizeMake(W, y + 20);
 
@@ -558,6 +578,9 @@ static void WPApplyDark(void) {
     [self.navigationController pushViewController:[[WPModelPickerVC alloc] initWithProvider:[self _p]] animated:YES];
 }
 - (void)_autoScrollChanged:(UISwitch *)sw { [[WMSettings shared] setValue:@(sw.on) forSettingKey:@"autoScroll"]; }
+#if WM_IN_APP
+- (void)_typesChanged:(UISwitch *)sw { [WIApp setTypesReplies:sw.on]; }
+#endif
 // The sample bubble, its transparency in words, and which theme (if any) it is drawn like.
 - (void)_showBubbleSample:(CGFloat)transparency {
     _bubbleSample.image = [WPLook bubbleImageOfSize:52 recording:NO];
@@ -1063,7 +1086,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     _appeared = _animatingIn = NO;                   // slides up, and is laid out for its new window
     _lastBounds = CGRectZero;
     _kbHeight = 0;
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:self];
+    UINavigationController *nav = [[WPSheetNav alloc] initWithRootViewController:self];
     nav.view.backgroundColor = UIColor.clearColor;   // the app stays visible behind the sheet
     [nav setNavigationBarHidden:YES animated:NO];    // the sheet draws its own header
     // Same iOS 13+ rule as the bubble: a UIWindow only renders when it belongs to a foreground
@@ -1618,6 +1641,9 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     _status.numberOfLines = 2;
     _status.text = _pending > 0 ? (_busyText ?: @"Writing replies…") : failed ? _failText
                                 : [NSString stringWithFormat:@"%@ · Wingman Plus %@", providerName, kWPVersion];
+#if WM_IN_APP
+    if (_pending == 0 && !failed) _status.text = [NSString stringWithFormat:@"%@ · Wingman %@ in WhatsApp", providerName, kWPVersion];
+#endif
     [_scroll addSubview:_status];
     // While a batch is held back after a tap on a vibe: one tap here and nothing is sent.
     _cancelBtn = [self _makeChip:@"✕  Cancel" size:13];
@@ -1985,6 +2011,10 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
                       over == 1 ? @"One reply is" : [NSString stringWithFormat:@"%lu replies are", (unsigned long)over],
                       (long)cap]
             : @"Tap a reply to copy it. Refine takes one further.";
+#if WM_IN_APP
+        if (!notes && [WIApp typesReplies] && ![WPStyle stayOpen])
+            said = @"Tap a reply: it goes into the message box. Refine takes one further.";
+#endif
         self->_status.text = self->_pending > 0 ? [said stringByAppendingString:@" More are being written…"] : said;
         if (!self->_allReplies) self->_allReplies = [NSMutableArray array];
         // newest batch on top, older replies kept below
@@ -2130,6 +2160,9 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
         // which vibe wrote it: with five to a batch and several batches on the sheet, the cards need telling apart
         NSString *vibe = meta[@"label"], *tag = meta[@"tag"];
         NSMutableString *line = [NSMutableString stringWithString:[_copiedReply isEqualToString:r] ? @"Copied ✓" : @"Tap to copy"];
+#if WM_IN_APP
+        if (!note && [WIApp typesReplies] && ![WPStyle stayOpen]) [line setString:@"Tap to use it"];
+#endif
         if (vibe.length) [line appendFormat:@"  ·  %@", vibe];
         if (tag.length) [line appendFormat:@"  ·  %@", tag];
         UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(14, lineY, tw - (note ? 0 : 84), 16)];
@@ -2215,11 +2248,34 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
         [self _showReplies:_allReplies];
         return;
     }
+#if WM_IN_APP
+    if ([WIApp typesReplies]) {                      // in here it can go where it belongs; it is on the clipboard as well
+        NSString *reply = [txt.text copy];
+        _status.text = @"Into the message box…";
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (![self isUp]) return;                // a second tap on it: done already
+            [self _close];
+            [WIApp typeReply:reply];
+        });
+        return;
+    }
+#endif
     _status.text = @"Copied — paste it in the app.";
     // auto-close so the user lands straight back on the dating app to paste
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{ [self _close]; });
 }
+
+#if WM_IN_APP
+#pragma mark - inside an app
+
+// WhatsApp goes to the background: the sheet closes now, before iOS takes the picture for the app switcher (the replies
+// are private). As on every close they are kept for ten minutes.
++ (void)leftTheApp { [[self _current] _close]; }
+
+// Replies are still on their way, to the sheet that is up or to the one closed last.
++ (BOOL)writing { return [self _current].pending > 0 || gWPLast.pending > 0; }
+#endif
 
 #pragma mark - self-test (Settings in front; nothing is sent to a model)
 

@@ -63,6 +63,10 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 @property (nonatomic, copy) void (^testFrames)(NSArray<UIImage *> *, NSInteger, NSString *);   // live test: the screens, no sheet
 @property (nonatomic, copy) NSString *cover;         // what lies over the app right now (the lock screen, ...), or nil
 @property (nonatomic, weak) UIWindow *toastWindow;   // the hint on screen, if there is one
+#if WM_IN_APP
+@property (nonatomic) CGFloat homeY;                 // where I left it; it sits higher while a keyboard would cover it
+@property (nonatomic) BOOL dragged;                  // a finger is moving it
+#endif
 @end
 
 @implementation WPBubble
@@ -88,11 +92,17 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
         if (CGRectContainsPoint(CGRectInset(screen, -2, -2), p)) { x = p.x; y = p.y; }
     }
 
+#if WM_IN_APP
+    _homeY = y;
+    _window = [[WPOverlayWindow alloc] initWithWindowScene:[WPHost mainScene]];     // only built once there is a scene
+    _window.frame = CGRectMake(x, MIN(y, [self _lowestY]), kBubbleSize, kBubbleSize);
+#else
     _window = [[UIWindow alloc] initWithFrame:CGRectMake(x, y, kBubbleSize, kBubbleSize)];
+#endif
     _window.windowLevel = kBubbleLevel;
     _window.backgroundColor = UIColor.clearColor;
     _window.opaque = NO;
-    _window.rootViewController = [UIViewController new];
+    _window.rootViewController = [WPOverlayRoot new];
     _window.rootViewController.view.backgroundColor = UIColor.clearColor;
 
     _dot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kBubbleSize, kBubbleSize)];
@@ -227,6 +237,9 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     _busy = NO;
     if (first) [_scrollFrames addObject:first];
     _judge = [[WPScrollJudge alloc] initWithFirst:(first ? [WPCapture signatureOf:first] : nil) now:now];
+#if WM_IN_APP
+    if (first) _judge = [[WPScrollJudge alloc] initWithFirst:[WPCapture probeSignature] now:now];    // drawn as every probe is
+#endif
     // In a dating app the bubble scrolls the profile itself; if the app doesn't move, it hands over to you.
     _autoScroll = (_forceAuto || ([WMSettings shared].autoScroll && [WMApps currentKind] == WMAppKindDating))
                   && [WPScroll available];
@@ -239,8 +252,12 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
                           _autoScroll ? @"on" : @"off"]];
     }
     _swiping = NO; _swipes = 0; _autoKept = 0; _misses = 0; _swipeDone = 0;
+#if WM_IN_APP
+    [self _toast:@"Capturing. Scroll through the chat, tap 🪽 to finish."];
+#else
     [self _toast:_autoScroll ? @"Scrolling the profile for you. Tap 🪽 to stop."
                              : @"Capturing — scroll the profile, tap 🪽 to finish."];
+#endif
     [self _updateCount];
     if (_autoScroll) {
         __weak typeof(self) ws = self;
@@ -431,15 +448,18 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     t.font = [UIFont systemFontOfSize:14]; t.textAlignment = NSTextAlignmentCenter;
     t.numberOfLines = 0; t.layer.cornerRadius = 10; t.clipsToBounds = YES;
     t.frame = CGRectMake(40, b.size.height - 160, b.size.width - 80, 44);
+#if WM_IN_APP
+    t.frame = CGRectMake(40, MIN(b.size.height - 160, [WIApp keyboardTop] - 124), b.size.width - 80, 44);   // above the box to type in
+#endif
     _toastRect = t.frame;                                              // the hint, in screen points
     _toastUntil = CFAbsoluteTimeGetCurrent() + kToastSeconds + 0.5;    // a little past its removal
     UIWindowScene *scene = [WPHost mainScene];
-    UIWindow *w = scene ? [[UIWindow alloc] initWithWindowScene:scene] : [[UIWindow alloc] initWithFrame:b];
+    UIWindow *w = scene ? [[WPOverlayWindow alloc] initWithWindowScene:scene] : [[WPOverlayWindow alloc] initWithFrame:b];
     w.frame = t.frame;                    // only as big as the hint: touches beside it go to the app
     t.frame = (CGRect){CGPointZero, t.frame.size};
     w.windowLevel = kBubbleLevel + 1; w.backgroundColor = UIColor.clearColor;
     w.userInteractionEnabled = NO;
-    w.rootViewController = [UIViewController new];
+    w.rootViewController = [WPOverlayRoot new];
     [w.rootViewController.view addSubview:t];
     w.hidden = NO;
     _toastWindow = w;
@@ -450,6 +470,9 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
 #pragma mark - drag
 
 - (void)_pan:(UIPanGestureRecognizer *)pan {
+#if WM_IN_APP
+    _dragged = pan.state == UIGestureRecognizerStateBegan || pan.state == UIGestureRecognizerStateChanged;
+#endif
     CGPoint p = [pan locationInView:_window];
     p = CGPointMake(p.x + _window.frame.origin.x, p.y + _window.frame.origin.y);
     CGRect f = _window.frame;
@@ -470,11 +493,40 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     CGRect f = _window.frame;
     CGFloat x = (CGRectGetMidX(f) < screen.size.width/2) ? 8 : screen.size.width - f.size.width - 8;
     CGFloat y = MAX(60, MIN(f.origin.y, screen.size.height - f.size.height - 80));
+#if WM_IN_APP
+    y = MIN(y, [self _lowestY]);
+    _homeY = y;
+#endif
     [UIView animateWithDuration:0.25 delay:0 usingSpringWithDamping:0.75 initialSpringVelocity:0.5
                         options:0 animations:^{ self.window.frame = CGRectMake(x, y, f.size.width, f.size.height); }
                      completion:^(BOOL d) {
         [[NSUserDefaults standardUserDefaults] setObject:NSStringFromCGPoint(CGPointMake(x,y)) forKey:kPosKey];
     }];
 }
+
+#if WM_IN_APP
+#pragma mark - inside an app: out of the keyboard's way
+
+// Inside an app the keyboard lies above every window, whatever its level (over SpringBoard's it did not): the lowest
+// place that keeps the bubble in sight, above the keyboard and the box to type in.
+- (CGFloat)_lowestY {
+    CGFloat H = [UIScreen mainScreen].bounds.size.height, keys = [WIApp keyboardTop];
+    CGFloat y = keys < H - 1 ? keys - kBubbleSize - 72 : H - kBubbleSize - 80;
+    return MAX(60, y);
+}
+
+// The keyboard came, went or changed its size: up with it, and back to where I left the bubble once there is room.
+- (void)keyboardMoved {
+    if (!_built || _dragged) return;
+    CGRect f = _window.frame, screen = [UIScreen mainScreen].bounds;
+    CGFloat x = MAX(0, MIN(f.origin.x, screen.size.width - kBubbleSize)), y = MIN(_homeY, [self _lowestY]);
+    if (fabs(f.origin.y - y) < 0.5 && fabs(f.origin.x - x) < 0.5) return;
+    CGRect to = CGRectMake(x, y, kBubbleSize, kBubbleSize);
+    [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ self.window.frame = to; } completion:nil];
+}
+
+- (void)sayInApp:(NSString *)words { [self _toast:words]; }
+#endif
 
 @end

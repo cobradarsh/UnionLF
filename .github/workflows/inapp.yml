@@ -1,0 +1,54 @@
+# Builds Wingman as a library that lives inside one app of an iPhone without a jailbreak (inapp/README.md), then tries it
+# in a made-up chat app on the iOS Simulator. Nothing of any other app is in here or in what it makes.
+name: Build Wingman (inside an app)
+on:
+  push:
+    branches: [wingman-inapp]
+    paths:
+      - 'inapp/**'
+      - 'WP*.m'
+      - 'WM*.m'
+      - 'WPlus.h'
+      - 'Wingman.h'
+      - 'stock/Shared/WASettings.m'
+      - 'tests/**'
+      - '.github/workflows/inapp.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest released Xcode on this machine, show the toolchain
+        run: |
+          sw_vers || true
+          NEWEST=$(ls -d /Applications/Xcode_[0-9]*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST/Contents/Developer"; fi
+          xcodebuild -version || true
+
+      - name: Run logic tests
+        run: python3 tests/test_wingman.py
+
+      - name: Build the library and the test app
+        run: bash inapp/build.sh
+
+      - name: Upload the library
+        uses: actions/upload-artifact@v4
+        with:
+          name: wingman-inapp
+          path: |
+            inapp/out/Wingman.dylib
+            inapp/out/dsym
+
+      - name: Try it in the made-up chat app
+        run: bash inapp/test/run.sh
+
+      - name: Upload what the test saw (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wingman-inapp-lab
+          path: inapp/out/lab
+          if-no-files-found: ignore

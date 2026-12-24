@@ -3,3 +3,7 @@ stock/build/
 stock/out/
 stock/gen/
 stock/Wingman.xcodeproj/
+
+# Wingman inside an app: build machine output
+inapp/build/
+inapp/out/

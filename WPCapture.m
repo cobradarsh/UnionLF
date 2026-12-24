@@ -31,6 +31,7 @@ static const CGFloat kWPFrameMaxLongEdge = 1900;
 
 @implementation WPCapture
 
+#if !WM_IN_APP                  // inside an app the picture is drawn from its windows: inapp/WICapture.m
 + (UIImage *)_rawScreen {
     static WPScreenRotFn rotFn; static WPScreenFn plainFn;
     static dispatch_once_t once;
@@ -129,6 +130,7 @@ static const CGFloat kWPFrameMaxLongEdge = 1900;
     @autoreleasepool { sig = [self signatureOf:[self _rawScreen]]; }
     return sig;
 }
+#endif
 
 // A tiny grayscale fingerprint so we can tell when the screen stopped changing
 // (profile reached the bottom, so a swipe no longer moves it).

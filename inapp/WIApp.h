@@ -1,0 +1,58 @@
+/*  WIApp.h — Wingman inside one app: WhatsApp on an iPhone without a jailbreak.
+
+    On a jailbroken iPhone Wingman Plus runs in SpringBoard, above every app, and nothing of it is ever inside one.
+    Without a jailbreak nothing runs there. What can run is a library inside the one app it is for: Watusi's WhatsApp is
+    signed on the PC anyway, so this library goes along in it. The bubble, the sheet, the vibes, the reader and the
+    requests are the tweak's own files, compiled with WM_IN_APP=1. This folder has only what differs:
+
+      WIApp.m      the start; the app's windows, its keyboard and its message box; the log
+      WICapture.m  WPCapture: the picture is drawn from the app's own windows
+      WIHost.m     WPHost, WPFocus, WPScroll, WPSelfTest: what the tweak asks SpringBoard
+      WIStore.m    WAStore: the App Group the Wingman app keeps its settings in (stock/Shared/WASettings.m does the rest)
+
+    A crash in here is a crash of WhatsApp. So nothing of the app is hooked or replaced, nothing starts before the app is
+    on screen, whatever touches the app's views is guarded, and a copy that keeps going down right after its start is held
+    back for one launch (WIBegin).                                                         Adarsh · 2026   */
+
+#import <UIKit/UIKit.h>
+#import <Security/Security.h>
+
+#define WI_BUILD @"1"                // counts the builds for WhatsApp made of one tweak version
+
+// Wingman's windows. One of these is never in a capture, never takes the keyboard (the sheet's does: WPSheetWindow) and
+// has no say about the status bar.
+@interface WIWindow : UIWindow
+@end
+
+// Their root: whatever the app's own page says about turning the phone and the status bar goes.
+@interface WIRootVC : UIViewController
+@end
+
+// The sheet's: the phone does not turn while it is up.
+@interface WINavigationController : UINavigationController
+@end
+
+@interface WIApp : NSObject
++ (UIWindowScene *)scene;                        // the app's, on the phone's own screen; nil while it has none
++ (NSArray<UIWindow *> *)windows;                // the app's visible windows, the lowest first; not Wingman's, not the keyboard's
++ (UIWindow *)mainWindow;                        // the one its pages are in
++ (UIImage *)pictureOfLongEdge:(CGFloat)pixels;  // the screen as the app draws it, that many pixels tall at most
++ (CGFloat)keyboardTop;                          // in points from the top; the screen's height while there is no keyboard
++ (UIView<UITextInput> *)messageBox;             // what a message is typed in, or nil: a page without one
++ (CGFloat)chatEnd;                              // where the chat stops and the box or the keyboard begins, 0 to 1 (1: neither)
+
+// A tap on a reply puts it into the message box (a switch in Settings; on from the start).
++ (BOOL)typesReplies;
++ (void)setTypesReplies:(BOOL)on;
+// Puts it there: in the place of the last one if that is still there untouched, else where the cursor is, so nothing I
+// typed is lost. NO, and a hint that it is on the clipboard, if there is no box or the text did not arrive. Never sends.
++ (BOOL)typeReply:(NSString *)reply;
+
++ (NSString *)settingsNote;                      // where the settings are kept, for the Settings page
++ (void)log:(NSString *)line;                    // Documents/Wingman.log: counts, names and states only, never what is on screen
+@end
+
+// The Keychain's own calls, past whatever the app has put in their place.
+OSStatus WISecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result);
+OSStatus WISecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributes);
+OSStatus WISecItemAdd(CFDictionaryRef attributes, CFTypeRef *result);

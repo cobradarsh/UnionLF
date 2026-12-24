@@ -7,6 +7,14 @@
 
 #import "WAShared.h"
 #import <Security/Security.h>
+#if WM_IN_APP
+// The version inside WhatsApp (inapp/) reads and writes the settings and keys of the Wingman app with this same file.
+// Watusi puts its own calls in the place of the Keychain's in there: these are iOS's.
+#import "WIApp.h"
+#define SecItemCopyMatching WISecItemCopyMatching
+#define SecItemUpdate       WISecItemUpdate
+#define SecItemAdd          WISecItemAdd
+#endif
 
 static NSString *const kWASettingsKey = @"wa.settings";
 
@@ -137,6 +145,9 @@ static BOOL WAVaultWrite(NSDictionary *keys) {
 // YES when the keyboard sees the value too.
 - (BOOL)setValue:(id)value forSettingKey:(NSString *)key {
     if (!key.length) return NO;
+#if WM_IN_APP
+    [self reload];                                // WhatsApp stays open for days: the app may have changed something since
+#endif
     if (_keys && [WAKeyNames() containsObject:key]) {                   // an API key does not go through the settings file
         NSMutableDictionary *keys = [_keys mutableCopy];
         keys[key] = WAStr(value, nil);
@@ -191,7 +202,11 @@ static BOOL WAVaultWrite(NSDictionary *keys) {
     return WAStr([self _chosenModelForProvider:p], def);
 }
 - (BOOL)hasChosenModelForProvider:(WMAPIProvider)p { return [self _chosenModelForProvider:p].length > 0; }
+#if WM_IN_APP
++ (NSString *)keyPlace { return @"in Settings (tap the provider's name at the top)"; }
+#else
 + (NSString *)keyPlace { return @"in the Wingman app, under AI"; }
+#endif
 - (NSString *)claudeModel   { return [self modelForProvider:WMAPIProviderClaude]; }
 - (NSString *)deepseekModel { return [self modelForProvider:WMAPIProviderDeepSeek]; }
 - (NSString *)kimiModel     { return [self modelForProvider:WMAPIProviderKimi]; }
@@ -213,7 +228,15 @@ static BOOL WAVaultWrite(NSDictionary *keys) {
 - (BOOL)autoScroll { return NO; }
 - (NSArray<NSString *> *)manualApps { return @[]; }
 - (NSArray<NSString *> *)hiddenApps { return @[]; }
+#if WM_IN_APP                                     // the bubble and the sheet are the tweak's: so are their settings
+- (CGFloat)plusBubbleOpacity {
+    id v = _prefs[@"plusBubbleOpacity"];
+    return MAX(0.15, MIN(1.0, [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : 1.0));
+}
+- (id)plusValueForKey:(NSString *)key { return key.length ? _prefs[key] : nil; }
+#else
 - (CGFloat)plusBubbleOpacity { return 1.0; }
+#endif
 - (BOOL)plusBubbleThemed { return NO; }
 - (BOOL)bubbleOnRight { return YES; }
 - (CGFloat)bubbleAlpha { return 1.0; }

@@ -1,0 +1,88 @@
+#!/bin/bash
+# Runs ChatLab (a made-up chat app with Wingman's library in it) on the iOS Simulator. Does for it what an app cannot do
+# itself: takes pictures of the screen and puts another app in front for a while. Results in out/lab.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+BID=com.adarsh.whatsapp.lab
+OUT=$PWD/out/lab
+mkdir -p "$OUT"
+
+DEV=$(xcrun simctl list devices available -j | python3 -c '
+import json, re, sys
+d = json.load(sys.stdin)["devices"]
+def version(runtime): return tuple(int(n) for n in re.findall(r"[0-9]+", runtime.rsplit(".", 1)[-1]))
+phones = sorted(((version(rt), dev["name"], dev["udid"]) for rt in d if "iOS" in rt for dev in d[rt]
+                 if dev["name"].startswith("iPhone")), reverse=True)
+best = [p for p in phones if "Pro Max" in p[1]] or [p for p in phones if "Duo" not in p[1] and "Fold" not in p[1]] or phones
+print(best[0][2] if best else "")')
+[ -n "$DEV" ] || { echo "no iPhone simulator on this machine"; xcrun simctl list devices available; exit 1; }
+xcrun simctl list devices available | grep -B40 "$DEV" | grep "^-- " | tail -1
+xcrun simctl list devices available | grep "$DEV"
+
+defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
+xcrun simctl boot "$DEV" || true
+xcrun simctl bootstatus "$DEV" -b | tail -1
+for dom in com.apple.keyboard.ContinuousPath com.apple.keyboard.preferences com.apple.Preferences; do     # the "slide to type" card
+  xcrun simctl spawn "$DEV" defaults write $dom DidShowContinuousPathIntroduction -bool true || true
+  xcrun simctl spawn "$DEV" defaults write $dom DidShowGestureKeyboardIntroduction -bool true || true
+done
+xcrun simctl ui "$DEV" appearance light || true
+
+DATA=""
+lab() {   # name of the results, seconds at most, what to test
+  local name=$1 most=$2 what=$3
+  xcrun simctl terminate "$DEV" "$BID" >/dev/null 2>&1 || true
+  DATA=$(xcrun simctl get_app_container "$DEV" "$BID" data)
+  rm -f "$DATA"/Documents/ask-* "$DATA/Documents/lab.txt"
+  xcrun simctl launch --stderr="$OUT/$name-stderr.txt" "$DEV" "$BID" -lab "$what" || return 1
+  local end=$((SECONDS + most))
+  while [ $SECONDS -lt $end ]; do
+    for f in "$DATA"/Documents/ask-*; do
+      [ -e "$f" ] || continue
+      case "$(basename "$f")" in
+        ask-shot-*) xcrun simctl io "$DEV" screenshot "$OUT/$name-$(basename "$f" | cut -c10-).png" >/dev/null 2>&1; rm -f "$f" ;;
+        ask-away)   xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null; sleep 14
+                    xcrun simctl launch "$DEV" "$BID" >/dev/null; sleep 1; rm -f "$f" ;;
+      esac
+    done
+    grep -q "LAB DONE" "$DATA/Documents/lab.txt" 2>/dev/null && break
+    sleep 0.2
+  done
+  cp "$DATA/Documents/lab.txt" "$OUT/$name.txt" 2>/dev/null || echo "NO OUTPUT" > "$OUT/$name.txt"
+  cp "$DATA/Documents/Wingman.log" "$OUT/$name-wingman.log" 2>/dev/null || true
+  cp "$DATA/Documents/capture.png" "$OUT/$name-capture.png" 2>/dev/null || true
+}
+reports() { ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i "^ChatLab" || true; }
+
+BAD=0
+echo "=== everything, as it is built for the phone ==="
+xcrun simctl install "$DEV" out/sim/ChatLab.app
+lab all 420 all
+cat "$OUT/all.txt"
+grep -q "LAB DONE: .* 0 failed" "$OUT/all.txt" || BAD=1
+echo "--- Wingman's own log"; cat "$OUT/all-wingman.log" 2>/dev/null
+CRASHED=$(reports | head -1)
+if [ -n "$CRASHED" ]; then echo "IT CRASHED: $CRASHED"; cp "$HOME/Library/Logs/DiagnosticReports/$CRASHED" "$OUT/"; BAD=1; fi
+
+echo "=== the start guard: three starts that end at once, then two normal ones ==="
+xcrun simctl uninstall "$DEV" "$BID"; xcrun simctl install "$DEV" out/sim/ChatLab.app
+for i in 1 2 3; do lab "die$i" 20 die; tail -1 "$OUT/die$i.txt"; sleep 1; done
+lab guard1 25 guard; tail -2 "$OUT/guard1.txt"
+lab guard2 25 guard; tail -2 "$OUT/guard2.txt"
+grep -q "bubble: none" "$OUT/guard1.txt" || { echo "FAIL: the fourth start should have been without Wingman"; BAD=1; }
+grep -q "bubble: there" "$OUT/guard2.txt" || { echo "FAIL: the fifth start should have had it again"; BAD=1; }
+grep -h "held back" "$OUT/guard1-wingman.log" || true
+
+echo "=== the model list and one round of replies, every memory access checked ==="
+xcrun simctl uninstall "$DEV" "$BID"; xcrun simctl install "$DEV" out/sim-asan/ChatLab.app
+lab asan 240 models
+cat "$OUT/asan.txt"
+grep -q "LAB DONE: .* 0 failed" "$OUT/asan.txt" || BAD=1
+if grep -q "ERROR: AddressSanitizer" "$OUT/asan-stderr.txt" 2>/dev/null; then echo "MEMORY FAULT:"; grep -A25 "ERROR: AddressSanitizer" "$OUT/asan-stderr.txt" | head -40; BAD=1; fi
+xcrun otool -L out/sim-asan/ChatLab.app/Frameworks/Wingman.dylib | grep -i asan || { echo "NOTE: that build has no address checks"; BAD=1; }
+
+xcrun simctl shutdown "$DEV" || true
+rm -f "$OUT"/die*-wingman.log
+for r in $(reports | head -4); do cp "$HOME/Library/Logs/DiagnosticReports/$r" "$OUT/" || true; done      # three of them are the guard's
+ls -la "$OUT"
+[ $BAD = 0 ] && echo "ALL OF IT PASSED" || { echo "SOMETHING DID NOT PASS"; exit 1; }

@@ -2357,6 +2357,20 @@ check("the Simulator checks the keys, the cursor inside a word and the reader's 
 check("... and that the reader finds the same chat in the smaller pictures",
       ("[self _smallReading:sample full:transcript out:o check:check then:^{" in _stself, "k = MIN(1, 1568 / MAX(w, h));" in _stself), (True, True))
 
+# ───────────────────────── the version that lives inside WhatsApp (inapp/) ─────────────────────────
+_built = re.search(r'SRC="(.*?)"', _read("inapp/build.sh"), re.S).group(1).split()
+_insrc = {n: _read(n) for n in _built}
+check("inside WhatsApp: the tweak's sheet, reader and requests are in it, SpringBoard's side is not",
+      ({"WPSheet.m", "WMOCR.m", "WMAPIClient.m", "WMPrompts.m", "WMModels.m"} <= set(_built),
+       {"Tweak.x", "WPHost.m", "WPFocus.m", "WPScroll.m", "WPSelfTest.m", "WMSettings.m", "stock/Shared/WAStore.m"} & set(_built)), (True, set()))
+check("no block is held weakly anywhere in it (the October crash)",
+      [n for n, s in _insrc.items() if re.search(r"__weak\s+__block|__block\s+__weak|__weak\s+\w[\w ]*\(\s*\^", s)], [])
+check("nothing of the app is hooked or replaced, and no button of the app is ever pressed",
+      ([n for n, s in _insrc.items() if re.search(r"method_setImplementation|method_exchangeImplementations|class_replaceMethod|MSHook", s)],
+       "sendActionsForControlEvents" in _insrc["inapp/WIApp.m"]), ([], False))
+check("a tapped reply waits for the sheet to go, and a search field is no message box",
+      ("[self _close];\n            [WIApp typeReply:reply];" in _insrc["WPSheet.m"], 'rangeOfString:@"search"' in _insrc["inapp/WIApp.m"]), (True, True))
+
 _ver = re.search(r'kWPVersion = @"(.*?)"', _sheet).group(1)
 check("tweak version is the same in control and WPSheet.m", re.search(r"Version: (\S+)", _read("control")).group(1), _ver)
 

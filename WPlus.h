@@ -13,6 +13,19 @@
 
 @class WPSheet;   // defined below; WPBubble references it
 
+// WM_IN_APP=1: the version that lives inside one app of an iPhone without a jailbreak (inapp/README.md). Its windows
+// say so, so that a capture leaves them out and they have no say about the app's status bar and orientation.
+#if WM_IN_APP
+#import "WIApp.h"
+#define WPOverlayWindow WIWindow
+#define WPOverlayRoot   WIRootVC
+#define WPSheetNav      WINavigationController
+#else
+#define WPOverlayWindow UIWindow
+#define WPOverlayRoot   UIViewController
+#define WPSheetNav      UINavigationController
+#endif
+
 // ── host helpers (frontmost app, installed-app list, clipboard) ──
 @interface WPHost : NSObject
 + (NSString *)frontmostBundleID;                 // the app currently in front, or nil

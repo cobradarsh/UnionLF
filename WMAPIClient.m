@@ -5,6 +5,9 @@
     Settings, or if the phone couldn't read the chat.                 */
 
 #import "Wingman.h"
+#if WM_IN_APP
+#import "WPlus.h"      // WPSelfTest: the in-app version's log
+#endif
 
 // Claude reads best at <=1568 px on the long edge / ~1.15 MP and shrinks anything bigger
 // server-side anyway, so a 3x Retina screenshot (~3 MP) only costs upload time on mobile data.
@@ -220,6 +223,10 @@ static void WMLogClaudeCall(NSDictionary *body, NSDictionary *res, NSInteger cod
         res[@"stop_reason"] ?: @"-", u[@"input_tokens"] ?: @"-", u[@"cache_read_input_tokens"] ?: @"-",
         u[@"output_tokens"] ?: @"-", tools[@"web_search_requests"] ?: @"0", (unsigned long)textChars,
         [types componentsJoinedByString:@","], error];
+#if WM_IN_APP
+    (void)lines;
+    [WPSelfTest note:[@"claude: " stringByAppendingString:line]];      // an app cannot write there: its own log has it
+#else
     @synchronized ([WMAPIClient class]) {
         if (!lines) lines = [NSMutableArray array];
         [lines addObject:line];
@@ -229,6 +236,7 @@ static void WMLogClaudeCall(NSDictionary *body, NSDictionary *res, NSInteger cod
                                                        encoding:NSUTF8StringEncoding error:nil];
         } @catch (__unused id e) {}
     }
+#endif
 }
 
 // Where Phone Convo's searches should look: my city from Settings, plus the phone's region and time zone.

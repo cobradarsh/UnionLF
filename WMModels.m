@@ -102,55 +102,47 @@ static NSMutableDictionary *gCache;       // "provider|key" -> @{ "at": date, "m
         return;
     }
 
-    // Claude: follow pages (newest first), at most 5 pages of 100
-    __block void (^page)(NSString *, NSInteger);
-    __weak __block void (^weakPage)(NSString *, NSInteger);
-    page = ^(NSString *afterID, NSInteger n) {
-        // Only plain scalar params here. The lifecycle filter is an array param
-        // ("lifecycle[]"), and getting that spelling wrong makes the whole call
-        // fail, so we skip it and filter on each model's own lifecycle below.
-        NSString *u = @"https://api.anthropic.com/v1/models?limit=100";
-        if (afterID.length)
-            u = [u stringByAppendingFormat:@"&after_id=%@",
-                 [afterID stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet]];
-        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:u]];
-        [req setValue:key           forHTTPHeaderField:@"x-api-key"];
-        [req setValue:@"2023-06-01" forHTTPHeaderField:@"anthropic-version"];
-        req.timeoutInterval = 20;
-        [[WMPrivateSession() dataTaskWithRequest:req
-          completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
-            if (err) { finish(err); return; }
-            id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-            NSHTTPURLResponse *h = (NSHTTPURLResponse *)resp;
-            if (h.statusCode != 200) { finish([self _errorFor:h json:json name:name]); return; }
-            NSArray *arr = [json isKindOfClass:[NSDictionary class]] ? json[@"data"] : nil;
-            if ([arr isKindOfClass:[NSArray class]])
-                for (NSDictionary *m in arr) {
-                    if (![m isKindOfClass:[NSDictionary class]] || ![m[@"id"] isKindOfClass:[NSString class]]) continue;
-                    NSString *nm = [m[@"display_name"] isKindOfClass:[NSString class]] && [m[@"display_name"] length]
-                                   ? m[@"display_name"] : m[@"id"];
-                    NSString *life = [m[@"lifecycle"] isKindOfClass:[NSString class]] ? m[@"lifecycle"] : @"active";
-                    if ([life isEqualToString:@"retired"]) continue;      // can't be called
-                    [all addObject:@{ @"id": m[@"id"], @"name": nm, @"lifecycle": life }];
-                }
-            BOOL isDict = [json isKindOfClass:[NSDictionary class]];
-            BOOL more = isDict && [json[@"has_more"] isEqual:@YES];
-            NSString *last = (isDict && [json[@"last_id"] isKindOfClass:[NSString class]]) ? json[@"last_id"] : nil;
-            void (^next)(NSString *, NSInteger) = weakPage;
-            if (more && last.length && n < 5 && next) next(last, n + 1);
-            else finish(all.count ? nil : [self _err:@"Claude returned no models for this key."]);
-        }] resume];
-    };
-    weakPage = page;
-    page(nil, 1);
-    // keep the recursive block alive until the chain finishes
-    static NSMutableSet *live;
-    static dispatch_once_t o2;
-    dispatch_once(&o2, ^{ live = [NSMutableSet set]; });
-    void (^holder)(NSString *, NSInteger) = page;
-    [live addObject:holder];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(120 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{ [live removeObject:holder]; });
+    [self _claudePage:1 after:nil key:key into:all finish:finish];
+}
+
+// Claude's list, page by page (newest first, at most 5 pages of 100). Each answer asks for the page after it: a method
+// that calls itself. Up to 1.0.105 this was a block that held itself weakly, and inside WhatsApp the app went down in
+// exactly that spot when the first answer came (crash report of 27 October 2026: objc_loadWeakRetained, called from here).
++ (void)_claudePage:(NSInteger)n after:(NSString *)afterID key:(NSString *)key
+               into:(NSMutableArray *)all finish:(void (^)(NSError *))finish {
+    // Only plain scalar params here. The lifecycle filter is an array param
+    // ("lifecycle[]"), and getting that spelling wrong makes the whole call
+    // fail, so we skip it and filter on each model's own lifecycle below.
+    NSString *u = @"https://api.anthropic.com/v1/models?limit=100";
+    if (afterID.length)
+        u = [u stringByAppendingFormat:@"&after_id=%@",
+             [afterID stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet]];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:u]];
+    [req setValue:key           forHTTPHeaderField:@"x-api-key"];
+    [req setValue:@"2023-06-01" forHTTPHeaderField:@"anthropic-version"];
+    req.timeoutInterval = 20;
+    [[WMPrivateSession() dataTaskWithRequest:req
+      completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        if (err) { finish(err); return; }
+        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSHTTPURLResponse *h = (NSHTTPURLResponse *)resp;
+        if (h.statusCode != 200) { finish([self _errorFor:h json:json name:@"Claude"]); return; }
+        NSArray *arr = [json isKindOfClass:[NSDictionary class]] ? json[@"data"] : nil;
+        if ([arr isKindOfClass:[NSArray class]])
+            for (NSDictionary *m in arr) {
+                if (![m isKindOfClass:[NSDictionary class]] || ![m[@"id"] isKindOfClass:[NSString class]]) continue;
+                NSString *nm = [m[@"display_name"] isKindOfClass:[NSString class]] && [m[@"display_name"] length]
+                               ? m[@"display_name"] : m[@"id"];
+                NSString *life = [m[@"lifecycle"] isKindOfClass:[NSString class]] ? m[@"lifecycle"] : @"active";
+                if ([life isEqualToString:@"retired"]) continue;      // can't be called
+                [all addObject:@{ @"id": m[@"id"], @"name": nm, @"lifecycle": life }];
+            }
+        BOOL isDict = [json isKindOfClass:[NSDictionary class]];
+        BOOL more = isDict && [json[@"has_more"] isEqual:@YES];
+        NSString *last = (isDict && [json[@"last_id"] isKindOfClass:[NSString class]]) ? json[@"last_id"] : nil;
+        if (more && last.length && n < 5) [self _claudePage:n + 1 after:last key:key into:all finish:finish];
+        else finish(all.count ? nil : [self _err:@"Claude returned no models for this key."]);
+    }] resume];
 }
 
 @end
