@@ -25,6 +25,7 @@ private final class EncoreBarView: UIView {
     var hidesTitle = false
     var keepsBar: Bool?
     private weak var item: UINavigationItem?
+    private weak var blank: EncoreNoTitle?              // only the one that this view has put there may go: another setting has a view of its own
     private var watch: [NSKeyValueObservation] = []
 
     override func didMoveToWindow() {
@@ -53,17 +54,23 @@ private final class EncoreBarView: UIView {
     private func change() {
         guard let item else { return }
         if hidesTitle {
-            if item.titleView == nil { item.titleView = EncoreNoTitle() }           // a view of the app's own stays
-        } else if item.titleView is EncoreNoTitle {
+            guard item.titleView == nil else { return limit(item) }                 // a view of the app's own stays
+            let view = EncoreNoTitle()
+            blank = view
+            item.titleView = view
+        } else if let blank, item.titleView === blank {
             item.titleView = nil
         }
+        limit(item)
+    }
+    private func limit(_ item: UINavigationItem) {
         if let keepsBar, let search = item.searchController, search.hidesNavigationBarDuringPresentation == keepsBar {
             search.hidesNavigationBarDuringPresentation = !keepsBar
         }
     }
     func leave() {
         watch = []
-        if hidesTitle, item?.titleView is EncoreNoTitle { item?.titleView = nil }
+        if let blank, item?.titleView === blank { item?.titleView = nil }
         item = nil
     }
 

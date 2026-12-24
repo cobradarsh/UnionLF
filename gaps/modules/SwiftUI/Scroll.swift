@@ -159,7 +159,11 @@ private struct EncoreScrollDriver: UIViewRepresentable {
     func updateUIView(_ view: EncoreScrollFinder, context: Context) {
         let next = position, state = context.coordinator, animation = context.transaction.animation, reader = reader, anchor = anchor
         view.touched = { if !position.user { var now = position; now.go(ScrollPosition()); (now.user, now.request, now.anchor) = (true, position.request, position.anchor); position = now } }
-        guard !next.user, next.isSet, next != state.done else { view.move = nil; return }
+        guard !next.user, next.isSet, next != state.done else {
+            view.move = { [weak view] in _ = view?.scrollView() }           // nowhere to go, but it has to notice when the user moves it
+            view.later()
+            return
+        }
         view.move = { [weak view] in
             guard let view, view.window != nil, let scroll = view.scrollView() else { return }
             let first = state.done == nil

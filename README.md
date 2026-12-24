@@ -17,11 +17,13 @@ What differs from the original:
 - `EncoreGaps16` (`gaps/`) adds functions of iOS 17 and 18 that the original lacks or has only as an empty shell, and `EncoreApps16`
   passes them on. [gaps/README.md](gaps/README.md) says how, and what is only similar to iOS 18.
 - Web sign-ins that end at an https address of the app work (`signin/`). iOS 16 can only return to an app through a scheme.
-- Types with a variable number of parameters are recognised in the apps' own files (`patcher/variadic.cpp`).
+- Types with a variable number of parameters are recognised in the apps' own files (`patcher/variadic.cpp`). iOS 16 also misreads their
+  headers and cannot spell their names for Objective-C; both ended the Claude app once somebody was signed in (`gaps/TypeNames.cpp`).
 - Every program and library of an adapted app is signed again, also those that need no other change: an adapted app cannot load a file
   that still has the App Store's signature.
 
-Brave, Claude, ChatGPT and Grok (December 2026) open with it. What they do after signing in has not been tested.
+Brave, Claude, ChatGPT and Grok (December 2026) open with it, Claude also with an account. What the other two do after signing in has not
+been tested.
 
 `prebuilt/` and most of `data/` are files of the official package, unchanged (`tools/upstream.sha256`); their source is in the original
 repository.

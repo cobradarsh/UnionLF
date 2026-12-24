@@ -189,7 +189,7 @@ struct RowsPage: View {
             Page.seen["letter it is told"] = position.viewID(type: String.self).flatMap { letters.firstIndex(of: $0) }.map { Double($0) } ?? -1
             await drag(views[2], by: CGSize(width: -150, height: 0), seconds: 0.15, rests: false)
             await rest(0.6); Page.seen["pages turned"] = Double(views[2].contentOffset.x / max(views[2].bounds.width, 1))
-            Page.seen["finished"] = 1
+            Page.seen["came to the end"] = 1
         }
     }
 }
