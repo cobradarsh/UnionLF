@@ -17,7 +17,7 @@ TYPES = ('$s7SwiftUI15LiftHoverEffectVMa', '$s7SwiftUI15LiftHoverEffectVMn', '$s
 
 
 # Of these iOS 16 has its own, and encore-patch lets apps use ours.
-REPLACED = ('_swift_getWitnessTable',)
+REPLACED = ('_swift_getWitnessTable', '_swift_initClassMetadata2')
 
 
 def exported(path):

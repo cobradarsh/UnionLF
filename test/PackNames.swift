@@ -76,6 +76,29 @@ struct NestedInPack: HasX { typealias X = PackOuter<Int, String>.Inner<Bool>? }
 @inline(never) @_optimize(none) func nestedInPack<each T, U>(_: U.Type, _ t: repeat (each T).Type) -> PackOuter<repeat each T>.Inner<U>.Type {
     PackOuter<repeat each T>.Inner<U>.self
 }
+// Classes: methods and overrides of iOS 16's are found by their place in a table. The first is like a query of the Claude app's database.
+class Cursor<Element> { func next() -> Element? { nil }; func count() -> Int { -1 }; final func both() -> String { "\(count()) \(next().map { "\($0)" } ?? "end")" } }
+final class PackCursor<each T>: Cursor<(repeat each T)> {
+    let values: (repeat each T)
+    init(_ values: repeat each T) { self.values = (repeat each values) }
+    override func next() -> (repeat each T)? { (repeat each values) }
+    override func count() -> Int { var n = 0; for _ in repeat (each T).self { n += 1 }; return n }
+}
+class PackClass<each T> {
+    let lists: (repeat [each T]); var tag = 5
+    init(_ values: repeat each T) { lists = (repeat [each values]) }
+    func title() -> String { "class" }
+    func sizes() -> [Int] { var all: [Int] = []; for list in repeat each lists { all.append(list.count) }; return all }
+}
+class PackSub<Z, each T>: PackClass<repeat each T> {
+    var last: Z
+    init(_ last: Z, _ values: repeat each T) { self.last = last; super.init(repeat each values) }
+    override func title() -> String { "sub of " + super.title() }
+    func extra() -> String { "\(last) \(tag)" }
+}
+@inline(never) @_optimize(none) func cursor<each T>(_ values: repeat each T) -> Cursor<(repeat each T)> { PackCursor(repeat each values) }
+@inline(never) @_optimize(none) func sub<Z, each T>(_ last: Z, _ values: repeat each T) -> PackSub<Z, repeat each T> { PackSub(last, repeat each values) }
+@inline(never) @_optimize(none) func title<each T>(_ object: PackClass<repeat each T>) -> String { "\(object.title()) \(object.sizes())" }
 struct Fields<each T> {
     var all: Box<repeat each T>? = nil
     var count: Int = 7
@@ -140,6 +163,11 @@ struct Parts<each Part: View>: View {
     expect("hashable by a cast", (Tup(all: (1, "a")) as Any as? AnyHashable) == (Tup(all: (1, "a")) as Any as? AnyHashable))
     expect("not hashable", (Tup(all: (1, Failure())) as Any as? AnyHashable) == nil)
     expect("nested in a pack type", got(NestedInPack.self) == opt(nestedInPack(Bool.self, Int.self, String.self)))
+    expect("class with overrides", cursor(1, "a").both() == "2 (1, \"a\")", cursor(1, "a").both())
+    expect("class with overrides, others", cursor(true).both() == "1 true" && cursor("b", 2, 3).count() == 3, cursor(true).both())
+    expect("class with methods", title(PackClass(1, "a")) == "class [1, 1]", title(PackClass(1, "a")))
+    expect("class with both", title(sub("z", 1, 2.0, true)) == "sub of class [1, 1, 1]" && sub("z", 1).extra() == "z 5", title(sub("z", 1, 2.0, true)))
+    expect("class by a cast", (sub(1, "a") as Any) is PackSub<Int, String> && !((sub(1, "a") as Any) is PackSub<Int, Int>))
     mirror("fields <Int, String>", 1, "a")
     mirror("fields <Double>", 2.0)
     report("\(passed == total ? "ok  " : "FAIL") packs: \(passed) of \(total)")

@@ -203,7 +203,7 @@ static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
     RewriteSettings s; s.compatPath = kCompatName.UTF8String;
     s.catalog = readLines([data stringByAppendingPathComponent:@"catalog.tsv"], false);
     s.forced = readLines([data stringByAppendingPathComponent:@"forced.txt"], true);
-    s.forced.insert("_swift_getWitnessTable");              // iOS 16 has it, but not for variadic types (gaps/TypeNames.cpp)
+    for (auto name : {"_swift_getWitnessTable", "_swift_initClassMetadata2"}) s.forced.insert(name);     // iOS 16 has them, but not for variadic types (gaps/TypeNames.cpp)
     s.splitOverlaySymbols = readLines([data stringByAppendingPathComponent:@"split-overlays.txt"], true);
     encore_read_library(readFile(compatLibrary), s.compatExports, s.reexportedLibraries);
     encore_read_library(readFile([compatLibrary.stringByDeletingLastPathComponent stringByAppendingPathComponent:kGaps]), s.compatExports, s.reexportedLibraries);

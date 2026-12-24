@@ -11,6 +11,7 @@
 //  * install() also starts EncoreApps16's own support for instantiating such types (Encore's packs.cpp), see there.
 //  * getOpaqueTypeMetadata() finds the types behind `some P` in a variadic context.
 //  * swift_getWitnessTable copies packs of witness tables that a caller has on its stack.
+//  * swift_initClassMetadata2 finds the methods of a variadic class.
 //  * ElleKit is the copy next to this library.
 //
 // EncoreApps16 offers a name first, and again (systemFailed) after the system runtime failed on it: iOS 16 rejects a
@@ -966,15 +967,19 @@ __attribute__((constructor)) void install() {
 
 } // namespace
 
+// Two functions of the runtime that apps call themselves. encore-patch lets them call these instead of the system's.
+static void *systemRuntime(const char *name) {
+  return dlsym(dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD), name);
+}
+
 // iOS 16 keeps the arguments of a conditional conformance as it gets them. Since Swift 5.9 one can be a pack of witness
-// tables on the caller's stack, which the runtime has to copy. encore-patch lets apps call this instead of the system's.
+// tables on the caller's stack, which the runtime has to copy.
 extern "C" __attribute__((visibility("default"))) const WitnessTable *
 encoreGetWitnessTable(const ProtocolConformanceDescriptor *conformance, const Metadata *type, const void *const *arguments)
     __asm__("_swift_getWitnessTable");
 const WitnessTable *encoreGetWitnessTable(const ProtocolConformanceDescriptor *conformance, const Metadata *type,
                                           const void *const *arguments) {
-  static auto original = (decltype(&encoreGetWitnessTable))dlsym(
-      dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD), "swift_getWitnessTable");
+  static auto original = (decltype(&encoreGetWitnessTable))systemRuntime("swift_getWitnessTable");
   if (!conformance || !type || !arguments) return original(conformance, type, arguments);
   auto requirements = conformance->getConditionalRequirements();
   bool copies = false;
@@ -997,4 +1002,44 @@ const WitnessTable *encoreGetWitnessTable(const ProtocolConformanceDescriptor *c
     kept.push_back(argument);
   }
   return original(conformance, type, kept.data());
+}
+
+// The last step of making a generic class. iOS 16 looks for a class's tables of methods and overrides right behind the generic
+// requirements, where a variadic class has the shapes of its packs. It leaves the methods out if they are said to be static;
+// this puts them in, as initClassVTable and copySuperclassMetadataToSubclass of the current runtime do. (A class that is not
+// variadic but inherits from one would need the same.)
+__attribute__((visibility("default"))) SWIFT_CC(swift) MetadataDependency
+encoreInitClassMetadata(ClassMetadata *type, ClassLayoutFlags flags, size_t fields, const TypeLayout *const *fieldTypes, size_t *fieldOffsets)
+    __asm__("_swift_initClassMetadata2");
+SWIFT_CC(swift) MetadataDependency encoreInitClassMetadata(ClassMetadata *type, ClassLayoutFlags flags, size_t fields,
+                                                           const TypeLayout *const *fieldTypes, size_t *fieldOffsets) {
+  static auto original = (decltype(&encoreInitClassMetadata))systemRuntime("swift_initClassMetadata2");
+  const ClassDescriptor *description = type->getDescription();
+  if (!description->isGeneric() || !description->getGenericContextHeader().Flags.getIntValue() || hasStaticVTable(flags))
+    return original(type, flags, fields, fieldTypes, fieldOffsets);
+  auto noMethods = ClassLayoutFlags(uintptr_t(flags) | uintptr_t(ClassLayoutFlags::HasStaticVTable));
+  MetadataDependency dependency = original(type, noMethods, fields, fieldTypes, fieldOffsets);
+  if (dependency) return dependency;          // the runtime calls again when that type is ready
+
+  auto words = reinterpret_cast<const void **>(type);
+  auto inherited = reinterpret_cast<const void *const *>(type->Superclass);
+  for (auto ancestor = type->Superclass; ancestor && ancestor->isTypeMetadata(); ancestor = ancestor->Superclass) {
+    const ClassDescriptor *from = ancestor->getDescription();
+    if (!from->hasVTable()) continue;
+    size_t at = from->getVTableDescriptor()->getVTableOffset(from);
+    memcpy(words + at, inherited + at, from->getVTableDescriptor()->VTableSize * sizeof(void *));
+  }
+  if (description->hasVTable()) {
+    size_t at = description->getVTableDescriptor()->getVTableOffset(description);
+    for (const auto &method : description->getMethodDescriptors()) words[at++] = method.getImpl();
+  }
+  if (description->hasOverrideTable()) {
+    for (const auto &entry : description->getMethodOverrideDescriptors()) {
+      auto owner = cast_or_null<ClassDescriptor>(entry.Class.get());
+      const MethodDescriptor *method = entry.Method.get();
+      if (!owner || !method) continue;        // not on this iOS
+      words[owner->getVTableDescriptor()->getVTableOffset(owner) + (method - owner->getMethodDescriptors().data())] = entry.getImpl();
+    }
+  }
+  return dependency;
 }
