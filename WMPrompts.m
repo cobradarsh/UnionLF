@@ -175,6 +175,10 @@ static NSString *WMForCount(NSString *text, NSInteger n) {
     gWMRefineHow = on ? how : WMRefineNone;
 }
 
+#if WM_IN_APP
+static BOOL gWMLeftOut;                 // the pictures of the next request have places the app keeps out of pictures
++ (void)setLeftOut:(BOOL)some { gWMLeftOut = some; }
+#endif
 + (void)setShown:(NSArray<NSString *> *)replies {
     NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
     NSMutableArray<NSString *> *keep = [NSMutableArray array];
@@ -2210,6 +2214,12 @@ static NSString *const kWMAlreadyTold =
                              "an old message again.\n\n"];
         }
     }
+#if WM_IN_APP
+    if (gWMLeftOut && hasImages)
+        [p appendString:@"NOT IN THE PICTURES: a grey area with a crossed-out eye is something the app keeps out of pictures, "
+                         "mostly a photo. You don't know what it shows: don't describe it, don't guess at it and don't mention "
+                         "the grey area. Work from everything else that can be read or seen.\n\n"];
+#endif
     if (context.length > 0) {
         [p appendFormat:@"MY CONTEXT: \"%@\"\n\n", context];
     }

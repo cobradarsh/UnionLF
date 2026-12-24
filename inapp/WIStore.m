@@ -1,8 +1,8 @@
-/*  WIStore.m — WAStore inside WhatsApp: the App Group the Wingman app keeps its settings in.
+/*  WIStore.m — WAStore inside another app: the App Group the Wingman app keeps its settings in.
 
     The Wingman app and its keyboard share an App Group: the settings are one dictionary in its preferences, the API keys
     one Keychain item (stock/Shared/WASettings.m, which this version compiles too). Everything signed on this PC with the
-    same certificate may open the same five groups, WhatsApp included, so the key typed into the Wingman app serves here.
+    same certificate may open the same five groups, so the key typed into the Wingman app serves here.
 
     Which of the five it is, is not written down anywhere: it is the one with Wingman's settings in it. The others belong
     to other apps and only ever get that one question. Without any, the settings stay in this app's own preferences.

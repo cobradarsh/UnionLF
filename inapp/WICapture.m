@@ -26,6 +26,7 @@ static CGFloat const kWIProbeLongEdge = 240;      // a fingerprint is 24 x 48: f
     UIImage *shot = nil;
     @autoreleasepool { shot = [WIApp pictureOfLongEdge:kWIFrameLongEdge]; }
     [WMOCR noteKeyboardTop:end forFrame:shot];
+    if (shot && [WIApp leftOutOf:@[ shot ]]) [WIApp log:@"picture: the app keeps a part of this page out of pictures; left out"];
     return shot;
 }
 

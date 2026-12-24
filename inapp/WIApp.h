@@ -18,7 +18,7 @@
 #import <UIKit/UIKit.h>
 #import <Security/Security.h>
 
-#define WI_BUILD @"3"                // counts the builds made of one tweak version
+#define WI_BUILD @"4"                // counts the builds made of one tweak version
 
 // Wingman's windows. One of these is never in a capture, never takes the keyboard (the sheet's does: WPSheetWindow) and
 // has no say about the status bar.
@@ -37,7 +37,8 @@
 + (UIWindowScene *)scene;                        // the app's, on the phone's own screen; nil while it has none
 + (NSArray<UIWindow *> *)windows;                // the app's visible windows, the lowest first; not Wingman's, not the keyboard's
 + (UIWindow *)mainWindow;                        // the one its pages are in
-+ (UIImage *)pictureOfLongEdge:(CGFloat)pixels;  // the screen as the app draws it, that many pixels tall at most
++ (UIImage *)pictureOfLongEdge:(CGFloat)pixels;  // the screen as the app draws it, that many pixels tall at most, without ...
++ (BOOL)leftOutOf:(NSArray<UIImage *> *)pictures;  // ... what the app keeps out of screenshots: whether one of these has such a place
 + (CGFloat)keyboardTop;                          // in points from the top; the screen's height while there is no keyboard
 + (UIView<UITextInput> *)messageBox;             // what a message is typed in, or nil: a page without one
 + (CGFloat)chatEnd;                              // where the chat stops and the box or the keyboard begins, 0 to 1 (1: neither)

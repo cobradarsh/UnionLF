@@ -1,8 +1,12 @@
 # Wingman inside one app
 
 Wingman Plus runs in SpringBoard and needs a jailbreak. On an iPhone without one, code can only run inside an app. This
-folder builds the same bubble, sheet, vibes and reader as a library for **WhatsApp**, to go into a copy of WhatsApp that
-is signed on the PC anyway (a sideloaded one, such as Watusi's). It shows in that app only.
+folder builds the same bubble, sheet, vibes and reader as a library for **one app**, to go into a copy of it that is signed
+on the PC. It shows in that app only. The first was WhatsApp (a sideloaded copy, such as Watusi's); since build 3 nothing in
+it is WhatsApp's own: the library finds the message box and the list by what they are, and takes the kind of app from its ID.
+
+Signing an app again makes it a changed copy. Some apps check for that, and some forbid it in their terms: then this is not
+the way, and the keyboard of the Wingman app (`stock/`) is.
 
 ## What is different from the tweak
 
@@ -15,6 +19,7 @@ is signed on the PC anyway (a sideloaded one, such as Watusi's). It shows in tha
 | Settings in the tweak's own file | The Wingman app's settings and keys, through the App Group both are signed with (`WIStore.m`) |
 | Hold and scroll: a new screen is told by comparing pictures | The chat itself says where it stands, too (`mainScroll`): two pages of short messages can look alike |
 | The sheet hides under the lock screen | The sheet closes when the app is left, "Last replies" brings it back |
+| What an app keeps out of screenshots is black in them | It is painted over in grey with a crossed-out eye, the sheet says so and the model is told not to guess (`WIApp.m`) |
 
 Not in here: auto-scroll, icon themes, the list of apps, the SSH self-test.
 
@@ -28,18 +33,22 @@ Not in here: auto-scroll, icon themes, the list of apps, the SSH self-test.
 * The cursor is noted before the sheet's window becomes key and put back before a reply goes in: iOS 26.2 moves it to the
   end behind the sheet, iOS 27.2 does not.
 
+* What the app has closed to screenshots stays closed: it is looked for before every picture and painted over after it is
+  drawn. Nothing here ever opens such a place.
+
 ## State, 24 December 2026
 
-Build 2 for Wingman 1.0.105. Seen on a phone with iOS 27.0 (WhatsApp 26.49.75): the start with the Wingman app's settings
+Build 4 for Wingman 1.0.105: any app (3), closed places (4). Build 2 was seen on a phone with iOS 27.0 (WhatsApp 26.49.75): the start with the Wingman app's settings
 and key, real replies, a tapped reply in WhatsApp's own message box, the whole model list, hold and scroll on a settings
-page (three places, three screens). In the Simulator with iOS 27.2: all of `test/run.sh`. Not on iOS 26.2 since build 1:
-no free Mac. Not tried on a phone: the cursor in the middle of a draft.
+page (three places, three screens). Not tried on a phone: the cursor in the middle of a draft. `test/run.sh` went through
+with build 2 on iOS 27.2 and with build 3 on iOS 26.2.
 
 ## Building
 
 `.github/workflows/inapp.yml` runs on every push to `wingman-inapp`: the logic tests, `build.sh` (the library, and a
 made-up chat app for the Simulator) and `test/run.sh`, which goes through all of it: bubble, keyboard, capture, reading,
 replies from a made-up server into the box, hold and scroll, the model list, Settings, leaving the app, the start guard.
+Then a made-up dating app: a profile, a like with a line for a comment, a chat on a white page, a photo closed to pictures.
 `inapp-syntax.yml` compiles it on Linux first (no Mac needed, under a minute). It runs on three kinds of Mac, because
 any of them is sometimes not to be had for an hour. The first text recognition in a new Simulator can take minutes.
 

@@ -1,11 +1,14 @@
 #!/bin/bash
 # Runs ChatLab (a made-up chat app with Wingman's library in it) on the iOS Simulator. Does for it what an app cannot do
 # itself: takes pictures of the screen and puts another app in front for a while. Results in out/lab.
+# usage: test/run.sh [all] [dating] [guard] [asan]      only these rounds; without a name every one, in this order
 set -uo pipefail
 cd "$(dirname "$0")/.."
 BID=com.adarsh.whatsapp.lab
 OUT=$PWD/out/lab
 mkdir -p "$OUT"
+ROUNDS=" ${*:-all dating guard asan} "
+wanted() { case "$ROUNDS" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 DEV=$(xcrun simctl list devices available -j | python3 -c '
 import json, re, sys
@@ -56,19 +59,24 @@ lab() {   # name of the results, seconds at most, what to test
 reports() { ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i "^ChatLab" || true; }
 
 BAD=0
-echo "=== everything, as it is built for the phone ==="
 xcrun simctl install "$DEV" out/sim/ChatLab.app
+if wanted all; then
+echo "=== everything, as it is built for the phone ==="
 lab all 780 all
 cat "$OUT/all.txt"
 grep -q "LAB DONE: .* 0 failed" "$OUT/all.txt" || BAD=1
 echo "--- Wingman's own log"; cat "$OUT/all-wingman.log" 2>/dev/null
+fi
+if wanted dating; then
 echo "=== a dating app's pages ==="
 lab dating 480 dating
 cat "$OUT/dating.txt"
 grep -q "LAB DONE: .* 0 failed" "$OUT/dating.txt" || BAD=1
+fi
 CRASHED=$(reports | head -1)
 if [ -n "$CRASHED" ]; then echo "IT CRASHED: $CRASHED"; cp "$HOME/Library/Logs/DiagnosticReports/$CRASHED" "$OUT/"; BAD=1; fi
 
+if wanted guard; then
 echo "=== the start guard: three starts that end at once, then two normal ones ==="
 xcrun simctl uninstall "$DEV" "$BID"; xcrun simctl install "$DEV" out/sim/ChatLab.app
 for i in 1 2 3; do lab "die$i" 20 die; tail -1 "$OUT/die$i.txt"; sleep 1; done
@@ -77,7 +85,9 @@ lab guard2 25 guard; tail -2 "$OUT/guard2.txt"
 grep -q "bubble: none" "$OUT/guard1.txt" || { echo "FAIL: the fourth start should have been without Wingman"; BAD=1; }
 grep -q "bubble: there" "$OUT/guard2.txt" || { echo "FAIL: the fifth start should have had it again"; BAD=1; }
 grep -h "held back" "$OUT/guard1-wingman.log" || true
+fi
 
+if wanted asan; then
 echo "=== the model list and one round of replies, every memory access checked ==="
 xcrun simctl uninstall "$DEV" "$BID"; xcrun simctl install "$DEV" out/sim-asan/ChatLab.app
 lab asan 480 models
@@ -85,9 +95,10 @@ cat "$OUT/asan.txt"
 grep -q "LAB DONE: .* 0 failed" "$OUT/asan.txt" || BAD=1
 if grep -q "ERROR: AddressSanitizer" "$OUT/asan-stderr.txt" 2>/dev/null; then echo "MEMORY FAULT:"; grep -A25 "ERROR: AddressSanitizer" "$OUT/asan-stderr.txt" | head -40; BAD=1; fi
 xcrun otool -L out/sim-asan/ChatLab.app/Frameworks/Wingman.dylib | grep -i asan || { echo "NOTE: that build has no address checks"; BAD=1; }
+fi
 
 xcrun simctl shutdown "$DEV" || true
-rm -f "$OUT"/die*-wingman.log
+rm -f "$OUT"/die*-wingman.log 2>/dev/null
 for r in $(reports | head -4); do cp "$HOME/Library/Logs/DiagnosticReports/$r" "$OUT/" || true; done      # three of them are the guard's
 ls -la "$OUT"
-[ $BAD = 0 ] && echo "ALL OF IT PASSED" || { echo "SOMETHING DID NOT PASS"; exit 1; }
+[ $BAD = 0 ] && echo "ALL OF IT PASSED:$ROUNDS" || { echo "SOMETHING DID NOT PASS"; exit 1; }

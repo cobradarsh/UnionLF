@@ -2,6 +2,8 @@
 
 #import "WPlus.h"
 #import "WAShared.h"
+#import <objc/message.h>
+#import <objc/runtime.h>
 
 extern NSString *const kWPVersion;      // WPSheet.m
 
@@ -102,6 +104,61 @@ static BOOL WIKeyboardWindow(UIWindow *w) {
     return best;
 }
 
+#pragma mark - what the app keeps out of pictures
+
+// An app can close a part of its page to every screenshot and recording: iOS leaves out what lies on the canvas of a password
+// field, and some apps put other people's photos on one. What is closed to a screenshot is closed to Wingman too. Whatever
+// iOS would draw for the app itself, such a place is painted over; nothing is switched off and nothing is worked around.
+static BOOL WIClosed(CALayer *l) {
+    static SEL mask;                              // CALayer's own, not public: which pictures the layer is left out of
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ mask = NSSelectorFromString(@"disableUpdateMask"); });
+    return [l respondsToSelector:mask] && ((uint32_t (*)(id, SEL))objc_msgSend)(l, mask) != 0;
+}
+
+// How far a layer and what is on it reach, in its own points.
+static CGRect WIReach(CALayer *l, int depth) {
+    CGRect r = l.bounds;
+    if (l.masksToBounds || depth > 20) return r;
+    for (CALayer *s in l.sublayers)
+        if (!s.hidden && s.opacity > 0.01) r = CGRectUnion(r, [l convertRect:WIReach(s, depth + 1) fromLayer:s]);
+    return r;
+}
+
+// The closed places of a window that can be seen, in its points.
+static void WILookForClosed(CALayer *l, CALayer *top, CGRect clip, int depth, NSMutableArray<NSValue *> *out) {
+    if (depth > 120 || l.hidden || l.opacity < 0.01) return;
+    if (WIClosed(l)) {
+        CGRect r = CGRectIntersection([top convertRect:WIReach(l, 0) fromLayer:l], clip);
+        if (!CGRectIsNull(r) && r.size.width > 1 && r.size.height > 1) [out addObject:[NSValue valueWithCGRect:r]];
+        return;
+    }
+    if (l.masksToBounds) {
+        clip = CGRectIntersection(clip, [top convertRect:l.bounds fromLayer:l]);
+        if (CGRectIsEmpty(clip)) return;
+    }
+    for (CALayer *s in l.sublayers) WILookForClosed(s, top, clip, depth + 1, out);
+}
+
+// Grey with a crossed-out eye. No words: the reader would take them for a message. WMPrompts.m tells the model what it means.
+static void WIPaintClosed(CGRect r) {
+    [[UIColor colorWithWhite:0.45 alpha:1] setFill];
+    UIRectFill(r);
+    CGFloat side = MIN(56, MIN(r.size.width, r.size.height) * 0.6);
+    UIImage *eye = side < 16 ? nil : [[UIImage systemImageNamed:@"eye.slash.fill"] imageWithTintColor:UIColor.whiteColor
+                                                                                        renderingMode:UIImageRenderingModeAlwaysOriginal];
+    if (eye.size.width <= 0) return;
+    CGFloat tall = side * eye.size.height / eye.size.width;
+    [eye drawInRect:CGRectMake(CGRectGetMidX(r) - side / 2, CGRectGetMidY(r) - tall / 2, side, tall)];
+}
+
+static char kWILeftOut;                           // on a picture: a place was painted over
+
++ (BOOL)leftOutOf:(NSArray<UIImage *> *)pictures {
+    for (UIImage *p in pictures) if (objc_getAssociatedObject(p, &kWILeftOut)) return YES;
+    return NO;
+}
+
 // Everything on screen that is the app's, as it stands (nothing is laid out again for it, so nothing flickers).
 + (UIImage *)pictureOfLongEdge:(CGFloat)pixels {
     CGSize size = [UIScreen mainScreen].bounds.size;
@@ -112,6 +169,14 @@ static BOOL WIKeyboardWindow(UIWindow *w) {
     fmt.preferredRange = UIGraphicsImageRendererFormatRangeStandard;   // 4 bytes a pixel, as the tweak keeps them
     fmt.scale = MIN([UIScreen mainScreen].scale, pixels / MAX(size.width, size.height));
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:size format:fmt];
+    NSMutableArray<NSValue *> *closed = [NSMutableArray array];         // on the screen, looked for before anything is drawn
+    @try {
+        for (UIWindow *w in all) {
+            NSMutableArray<NSValue *> *here = [NSMutableArray array];
+            WILookForClosed(w.layer, w.layer, w.bounds, 0, here);
+            for (NSValue *v in here) [closed addObject:[NSValue valueWithCGRect:[w convertRect:v.CGRectValue toWindow:nil]]];
+        }
+    } @catch (__unused id e) { return nil; }                            // not known what is closed: no picture then
     __block NSInteger drawn = 0;
     UIImage *img = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
         [UIColor.blackColor setFill];
@@ -120,8 +185,11 @@ static BOOL WIKeyboardWindow(UIWindow *w) {
             @try { if ([w drawViewHierarchyInRect:w.frame afterScreenUpdates:NO]) drawn++; }
             @catch (__unused id e) {}
         }
+        for (NSValue *v in closed) WIPaintClosed(v.CGRectValue);
     }];
-    return drawn > 0 && img.CGImage ? img : nil;
+    if (drawn == 0 || !img.CGImage) return nil;
+    if (closed.count) objc_setAssociatedObject(img, &kWILeftOut, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return img;
 }
 
 #pragma mark - the keyboard

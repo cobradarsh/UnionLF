@@ -2368,6 +2368,13 @@ check("no block is held weakly anywhere in it (the October crash)",
 check("nothing of the app is hooked or replaced, and no button of the app is ever pressed",
       ([n for n, s in _insrc.items() if re.search(r"method_setImplementation|method_exchangeImplementations|class_replaceMethod|MSHook", s)],
        "sendActionsForControlEvents" in _insrc["inapp/WIApp.m"]), ([], False))
+_pic = _insrc["inapp/WIApp.m"][_insrc["inapp/WIApp.m"].index("+ (UIImage *)pictureOfLongEdge:"):]
+_pic = _pic[:_pic.index("#pragma mark")]
+check("what the app keeps out of screenshots is painted over after everything is drawn, and never opened up",
+      (0 < _pic.index("WILookForClosed(") < _pic.index("drawViewHierarchyInRect") < _pic.index("WIPaintClosed("),
+       [n for n, s in _insrc.items() if n.startswith("inapp/") and re.search(r"setDisableUpdateMask|[Ss]ecureTextEntry\s*(=[^=]|:)", s)]), (True, []))
+check("... and the model hears what the grey is, only when a picture has such a place",
+      ("if (gWMLeftOut && hasImages)" in _read("WMPrompts.m"), "[WMPrompts setLeftOut:[WIApp leftOutOf:frames]];" in _insrc["WPSheet.m"]), (True, True))
 check("a field of one line is the box only while I type in it, and never one for a password, a number or a code",
       ("[v isKindOfClass:[UITextField class]] && v.isFirstResponder && WIForWords" in _insrc["inapp/WIApp.m"],
        "f.isSecureTextEntry || f.textContentType.length" in _insrc["inapp/WIApp.m"]), (True, True))

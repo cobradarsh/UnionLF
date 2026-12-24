@@ -1477,6 +1477,12 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
            (unsigned long)_frames.count, _frames.count == 1 ? @"" : @"s",
            tapWrites ? [NSString stringWithFormat:@" Tap a vibe and %ld replies are written.", (long)[WPStyle replyCount]] : @""]
         : [NSString stringWithFormat:@"Tap %@ above to add your API key first.", providerName];
+#if WM_IN_APP
+    if (hasKey && [WIApp leftOutOf:_frames])
+        cap.text = [NSString stringWithFormat:@"%lu screen%@ captured, without what %@ keeps out of pictures.%@",
+                    (unsigned long)_frames.count, _frames.count == 1 ? @"" : @"s", [WMApps currentAppName],
+                    tapWrites ? [NSString stringWithFormat:@" Tap a vibe and %ld replies are written.", (long)[WPStyle replyCount]] : @""];
+#endif
     CGSize cs = [cap sizeThatFits:CGSizeMake(W-2*m, 80)];
     cap.frame = CGRectMake(m, y, W-2*m, MAX(18, cs.height));
     [_scroll addSubview:cap];
@@ -2089,10 +2095,13 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
             return;
         }
         @try {
-            // All four are read while the prompt is put together, inside this call: set here, not when the tap
+            // All of these are read while the prompt is put together, inside this call: set here, not when the tap
             // came, so a second batch started meanwhile cannot change them under this one. A new batch of a vibe
             // takes along the replies of it the sheet shows already (1.0.82: the same request again gave the same
             // first answers in the same order).
+#if WM_IN_APP
+            [WMPrompts setLeftOut:[WIApp leftOutOf:frames]];
+#endif
             [WMSettings shared].photoStyleExtra = extra;
             [WMPrompts setReplyCount:[WPStyle replyCount]];
             [WMPrompts setRefine:picked how:how];

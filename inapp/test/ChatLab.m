@@ -10,7 +10,7 @@
     the screen, and another app in front for a while (Documents/ask-*).
 
       -lab all      everything below but the next one, in order
-      -lab dating   a dating app's pages: a profile, a like with a line for a comment, a chat on a white page
+      -lab dating   a dating app's pages: a profile, a like with a line for a comment, a chat on a white page, a closed photo
       -lab models   the model list only, many times (the build that checks every memory access)
       -lab die      goes down two seconds after Wingman's start (the start guard)
       -lab guard    says whether Wingman started this time                                      Adarsh · 2026   */
@@ -784,6 +784,42 @@ static NSString *readFrames(NSArray<UIImage *> *frames, NSInteger *count) {
     return said ?: @"";
 }
 static id messageBox(void) { __block id b; on(^{ b = call(cls(@"WIApp"), @"messageBox"); }); return b; }
+static BOOL leftOut(UIImage *p) { return p && ((BOOL (*)(id, SEL, id))objc_msgSend)(cls(@"WIApp"), NSSelectorFromString(@"leftOutOf:"), @[ p ]); }
+
+// How much of a picture has (nearly) this colour, in parts of a thousand; -1: no picture.
+static NSInteger coloured(UIImage *img, int r, int g, int b) {
+    if (!img.CGImage) return -1;
+    size_t const w = 220, h = 478;
+    NSMutableData *d = [NSMutableData dataWithLength:w * h * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(d.mutableBytes, w, h, 8, w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!c) return -1;
+    CGContextSetInterpolationQuality(c, kCGInterpolationNone);
+    CGContextDrawImage(c, CGRectMake(0, 0, w, h), img.CGImage);
+    CGContextRelease(c);
+    const uint8_t *p = d.bytes;
+    NSInteger n = 0;
+    for (size_t i = 0; i < w * h; i++, p += 4) if (abs(p[0] - r) < 48 && abs(p[1] - g) < 48 && abs(p[2] - b) < 48) n++;
+    return n * 1000 / (NSInteger)(w * h);
+}
+
+static NSString *sheetWords(void) {                          // every label on the sheet's page
+    NSMutableArray<NSString *> *words = [NSMutableArray array];
+    on(^{
+        UINavigationController *nav = [sheet() navigationController];
+        UIView *page = nav.topViewController.view ?: [(UIViewController *)sheet() view];
+        NSMutableArray<UIView *> *todo = page ? [NSMutableArray arrayWithObject:page] : nil;
+        while (todo.count) {
+            UIView *v = todo.lastObject;
+            [todo removeLastObject];
+            [todo addObjectsFromArray:v.subviews];
+            NSString *t = [v isKindOfClass:[UILabel class]] ? ((UILabel *)v).text : nil;
+            if (t.length) [words addObject:t];
+        }
+    });
+    return [words componentsJoinedByString:@" | "];
+}
 
 static void testDating(void) {
     until(8, ^BOOL{ return bubbleWindow() && !bubbleWindow().hidden; });
@@ -806,22 +842,31 @@ static void testDating(void) {
     });
     check([hint containsString:@"profile"], [@"the hint: " stringByAppendingString:hint ?: @"none"]);
     rest(2.6);
-    int const by[] = { 560, 610, 540, 600, 900 };
+    int const by[] = { 560, 610, 540, 300, 900, 900 };       // the last one goes nowhere: the page is at its end
     int const count = (int)(sizeof(by) / sizeof(by[0]));
+    __block NSUInteger places = 1;
+    __block CGFloat was = 0;
     for (int i = 0; i < count; i++) {
         int down = by[i];
         on(^{
+            was = page.scroll.contentOffset.y;
             CGFloat most = page.scroll.contentSize.height + page.scroll.adjustedContentInset.bottom - page.scroll.bounds.size.height;
             [page.scroll setContentOffset:CGPointMake(0, MIN(most, page.scroll.contentOffset.y + down)) animated:YES];
         });
         rest(1.8);
+        on(^{
+            CGFloat y = page.scroll.contentOffset.y;
+            if (fabs(y - was) > 100) places++;
+            say([NSString stringWithFormat:@"down by %d: from %.0f to %.0f, %lu screens", down, was, y,
+                 (unsigned long)[[bubble() valueForKey:@"scrollFrames"] count]]);
+        });
     }
     on(^{ run(bubble(), @"_tap"); });
     until(3, ^BOOL{ return sheet() != nil; });
     __block NSUInteger frames = 0;
     on(^{ frames = [[sheet() valueForKey:@"frames"] count]; });
-    say([NSString stringWithFormat:@"%lu screens on the sheet", (unsigned long)frames]);
-    check(frames == (NSUInteger)count + 1, @"a screen for every resting place");
+    check(places == (NSUInteger)count && frames == places,
+          [NSString stringWithFormat:@"a screen for every resting place, and none twice: %lu for %lu", (unsigned long)frames, (unsigned long)places]);
     on(^{ [sheet() setValue:@(WMReplyModeMatchMe) forKey:@"mode"]; run(sheet(), @"_generate"); });
     check(until(300, ^BOOL{ return [[sheet() valueForKey:@"allReplies"] count] == 5; }), @"replies to the whole profile");   // (the first reading can take minutes)
     check(gLastPictures == (NSInteger)frames, [NSString stringWithFormat:@"asked for with all of them: %ld pictures", (long)gLastPictures]);
@@ -894,34 +939,74 @@ static void testDating(void) {
     check([there isEqualToString:[@"zebra draft words " stringByAppendingString:a]], @"a reply goes behind the draft");
     shot(@"3-white-chat");
 
-    say(@"-- a page that forbids pictures of itself (only looked at)");
-    __block UIImage *held;
-    __block NSString *how = @"";
+    check(pic && !leftOut(pic), @"nothing of an ordinary page is left out");
+
+    say(@"-- a page with a photo that is closed to screenshots");
+    __block UIImage *held, *raw;
     __block UIViewController *shut;
+    __block UIView *canvas;
+    __block uint32_t mask = 0;
     on(^{
         [white.box resignFirstResponder];
         shut = [UIViewController new];
         shut.view.backgroundColor = UIColor.whiteColor;
-        UITextField *f = [[UITextField alloc] initWithFrame:shut.view.bounds];       // what is inside a password field's canvas is in no screenshot
+        CGFloat W = shut.view.bounds.size.width;
+        // What lies on a password field's canvas is in no screenshot: apps put other people's photos there. This canvas is
+        // taller than the list it scrolls in. A green square above the list and a blue one below it are open.
+        UIScrollView *list = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 230, W, 320)];
+        UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, W, 800)];
         f.secureTextEntry = YES;
-        UIView *canvas = f.subviews.firstObject;
-        how = canvas ? NSStringFromClass([canvas class]) : @"no canvas";
-        UIView *in = canvas ?: shut.view;
-        if (canvas) { [canvas removeFromSuperview]; canvas.frame = shut.view.bounds; canvas.userInteractionEnabled = YES; [shut.view addSubview:canvas]; }
-        for (int i = 0; i < 8; i++) {
-            UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(30, 160 + 60 * i, 340, 40)];
-            l.text = [NSString stringWithFormat:@"Hidden line number %d", i + 1]; l.font = [UIFont systemFontOfSize:24]; l.textColor = UIColor.blackColor;
-            [in addSubview:l];
+        canvas = f.subviews.firstObject;
+        if (canvas) {
+            [canvas removeFromSuperview];
+            canvas.frame = CGRectMake(0, -200, W, 800);
+            [list addSubview:canvas];
+        }
+        UIView *photo = [[UIView alloc] initWithFrame:CGRectMake(20, 200, W - 40, 420)];
+        photo.backgroundColor = [UIColor colorWithRed:1 green:0 blue:1 alpha:1];
+        [canvas ?: list addSubview:photo];
+        [shut.view addSubview:list];
+        for (int i = 0; i < 2; i++) {
+            UIView *open = [[UIView alloc] initWithFrame:CGRectMake(40, i ? 580 : 140, 70, 70)];
+            open.backgroundColor = i ? [UIColor colorWithRed:0 green:0 blue:1 alpha:1] : [UIColor colorWithRed:0 green:0.8 blue:0 alpha:1];
+            [shut.view addSubview:open];
         }
         objc_setAssociatedObject(shut, "field", f, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [gNav pushViewController:shut animated:NO];
     });
     rest(0.8);
-    shot(@"4-forbids");
-    on(^{ held = call(cls(@"WPCapture"), @"captureNow"); });
+    shot(@"4-closed");
+    on(^{
+        SEL s = NSSelectorFromString(@"disableUpdateMask");
+        if ([canvas.layer respondsToSelector:s]) mask = ((uint32_t (*)(id, SEL))objc_msgSend)(canvas.layer, s);
+        held = call(cls(@"WPCapture"), @"captureNow");
+        UIWindow *w = shut.view.window;
+        raw = [[[UIGraphicsImageRenderer alloc] initWithSize:w.bounds.size] imageWithActions:^(__unused UIGraphicsImageRendererContext *c) {
+            [w drawViewHierarchyInRect:w.bounds afterScreenUpdates:NO];
+        }];
+    });
     if (held) savePicture(held, @"forbids.png");
-    said = readFrames(held ? @[ held ] : @[], &n);
-    say([NSString stringWithFormat:@"note: such a page (%@) is %@ in Wingman's picture", how, [said containsString:@"Hidden line"] ? @"readable" : @"blank"]);
+    NSInteger drawn = coloured(raw, 255, 0, 255), there2 = coloured(held, 255, 0, 255);
+    say([NSString stringWithFormat:@"%@, closed to pictures of the kinds %#x; drawn for the app itself it is %@ (%ld in a thousand)",
+         canvas ? NSStringFromClass([canvas class]) : @"no canvas", mask,
+         drawn > 0 ? @"there" : @"blank", (long)drawn]);
+    check(mask != 0, @"iOS keeps it out of screenshots");
+    check(held && there2 == 0, @"nothing of it is in Wingman's picture");
+    check(coloured(held, 0, 204, 0) > 4 && coloured(held, 0, 0, 255) > 4, @"what is above and below it is");
+    check(leftOut(held), @"and the picture is marked");
+    on(^{ run(bubble(), @"_tap"); });
+    until(3, ^BOOL{ return sheet() != nil; });
+    rest(0.6);
+    NSString *words = sheetWords();
+    check([words containsString:@"without what"] && [words containsString:@"keeps out of pictures"], @"the sheet says what is missing");
+    shot(@"5-closed-sheet");
+    check(![gLastAsked containsString:@"crossed-out eye"], @"no request so far spoke of closed places");
+    on(^{ run(sheet(), @"_generate"); });
+    until(60, ^BOOL{ return [[sheet() valueForKey:@"allReplies"] count] == 5; });
+    check([gLastAsked containsString:@"crossed-out eye"], @"this one tells the model what the grey is");
+    check(![gLastAsked containsString:@"Not shown"], @"and nothing of it was read as a message");
+    on(^{ run(sheet(), @"_close"); });
+    rest(0.4);
     on(^{ call1(cls(@"WMApps"), @"setTestFrontApp:", nil); });
 }
 
@@ -959,19 +1044,7 @@ static void testPages(void) {
     rest(0.8);
     on(^{ run(sheet(), @"_settings"); });
     rest(1.2);
-    __block NSMutableArray<NSString *> *words = [NSMutableArray array];
-    on(^{
-        UINavigationController *nav = [sheet() navigationController];
-        NSMutableArray<UIView *> *todo = [NSMutableArray arrayWithObject:nav.topViewController.view];
-        while (todo.count) {
-            UIView *v = todo.lastObject;
-            [todo removeLastObject];
-            [todo addObjectsFromArray:v.subviews];
-            NSString *t = [v isKindOfClass:[UILabel class]] ? ((UILabel *)v).text : nil;
-            if (t.length) [words addObject:t];
-        }
-    });
-    NSString *all = [words componentsJoinedByString:@" | "];
+    NSString *all = sheetWords();
     check([all containsString:@"puts it into the message box"] && [all containsString:@"shared with the Wingman app"], @"the switch and where the settings are kept");
     check(![all containsString:@"icon theme"] && ![all containsString:@"Choose apps"] && ![all containsString:@"scroll it for me"], @"nothing that only a jailbreak has");
     shot(@"6-settings");

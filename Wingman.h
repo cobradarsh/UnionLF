@@ -299,5 +299,8 @@ static NSInteger const kWMQuickReplyCount = 5;
 // A vibe asked for again on the same screen: the replies of it the user already has, newest first (up to
 // kWMShownMost are told, each once), so the new set takes other answers, openings and jokes. nil clears it. Read
 // while the prompt is put together, so it is set right before the request and cleared right after (1.0.82).
+#if WM_IN_APP
++ (void)setLeftOut:(BOOL)some;                         // the pictures lack what the app keeps out of them (inapp/WIApp.m)
+#endif
 + (void)setShown:(NSArray<NSString *> *)replies;
 @end
