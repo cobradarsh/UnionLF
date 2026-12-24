@@ -365,13 +365,14 @@ public struct PhaseAnimator<Phase, Content>: View where Phase: Equatable, Conten
 }
 
 extension View {
-    public func keyframeAnimator<Value>(initialValue: Value, trigger: some Equatable,
+    // Said to be nonisolated, or the compiler leaves @Sendable out of the name.
+    nonisolated public func keyframeAnimator<Value>(initialValue: Value, trigger: some Equatable,
                                                     @ViewBuilder content: @escaping @Sendable (PlaceholderContentView<Self>, Value) -> some View,
                                                     @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>) -> some View {
         let whole = PlaceholderContentView<Self>(self)
         return KeyframeAnimator(initialValue: initialValue, trigger: trigger, content: { content(whole, $0) }, keyframes: keyframes)
     }
-    public func keyframeAnimator<Value>(initialValue: Value, repeating: Bool = true,
+    nonisolated public func keyframeAnimator<Value>(initialValue: Value, repeating: Bool = true,
                                                     @ViewBuilder content: @escaping @Sendable (PlaceholderContentView<Self>, Value) -> some View,
                                                     @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>) -> some View {
         let whole = PlaceholderContentView<Self>(self)

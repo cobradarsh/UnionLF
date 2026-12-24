@@ -1,4 +1,5 @@
 // Screens with the SwiftUI parts, charts, maps and symbols in gaps/. Each is shown for a moment, and a picture is taken of it.
+import AppIntents
 import Charts
 import MapKit
 import AVKit
@@ -31,6 +32,15 @@ enum Page: String, CaseIterable {
 }
 
 @MainActor private func rest(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+/// The first view of a kind on the screen.
+@MainActor private func shown<V: UIView>(_ type: V.Type) -> V? {
+    func find(in view: UIView) -> V? {
+        if let own = view as? V { return own }
+        for next in view.subviews { if let own = find(in: next) { return own } }
+        return nil
+    }
+    return UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first.flatMap(find)
+}
 
 struct Plainly: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
@@ -167,7 +177,7 @@ struct MovementPage: View {
             if on {
                 Text("Blurred in").transition(.blurReplace)
                 Text("Moved in").transition(Aside())
-                Text("Both").transition(.asymmetric(insertion: .move(edge: .leading), removal: .push(from: .top)).combined(with: .scale(0.5)).animation(.easeIn))
+                Text("Both").transition(AsymmetricTransition(insertion: MoveTransition(edge: .leading), removal: PushTransition(edge: .top)).combined(with: ScaleTransition(0.5)).animation(.easeIn))
             }
             Text("Own animation").offset(x: on ? 20 : 0).animation(Animation(Halfway()), value: on)
             Text("Animated here only").animation(.spring(duration: 0.3, bounce: 0.2)) { $0.scaleEffect(on ? 1.2 : 1) }
@@ -246,14 +256,8 @@ struct GesturesPage: View {
         }
         .task {
             await rest(0.5)
-            func find<V: UIView>(_ type: V.Type, in view: UIView) -> V? {
-                if let own = view as? V { return own }
-                for next in view.subviews { if let own = find(type, in: next) { return own } }
-                return nil
-            }
-            guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
-            if let scroll = find(UIScrollView.self, in: window) { Page.seen["clips"] = scroll.clipsToBounds ? 1 : 0 }
-            if let bar = find(UINavigationBar.self, in: window) { Page.seen["bar"] = bar.isHidden || bar.frame.maxY <= 0 || bar.alpha == 0 ? 0 : 1 } else { Page.seen["bar"] = 0 }
+            if let scroll = shown(UIScrollView.self) { Page.seen["clips"] = scroll.clipsToBounds ? 1 : 0 }
+            if let bar = shown(UINavigationBar.self) { Page.seen["bar"] = bar.isHidden || bar.frame.maxY <= 0 || bar.alpha == 0 ? 0 : 1 } else { Page.seen["bar"] = 0 }
         }
     }
 }
@@ -271,6 +275,10 @@ struct EffectsPage: View {
     }
 }
 
+struct Switched: AppIntent {
+    static let title: LocalizedStringResource = "Switched"
+    func perform() async throws -> some IntentResult { Page.see("intent of a switch", 1); return .result() }
+}
 struct ControlsPage: View {
     @State private var choice = 1
     @State private var importing = false
@@ -284,7 +292,10 @@ struct ControlsPage: View {
                     NavigationLink("Zoom") { Text("There").navigationTransition(.zoom(sourceID: 1, in: space)) }.matchedTransitionSource(id: 1, in: space) { $0.background(.red) }
                     Menu("Palette") { ControlGroup { Button("A") {}; Button("B") {} }.controlGroupStyle(.palette) }
                 }
-                Section("More") { Text("Turn me").gesture(RotateGesture().onChanged { _ in }) }
+                Section("More") {
+                    Text("Turn me").gesture(RotateGesture().onChanged { _ in })
+                    Toggle(isOn: false, intent: Switched()) { Text("Runs an intent") }.accessibilityAction(intent: Switched())
+                }
             }
             .listSectionSpacing(10)
             .toolbar {
@@ -295,7 +306,12 @@ struct ControlsPage: View {
             .fileImporter(isPresented: $importing, allowedContentTypes: [.text], allowsMultipleSelection: false) { _ in } onCancellation: {}
             .sheet(isPresented: $sheet) { Text("Sheet").presentationSizing(.form.fitted(horizontal: false, vertical: true)).presentationDetents([.medium]) }
         }
-        .task { await rest(0.2); sheet = true; await rest(0.6); sheet = false }
+        .task {
+            await rest(0.2)
+            let control = shown(UISwitch.self)
+            control?.setOn(true, animated: false); control?.sendActions(for: .valueChanged)
+            sheet = true; await rest(0.6); sheet = false
+        }
     }
 }
 

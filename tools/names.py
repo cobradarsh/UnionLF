@@ -8,9 +8,9 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# EncoreApps16's helper modules, where some of Apple's types are
-MODULES = {re.compile(r'\bEncore(?:Views|SwiftUIMissing|Coord|SwiftUI27|Transitions|UnitCurve|LazyState|BindingSupport|TraitBridge|X)\.'): 'SwiftUI.',
-           re.compile(r'\bEncoreIntents\.'): 'AppIntents.'}
+# EncoreApps16's helper modules, where some of Apple's types are: in front of a type or at the end, where a conformance is from
+MODULES = {re.compile(r'\bEncore(?:Views|SwiftUIMissing|Coord|SwiftUI27|Transitions|UnitCurve|LazyState|BindingSupport|TraitBridge|X)(?=\.|$)'): 'SwiftUI',
+           re.compile(r'\bEncoreIntents(?=\.|$)'): 'AppIntents'}
 
 
 def wanted():
