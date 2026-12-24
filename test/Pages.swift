@@ -600,13 +600,16 @@ struct KeyboardPage: View {
                 let ends = boxes.ends
                 report((abs(ends[0] - free) < 1 && abs(ends[1] - usual) < 1 ? "ok  " : "FAIL") + " the keyboard's guide, \(step): \(ends), not \([free, usual])")
             }
-            /// The most a finger takes the keyboard down that drags to 40 points above it.
+            /// How far a finger takes the keyboard down that drags to 40 points above it and stays there for a moment.
             @MainActor func drag(_ number: Int, _ height: CGFloat) async -> CGFloat {
-                try? "k\(number) 215 300 300 24 215 \(Double(window.bounds.height - height) - 40) 500\n".write(to: file, atomically: true, encoding: .utf8)
-                var least = height
-                for _ in 0..<50 { await rest(0.04); least = min(least, boxes.ends[0]) }
+                try? "k\(number) 215 300 300 24 215 \(Double(window.bounds.height - height) - 40) 700\n".write(to: file, atomically: true, encoding: .utf8)
+                var down: CGFloat = 0
+                for _ in 0..<60 {
+                    await rest(0.04)
+                    if boxes.list.panGestureRecognizer.state == .changed { down = height - boxes.ends[0] }
+                }
                 try? FileManager.default.removeItem(at: file)
-                return height - least
+                return down
             }
             verdict("away", 0, safe)
             boxes.field.becomeFirstResponder(); await rest(1.2)
@@ -616,8 +619,12 @@ struct KeyboardPage: View {
             let without = await drag(1, height); await rest(0.4)
             boxes.free.keyboardLayoutGuide.keyboardDismissPadding = 60
             let with = await drag(2, height); await rest(0.4)
-            report("     a finger that drags to 40 above the keyboard takes it down by \(without), with 60 more \(with)")
-            verdict("after the drag", height, height)
+            report((without == 0 && abs(with - 20) < 3 ? "ok  " : "FAIL") + " a finger that drags to 40 above the keyboard takes it down by \(without), with 60 more \(with)")
+            if boxes.ends[0] < height {     // the finger that let go sent it away
+                verdict("dragged away", 0, safe)
+                boxes.field.becomeFirstResponder(); await rest(1)
+            }
+            verdict("shown again", height, height)
             boxes.field.resignFirstResponder(); await rest(0.8)
             verdict("away again", 0, safe)
             boxes.free.removeFromSuperview(); await rest(0.1); boxes.insertSubview(boxes.free, at: 1); await rest(0.1)

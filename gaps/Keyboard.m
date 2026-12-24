@@ -65,7 +65,9 @@ static BOOL resized(UILayoutGuide *guide, SEL name, CGSize size) {
     const BOOL result = resize(guide, name, size);
     UIWindow *const window = (UIWindow *)guide.owningView;
     if ([window isKindOfClass:UIWindow.class]) {
-        objc_setAssociatedObject(guide, &keyboard, @(size.height), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // For a keyboard that is away, UIKit gives 0 or the height of the safe area.
+        const BOOL away = fabs(size.height - window.safeAreaInsets.bottom) < 0.01;
+        objc_setAssociatedObject(guide, &keyboard, @(away ? 0 : size.height), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         for (UILayoutGuide *other in window._currentKeyboardTrackingLayoutGuides) tie(other);
     }
     return result;
