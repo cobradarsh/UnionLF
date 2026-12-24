@@ -259,7 +259,7 @@ static NSArray<NSArray *> *messages(void) {                  // 0: theirs, 1: mi
         t.frame = CGRectMake(12, 8, s.width, s.height);
         [b addSubview:t];
         UILabel *at = [[UILabel alloc] initWithFrame:CGRectMake(b.bounds.size.width - 56, s.height + 11, 46, 14)];
-        at.text = [NSString stringWithFormat:@"18:%02d", minute]; minute += 2;
+        at.text = [NSString stringWithFormat:@"%d:%02d", 18 + minute / 60, minute % 60]; minute += 2;
         at.font = [UIFont systemFontOfSize:11]; at.textColor = UIColor.grayColor; at.textAlignment = NSTextAlignmentRight;
         [b addSubview:at];
         [_scroll addSubview:b];
@@ -1382,11 +1382,14 @@ static void testLeaving(void) {
         watch = [NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(__unused NSTimer *t) {
             BOOL back = UIApplication.sharedApplication.applicationState == UIApplicationStateBackground;
             if (back) inBack = YES;
-            if (back && !yes(cls(@"WPSheet"), @"writing")) cameThere = YES;
+            if (back && !cameThere && !yes(cls(@"WPSheet"), @"writing")) {
+                cameThere = YES;
+                [@"" writeToFile:docs(@"back-now") atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+            }
         }];
         [NSRunLoop.mainRunLoop addTimer:watch forMode:NSRunLoopCommonModes];
     });
-    ask(@"away");                                            // about 14 seconds there; the app comes back by itself
+    ask(@"away");                                            // the app comes back by itself: once it has seen them, or after 45 seconds
     until(20, ^BOOL{ return UIApplication.sharedApplication.applicationState == UIApplicationStateActive; });
     on(^{ [watch invalidate]; });
     gAnswerWhenAway = NO;

@@ -40,7 +40,7 @@ lab() {   # name of the results, seconds at most, what to test
   local name=$1 most=$2 what=$3
   xcrun simctl terminate "$DEV" "$BID" >/dev/null 2>&1 || true
   DATA=$(xcrun simctl get_app_container "$DEV" "$BID" data)
-  rm -f "$DATA"/Documents/ask-* "$DATA/Documents/lab.txt"
+  rm -f "$DATA"/Documents/ask-* "$DATA/Documents/lab.txt" "$DATA/Documents/back-now"
   xcrun simctl launch --stderr="$OUT/$name-stderr.txt" "$DEV" "$BID" -lab "$what" || return 1
   local end=$((SECONDS + most))
   while [ $SECONDS -lt $end ]; do
@@ -48,7 +48,8 @@ lab() {   # name of the results, seconds at most, what to test
       [ -e "$f" ] || continue
       case "$(basename "$f")" in
         ask-shot-*) xcrun simctl io "$DEV" screenshot "$OUT/$name-$(basename "$f" | cut -c10-).png" >/dev/null 2>&1; rm -f "$f" ;;
-        ask-away)   xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null; sleep 14
+        ask-away)   xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null
+                    for i in $(seq 45); do [ -e "$DATA/Documents/back-now" ] && break; sleep 1; done; sleep 2
                     xcrun simctl launch "$DEV" "$BID" >/dev/null; sleep 1; rm -f "$f" ;;
       esac
     done
