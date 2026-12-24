@@ -23,7 +23,7 @@ public struct Section<Parent, Content, Footer> {
 private struct Spaced<Content: View>: View {
     @Environment(\._plainListSectionSpacing) private var spacing
     let content: Content
-    var body: some View { content._trait(UseCompactSectionSpacingTraitKey.self, spacing.map { $0 < 26 } ?? false) }
+    var body: some View { content._trait(UseCompactSectionSpacingTraitKey.self, spacing.map { $0 < 24 } ?? false) }
 }
 
 extension Section: View where Parent: View, Content: View, Footer: View {

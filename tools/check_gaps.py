@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import names
-from link_names import REPLACED
+from link_names import BESIDE, REPLACED
 
 
 def frozen(texts):
@@ -50,11 +50,11 @@ def main():
         print(name, 'is not in the library' if name in apple else 'is not a name in the SDK')
         for near in difflib.get_close_matches(name, [n for n in apple if n[:22] == name[:22]], 6, 0.6) if name not in apple else ():
             print('    the SDK has', near)
-    for name in REPLACED:
+    for name in (*REPLACED, *BESIDE):
         if name not in ours:
             wrong += 1
             print(name, 'is not in the library')
-    other = sorted(n for n in ours - set(REPLACED) - wanted if n not in apple or n in old)
+    other = sorted(n for n in ours - {*REPLACED, *BESIDE} - wanted if n not in apple or n in old)
     if other:
         wrong += len(other)
         print('not meant to be seen from outside:', *other[:20])

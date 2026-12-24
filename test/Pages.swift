@@ -5,9 +5,10 @@ import MapKit
 import AVKit
 import SwiftUI
 import TipKit
+import UIKit.UIGestureRecognizerSubclass
 
 enum Page: String, CaseIterable {
-    case text, scrolling, rows, bars, tabs, sections, lists, symbols, movement, keyframes, gestures, effects, controls, charts, map, tips
+    case text, scrolling, rows, bars, tabs, sections, lists, symbols, movement, keyframes, gestures, touch, effects, controls, charts, map, tips
 
     nonisolated(unsafe) static var seen: [String: Double] = [:]     // what the page notices
     static func see(_ what: String, _ value: Double) { seen[what] = value }
@@ -25,6 +26,7 @@ enum Page: String, CaseIterable {
         case .movement: MovementPage()
         case .keyframes: KeyframesPage()
         case .gestures: GesturesPage()
+        case .touch: TouchPage()
         case .effects: EffectsPage()
         case .controls: ControlsPage()
         case .charts: ChartsPage()
@@ -265,21 +267,26 @@ private func built<P, C, F>(_ header: P, _ content: C, _ footer: F, open: Bindin
 private struct Line: Identifiable { let id: Int }
 struct ListsPage: View {
     private func pair(_ name: String) -> some View {
-        List { Section { Text("\(name) 1") }; Section { Text("\(name) 2") } }.scrollDisabled(true)
+        List { Section { Text(name) }; Section { Text("2") } }.scrollDisabled(true)
+    }
+    private func headed(_ name: String) -> some View {
+        List { Section("1") { Text(name) }; Section("2") { Text(name) } }.listStyle(.plain).scrollDisabled(true)
     }
     var body: some View {
         VStack(spacing: 0) {
-            pair("usual").listStyle(.insetGrouped)
-            pair("compact").listStyle(.insetGrouped).listSectionSpacing(.compact)
-            pair("4 points").listStyle(.insetGrouped).listSectionSpacing(4)
-            pair("plain").listStyle(.plain)
-            pair("plain, 40 points").listStyle(.plain).listSectionSpacing(40)
+            HStack(spacing: 0) {
+                pair("usual").listStyle(.insetGrouped)
+                pair("compact").listStyle(.insetGrouped).listSectionSpacing(.compact)
+                pair("4 points").listStyle(.insetGrouped).listSectionSpacing(4)
+            }
+            HStack(spacing: 0) { headed("plain"); headed("plain, 40 points").listSectionSpacing(40) }
             List {
                 built(Text("Header"), Text("in a section built here").onAppear { Page.see("rows of built sections", 1) }, Text("Footer"))
                 built(EmptyView(), Text("closed").onAppear { Page.see("rows of closed sections", 1) }, EmptyView(), open: .constant(false))
                 Section("Opened", isExpanded: .constant(true)) { Text("open").onAppear { Page.see("rows of open sections", 1) } }
                 Section { Text("close to it") }.listSectionSpacing(.compact)
             }
+            .frame(height: 380)
             Table(of: Line.self) { TableColumn("Line") { Text("line \($0.id)") } } rows: {
                 Section("Lines") { TableRow(Line(id: 1)); TableRow(Line(id: 2)) }
             }
@@ -425,6 +432,89 @@ struct GesturesPage: View {
             await rest(0.5)
             if let scroll = shown(UIScrollView.self) { Page.seen["clips"] = scroll.clipsToBounds ? 1 : 0 }
             if let bar = shown(UINavigationBar.self) { Page.seen["bar"] = bar.isHidden || bar.frame.maxY <= 0 || bar.alpha == 0 ? 0 : 1 } else { Page.seen["bar"] = 0 }
+        }
+    }
+}
+
+/// Notices when a finger has left the screen, and does nothing else.
+private final class Watcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    var left = 0
+    init() {
+        super.init(target: nil, action: nil)
+        (cancelsTouchesInView, delaysTouchesBegan, delaysTouchesEnded, delegate) = (false, false, false, self)
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { left += 1; state = .failed }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { left += 1; state = .failed }
+    func gestureRecognizer(_ one: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+private struct Behind: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView { let view = UIView(); view.backgroundColor = .systemGray5; return view }
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+private struct Pressed: ButtonStyle {
+    let name: String
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.3 : 1).onChange(of: configuration.isPressed) { _, new in TouchPage.pressed[name] = new }
+    }
+}
+/// Fingers as the system reports them: the page writes down where it wants one, and a program on the phone (tap) does it.
+struct TouchPage: View {
+    @MainActor static var pressed: [String: Bool] = [:]
+    @State private var counts: [String: Int] = [:]
+    private func count(_ what: String) { counts[what, default: 0] += 1 }
+
+    private func plus(_ name: String) -> some View {
+        Button { count(name) } label: { Image(systemName: "plus").frame(width: 36, height: 36).background(.yellow) }
+            .buttonStyle(Pressed(name: name))
+            .highPriorityGesture(LongPressGesture(minimumDuration: 0.3).onEnded { _ in count(name + " held") })
+    }
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.white
+            // A plain button, and one with a long press before it.
+            Button { count("plain") } label: { Text("Plain").frame(width: 100, height: 50).background(.green) }.offset(x: 40, y: 200)
+            Button { count("both") } label: { Text("Both").frame(width: 100, height: 50).background(.green) }
+                .buttonStyle(Pressed(name: "both"))
+                .highPriorityGesture(LongPressGesture(minimumDuration: 0.3).onEnded { _ in count("both held") })
+                .offset(x: 200, y: 200)
+            // One that a drag comes before: a button gives up as soon as the drag begins.
+            Button { count("dragged button") } label: { Text("Drag").frame(width: 100, height: 50).background(.green) }
+                .highPriorityGesture(DragGesture(minimumDistance: 10).onEnded { _ in count("drag") })
+                .offset(x: 40, y: 280)
+            // A small one close to a strip with gestures of its own and before a view of UIKit, as in the box where a message is written.
+            Behind().frame(width: 398, height: 56).offset(x: 16, y: 391)
+            Color.orange.frame(width: 398, height: 36).contentShape(Rectangle()).gesture(DragGesture().onEnded { _ in count("strip") }).onTapGesture { count("strip") }
+                .offset(x: 16, y: 355)
+            plus("small").contentShape(RoundedRectangle(cornerRadius: 12).inset(by: -4)).offset(x: 26, y: 401)
+            // A cross without anything around it that takes touches.
+            Button { count("cross") } label: { Image(systemName: "xmark").frame(width: 16, height: 16).background(.red) }.buttonStyle(.plain).offset(x: 300, y: 520)
+        }
+        .ignoresSafeArea()
+        .task {
+            let watcher = Watcher(), file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("touch.txt")
+            guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+            window.addGestureRecognizer(watcher)
+            defer { window.removeGestureRecognizer(watcher); try? FileManager.default.removeItem(at: file); Page.see("done", 1) }
+            await rest(0.5)
+            let wanted: [(String, Double, Double, Int, Double)] = [
+                ("plain button", 90, 225, 90, 24), ("button with a long press, tapped", 250, 225, 90, 24), ("the same, held", 250, 225, 700, 24),
+                ("the same, tapped again", 250, 225, 90, 24), ("button with a drag, tapped", 90, 305, 90, 24),
+                ("small button, centre", 44, 419, 90, 24), ("4 below its upper edge", 44, 405, 90, 24), ("1 below its upper edge", 44, 399, 90, 24),
+                ("3 from its left edge", 25, 419, 90, 24), ("centre, large finger", 44, 419, 90, 40), ("8 below its upper edge, large finger", 44, 405, 90, 40),
+                ("the strip, 4 above its lower edge", 44, 387, 90, 24), ("beside the small button", 100, 419, 90, 24),
+                ("cross, centre", 308, 528, 90, 24), ("6 beside the cross", 322, 528, 90, 24), ("14 beside the cross", 330, 528, 90, 24),
+            ]
+            for (number, (name, x, y, milliseconds, size)) in wanted.enumerated() {
+                let before = watcher.left
+                counts = [:]
+                try? "\(number + 1) \(x) \(y) \(milliseconds) \(size)\n".write(to: file, atomically: true, encoding: .utf8)
+                for _ in 0..<60 where watcher.left == before { await rest(0.05) }
+                guard watcher.left > before else { report("     nobody touches the screen: check_phone.sh and tap are missing"); return }
+                await rest(0.4)
+                let what = counts.isEmpty ? "nothing" : counts.sorted { $0.key < $1.key }.map { $0.value == 1 ? $0.key : "\($0.key) \($0.value) times" }.joined(separator: ", ")
+                let still = Self.pressed.filter { $0.value }.keys.sorted()
+                report("     \(name): \(what)" + (still.isEmpty ? "" : ", still pressed: " + still.joined(separator: ", ")))
+            }
         }
     }
 }

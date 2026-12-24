@@ -18,6 +18,18 @@ import names
 # Of these iOS 16 has its own, and encore-patch lets apps use ours.
 REPLACED = ('_swift_getWitnessTable', '_swift_initClassMetadata2', '_swift_allocateGenericClassMetadata', '_swift_allocateGenericValueMetadata')
 
+# Of these too, but ours need iOS 16's own. So they get names that Apple does not have, and encore-patch renames what apps ask for (kRenamed in
+# patcher/rewrite.cpp): {ours: how the compiler's name for it looks}
+BESIDE = {'_$encoreHighPriorityGesture': r'25encoreHighPriorityGesture_\w+F$', '_$encoreHighPriorityGestureType': r'25encoreHighPriorityGesture_\w+FQOMQ$'}
+
+
+def beside(mine):
+    """{our name: the compiler's}"""
+    found = {new: [n for n in mine if re.search(pattern, n)] for new, pattern in BESIDE.items()}
+    if any(len(some) != 1 for some in found.values()):
+        raise SystemExit('not one name each: %s' % found)
+    return {new: have for new, (have,) in found.items()}
+
 
 def defined(paths):
     """Names that the object files offer to others."""
@@ -52,7 +64,7 @@ def main():
     apple = {n for n in apple if not n.startswith(tuple(names.OWN_TYPES))}
     native -= names.doubles(mine, apple, native)
     exports = {n for n in mine if n in apple and n not in native} | {n for n in REPLACED if n in mine}
-    aliases = names.pairs({n for n in apple - native - mine if n.startswith('_$s')}, {n for n in mine - apple if n.startswith('_$s')})
+    aliases = names.pairs({n for n in apple - native - mine if n.startswith('_$s')}, {n for n in mine - apple if n.startswith('_$s')}) | beside(mine)
     # EncoreApps16's tables are for its own types, so those of the types that are replaced are made here too.
     official, (_, other) = names.encore_names(old), names.replaced(exports | set(aliases), old)
     stale = {n for n, m in names.meanings(n for n in official if n.startswith('_$s') and n.endswith('WP')).items() if other(m)}
