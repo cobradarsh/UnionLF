@@ -9,7 +9,7 @@ import SwiftUI
 import TipKit
 
 private struct Item { var value: Int; var name: String }
-private struct Holder<Value: Codable>: Codable { var value: Value? }
+private struct Stored<Value: Codable>: Codable { var value: Value? }
 
 struct ExampleTip: Tip {
     @Parameter static var ready: Bool = false
@@ -103,7 +103,7 @@ struct AddedCheck {
         letters.removeSubranges(vowels)
         let moved = letters.moveSubranges(RangeSet(0..<2), to: 5)
         check("moved ranges", chosen == "aei" && String(letters) == "dfgbchj" && moved == 3..<5, "\(chosen) \(String(letters)) \(moved)")
-        let data = try JSONEncoder().encode(Holder<Never>()), back = try JSONDecoder().decode(Holder<Never>.self, from: data)
+        let data = try JSONEncoder().encode(Stored<Never>()), back = try JSONDecoder().decode(Stored<Never>.self, from: data)
         check("Never as data", String(decoding: data, as: UTF8.self) == "{}" && back.value == nil)
     }
 
