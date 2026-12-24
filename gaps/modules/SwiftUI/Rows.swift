@@ -372,10 +372,13 @@ private struct EncoreFollower: UIViewRepresentable {
         let targets = targets, moved = moved, ready = ready
         targets.follower = view
         view.moved = { [weak targets] in targets?.tell() }
+        var seen = 0
         view.move = { [weak view] in
             guard let view, let scroll = view.scrollView() else { return }
-            targets.scroll = scroll
-            ready?(view, scroll)
+            if seen != view.finds {
+                (seen, targets.scroll) = (view.finds, scroll)
+                ready?(view, scroll)
+            }
             moved()
         }
         view.later()
@@ -499,11 +502,11 @@ public struct _ScrollTargetBehaviorEnvironmentContext: Sendable {}
 
 /// Places are counted from the start of the content.
 @dynamicMemberLookup public struct ScrollTargetBehaviorContext: @unchecked Sendable {
-    public let originalTarget: ScrollTarget
-    public let velocity: CGVector
-    public let contentSize: CGSize
-    public let containerSize: CGSize
-    public let axes: Axis.Set
+    public var originalTarget: ScrollTarget
+    public var velocity: CGVector
+    public var contentSize: CGSize
+    public var containerSize: CGSize
+    public var axes: Axis.Set
     let environment: EnvironmentValues
     let rows: [CGRect]
     public subscript<T>(dynamicMember keyPath: KeyPath<EnvironmentValues, T>) -> T { environment[keyPath: keyPath] }
@@ -564,7 +567,7 @@ public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior, Sendable {
             let edges = Array(Set(rows.map { $0.start.rounded() })).sorted()
             func closest(_ place: CGFloat) -> Int? { edges.indices.min { abs(edges[$0] - place) < abs(edges[$1] - place) } }
             guard let from = closest(start), var to = closest(place) else { return place }
-            if to == from, abs(speed) > 200 { to += speed > 0 ? 1 : -1 }            // a flick goes on to the next row
+            if to == from, abs(speed) > 0.2 { to += speed > 0 ? 1 : -1 }            // a flick goes on to the next row
             var most = edges.count
             switch limit.kind {
             case .one: most = 1
@@ -615,32 +618,29 @@ private struct EncoreSnapping: ViewModifier {
         content.modifier(EncoreAroundRows(targets: targets, ready: { finder, scroll in
             let paging = behavior is PagingScrollTargetBehavior || (behavior as? AnyScrollTargetBehavior)?.base is PagingScrollTargetBehavior
             if scroll.isPagingEnabled != paging { scroll.isPagingEnabled = paging }
-            finder.released = paging ? nil : { scroll, start, speed in stop(scroll, start, speed) }
+            finder.stop = paging ? nil : { scroll, start, end, speed in place(scroll, start, end, speed) }
         }, moved: {}))
     }
 
     /// The scroll view would run on to a place that follows from its speed. The behaviour may name another one.
-    private func stop(_ scroll: UIScrollView, _ start: CGPoint, _ finger: CGPoint) {
-        let inset = scroll.adjustedContentInset, size = scroll.bounds.inset(by: inset).size, now = scroll.contentOffset
+    private func place(_ scroll: UIScrollView, _ start: CGPoint, _ end: CGPoint, _ speed: CGPoint) -> CGPoint {
+        let inset = scroll.adjustedContentInset, size = scroll.bounds.inset(by: inset).size
         let low = CGPoint(x: -inset.left, y: -inset.top)
         let high = CGPoint(x: max(low.x, scroll.contentSize.width - scroll.bounds.width + inset.right),
                            y: max(low.y, scroll.contentSize.height - scroll.bounds.height + inset.bottom))
-        let horizontal = high.x > low.x + 1, vertical = high.y > low.y + 1, rate = scroll.decelerationRate.rawValue, far = rate / (1 - rate) / 1000
-        func inside(_ place: CGPoint) -> CGPoint {
-            CGPoint(x: horizontal ? min(max(place.x, low.x), high.x) : now.x, y: vertical ? min(max(place.y, low.y), high.y) : now.y)
-        }
         func target(_ offset: CGPoint) -> ScrollTarget { ScrollTarget(rect: CGRect(origin: CGPoint(x: offset.x - low.x, y: offset.y - low.y), size: size)) }
-        let end = inside(CGPoint(x: now.x - finger.x * far, y: now.y - finger.y * far))
         var axes: Axis.Set = []
-        if horizontal { axes.insert(.horizontal) }
-        if vertical { axes.insert(.vertical) }
+        if high.x > low.x + 1 { axes.insert(.horizontal) }
+        if high.y > low.y + 1 { axes.insert(.vertical) }
         var goal = target(end)
         behavior.updateTarget(&goal, context: ScrollTargetBehaviorContext(
-            originalTarget: target(start), velocity: CGVector(dx: -finger.x, dy: -finger.y), contentSize: scroll.contentSize, containerSize: size,
+            originalTarget: target(start), velocity: CGVector(dx: speed.x, dy: speed.y), contentSize: scroll.contentSize, containerSize: size,
             axes: axes, environment: environment, rows: targets.rows.map { $0.frame }))
         let anchor = goal.anchor ?? .topLeading
-        let place = inside(CGPoint(x: goal.rect.minX + anchor.x * (goal.rect.width - size.width) + low.x, y: goal.rect.minY + anchor.y * (goal.rect.height - size.height) + low.y))
-        if abs(place.x - end.x) > 0.5 || abs(place.y - end.y) > 0.5 { scroll.setContentOffset(place, animated: true) }
+        var place = end
+        if axes.contains(.horizontal) { place.x = min(max(goal.rect.minX + anchor.x * (goal.rect.width - size.width) + low.x, low.x), high.x) }
+        if axes.contains(.vertical) { place.y = min(max(goal.rect.minY + anchor.y * (goal.rect.height - size.height) + low.y, low.y), high.y) }
+        return place
     }
 }
 extension View {

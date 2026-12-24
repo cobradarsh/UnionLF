@@ -71,16 +71,29 @@ extension ScrollPosition: Equatable {
     }
 }
 
+@_silgen_name("encore_set_stop") private func setStop(_ scroll: UIScrollView, _ stop: (@convention(block) (UIScrollView, CGPoint, UnsafeMutablePointer<CGPoint>) -> Void)?)
+
 /// Sits behind the scroll view that the modifier describes, finds the UIScrollView of it, and moves that.
 final class EncoreScrollFinder: UIView {
     var move: (() -> Void)?
     var touched: (() -> Void)?          // the user moves it
     var moved: (() -> Void)?            // it is at another place, or its content has another size
-    /// The user lets it go: where it was when the finger came, and how fast the finger is.
-    var released: ((UIScrollView, CGPoint, CGPoint) -> Void)?
+    /// Names the place where it stops after the user has let it go. It gets the place where the finger came, the one where it would stop by
+    /// itself, and the speed in points per millisecond.
+    var stop: ((_ scroll: UIScrollView, _ from: CGPoint, _ to: CGPoint, _ speed: CGPoint) -> CGPoint)? {
+        didSet {
+            guard let known, stop != nil || oldValue != nil else { return }
+            guard stop != nil else { return setStop(known, nil) }
+            setStop(known) { [weak self] scroll, speed, place in
+                guard let self, let stop = self.stop else { return }
+                place.pointee = stop(scroll, self.start, place.pointee, speed)
+            }
+        }
+    }
     private var start = CGPoint.zero
     private var watch: [NSKeyValueObservation] = []
     private weak var known: UIScrollView?
+    private(set) var finds = 0          // goes up when it has found one, also the same once more
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -88,6 +101,7 @@ final class EncoreScrollFinder: UIView {
     }
     private func leave() {
         known?.panGestureRecognizer.removeTarget(self, action: #selector(pan))
+        stop = nil
         (watch, known) = ([], nil)
     }
     override func layoutSubviews() {
@@ -115,6 +129,7 @@ final class EncoreScrollFinder: UIView {
             node = view.superview
         }
         guard let found = known else { return nil }
+        finds += 1
         watch = [found.observe(\.contentOffset) { [weak self] scroll, _ in
             if scroll.isDragging { DispatchQueue.main.async { self?.touched?() } }
             self?.moved?()
@@ -125,7 +140,6 @@ final class EncoreScrollFinder: UIView {
     @objc private func pan(_ pan: UIPanGestureRecognizer) {
         guard let scroll = pan.view as? UIScrollView, scroll === known else { return }
         if pan.state == .began { start = scroll.contentOffset }
-        if pan.state == .ended { released?(scroll, start, pan.velocity(in: scroll)) }
     }
 }
 

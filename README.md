@@ -14,16 +14,21 @@ What differs from the original:
 - Apps installed with TrollStore are left alone.
 - Views that have properties of their own follow `@Observable` values (`uikit/Observation.h`). With the original they keep their old
   content on iOS 16.5, for example a loading screen.
-- `EncoreGaps16` (`gaps/`) adds functions of iOS 17 and 18 for which the original only has a stand-in that returns nothing, for example
-  `UIShape.capsule` and `ContentUnavailableView` with a title and a symbol. `EncoreApps16` passes them on.
+- `EncoreGaps16` (`gaps/`) adds functions of iOS 17 and 18 that the original lacks or has only as an empty shell, and `EncoreApps16`
+  passes them on. [gaps/README.md](gaps/README.md) says how, and what is only similar to iOS 18.
+- Web sign-ins that end at an https address of the app work (`signin/`). iOS 16 can only return to an app through a scheme.
+- Types with a variable number of parameters are recognised in the apps' own files (`patcher/variadic.cpp`).
 - Every program and library of an adapted app is signed again, also those that need no other change: an adapted app cannot load a file
   that still has the App Store's signature.
+
+Brave, Claude, ChatGPT and Grok (December 2026) open with it. What they do after signing in has not been tested.
 
 `prebuilt/` and most of `data/` are files of the official package, unchanged (`tools/upstream.sha256`); their source is in the original
 repository.
 
 ## Use
 
+- A newly downloaded app is adapted when its installation ends, which takes up to half a minute. Opened earlier, it crashes.
 - `encore-patch list | patch <bundle id> | restore <bundle id>`, as root. The log is `/var/log/encore-patch.log`.
 - The App Store is told that the phone runs iOS 18.7, so updates of other apps may also be versions for a newer iOS. Keep automatic
   updates off. `touch /rootfs/private/var/tmp/encore-installer.off` gives the App Store its own behaviour back, removing that file
@@ -34,4 +39,5 @@ repository.
 ## Test
 
 `test/` is a small app that requires iOS 18. App Store files are encrypted and it is not, so the build also makes `encore-patch-test`,
-the same patcher compiled with `ENCORE_TEST`, which accepts it. Both are in the build's artifact and not in the package.
+the same patcher compiled with `ENCORE_TEST`, which accepts it. Both are in the build's artifact and not in the package. The app goes through
+its pages by itself, compares what comes out with what iOS 18 gives, and writes the result to its folder.

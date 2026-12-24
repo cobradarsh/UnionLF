@@ -45,6 +45,7 @@ Movement
 Lists and scrolling
 - Rows are known only in stacks and grids that hold `ForEach` or views with `id(_:)` directly. A stack made of a view of the app's own
   stays as it is: `scrollPosition(id:)` still scrolls there, but does not follow the finger.
+- A list does not hold the row it shows in its place when rows are added before it.
 - `scrollTransition` between two effects of a different kind switches halfway.
 - Scroll indicators and margins keep to what iOS 16 can do.
 
