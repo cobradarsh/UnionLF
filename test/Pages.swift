@@ -541,6 +541,10 @@ struct ControlsPage: View {
     @State private var importing = false
     @State private var sheet = false
     @Namespace private var space
+    private var borders: some View {
+        let shapes = [ButtonBorderShape.automatic, .capsule, .roundedRectangle(radius: 4), .circle]
+        return ForEach(shapes.indices, id: \.self) { number in Button {} label: { Image(systemName: "plus") }.buttonBorderShape(shapes[number]) }
+    }
     var body: some View {
         NavigationStack {
             List {
@@ -548,6 +552,11 @@ struct ControlsPage: View {
                     Picker(selection: $choice) { Text("One").tag(1); Text("Two").tag(2) } label: { Text("Choice") } currentValueLabel: { Text("Now \(choice)") }
                     NavigationLink("Zoom") { Text("There").navigationTransition(.zoom(sourceID: 1, in: space)) }.matchedTransitionSource(id: 1, in: space) { $0.background(.red) }
                     Menu("Palette") { ControlGroup { Button("A") {}; Button("B") {} }.controlGroupStyle(.palette) }
+                }
+                Section("Borders") {
+                    HStack { borders }.buttonStyle(.bordered)
+                    HStack { borders }.buttonStyle(.borderedProminent)
+                    Rectangle().fill(.separator).frame(height: 2)
                 }
                 Section("More") {
                     Text("Turn me").gesture(RotateGesture().onChanged { _ in })

@@ -2,8 +2,8 @@
 
 What apps for iOS 17 and 18 ask for, iOS 16 lacks, and Encore's own library lacks too or has only as an empty shell.
 
-`wanted.txt` holds the 744 names that Claude, ChatGPT, Grok and Brave (the versions of December 2026) ask for and iOS 16.5 with Encore Lite
-0.2.0 did not have. `unneeded.txt` holds those of them that are left out on purpose, each group with its reason. `tools/check_gaps.py` stops
+`wanted.txt` holds the 770 names that Claude, ChatGPT, Grok and Brave (the versions of December 2026) ask for and iOS 16.5 with Encore Lite
+0.2.0 did not have, or has in a form that does not fit. `unneeded.txt` holds those of them that are left out on purpose, each group with its reason. `tools/check_gaps.py` stops
 the build when any other one is missing.
 
 ## How it works
@@ -15,6 +15,25 @@ the build when any other one is missing.
 - `stubs/` tells the compiler about types of `EncoreApps16`. Nothing of it gets into the library.
 - A default that a protocol brings along must never be answered with the call that looks it up in a type's table: it would call itself for
   ever. `tools/names.py` keeps the two apart.
+
+## Where iOS 16.5 has the name, but not the thing
+
+- Of a few newer types iOS 16.5 has an unfinished or an older form under the same name: `Section`, `ListSectionSpacing`, `Tab`. Apps must
+  get all of such a type from one place. `Section` is still needed to show ours, so ours is `NewerUI.Section`, and `encore-patch` renames
+  what the apps ask for (`kOwnTypes` in `patcher/rewrite.cpp`).
+- `highPriorityGesture(_:including:)` works, but not for a long press before a button: a short tap does nothing. Ours
+  (`modules/SwiftUI/LongPress.swift`) uses iOS 16's own function, so it has a name of its own too (`kRenamed`).
+- A function that is declared with `throws(Failure)` hands on the error itself, one with `throws` a box around it. The two must not be mixed.
+
+## Faults of iOS 16.5 that these apps run into
+
+`Faults.m` and `TypeNames.cpp` work around them. Two of them need a change in the code of Foundation and SwiftUI. It is made in the app's
+own copy in memory, for as long as the app runs, and only where the code looks as expected. Files stay as they are.
+
+- A picture with a scale below 1 stops the app when SwiftUI shows it.
+- Setting an attribute of a text that begins with a line break stops the app (Foundation).
+- A small button inside a `contentShape(_:)` reacts only in its middle (SwiftUI). Apps built for iOS 18 do not have this on iOS 18.
+- The runtime misreads types with a variable number of parameters, and cannot spell their names for Objective-C.
 
 ## Sign-in with an https address
 
@@ -48,6 +67,8 @@ Lists and scrolling
 - A list does not hold the row it shows in its place when rows are added before it.
 - `scrollTransition` between two effects of a different kind switches halfway.
 - Scroll indicators and margins keep to what iOS 16 can do.
+- Between the sections of a list there are two distances, 12 points and iOS 16's usual one; the closer one is taken. Plain lists have one.
+- A closed section of a sidebar list may show iOS 16's own arrow the wrong way round.
 
 Screens
 - Tabs use iOS 16's tab bar. Popovers appear as sheets on an iPhone. `presentationSizing` is ignored.
