@@ -52,10 +52,25 @@ jobs:
       - name: Pack
         run: python3 tools/build_deb.py out packages
 
+      - name: Build the test app and a patcher that accepts it (not in the package)
+        run: |
+          set -euo pipefail
+          APP=test/out/Payload/EncoreCheck.app; mkdir -p "$APP"
+          xcrun -sdk iphoneos swiftc -O -target arm64-apple-ios18.0 -parse-as-library test/EncoreCheck.swift -o "$APP/EncoreCheck"
+          cp test/Info.plist "$APP/"
+          codesign -f -s - --entitlements test/entitlements.plist --generate-entitlement-der "$APP"
+          (cd test/out && zip -qr EncoreCheck.ipa Payload && rm -r Payload)
+          clang++ -arch arm64 -isysroot "$SDK" -miphoneos-version-min=16.0 -O2 -Wall -Werror -std=c++17 -fobjc-arc \
+            -Wno-missing-field-initializers -DENCORE_TEST patcher/metallib.cpp patcher/rewrite.cpp patcher/exports.cpp patcher/main.mm \
+            -framework Foundation -o test/out/encore-patch-test
+          strip -x test/out/encore-patch-test
+          ldid -Spatcher/entitlements.plist test/out/encore-patch-test
+
       - uses: actions/upload-artifact@v4
         with:
           name: encore-roothide-${{ matrix.runner }}
           path: |
             packages/*.deb
             out/encore-patch
+            test/out/*
           if-no-files-found: error

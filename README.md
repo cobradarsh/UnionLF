@@ -24,3 +24,8 @@ repository.
   turns the package on again.
 - Removing the package puts the App Store files of every adapted app back.
 - RootHide counts an adapted app as a jailbreak app: apps on RootHide's blacklist cannot open it through a link.
+
+## Test
+
+`test/` is a small app that requires iOS 18. App Store files are encrypted and it is not, so the build also makes `encore-patch-test`,
+the same patcher compiled with `ENCORE_TEST`, which accepts it. Both are in the build's artifact and not in the package.

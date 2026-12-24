@@ -469,8 +469,11 @@ static void patchApp(const App &a) {
     if (a.major >= 26) fail(@"%@ needs iOS %@: iOS 16 cannot open its encryption", a.name, a.minimum);
     switch (conditionOf(a)) {
     case Patched: fail(@"%@ is patched already", a.name);
-    case Foreign: fail(@"%@ is not as the App Store delivered it", a.name);
     case Unreadable: fail(@"%@ cannot be read", a.name);
+    case Foreign:
+#ifndef ENCORE_TEST                 // the app in test/ is not encrypted
+        fail(@"%@ is not as the App Store delivered it", a.name);
+#endif
     case Store: break;
     }
     say(@"%@ %@", a.name, a.version);
@@ -485,8 +488,12 @@ static void patchApp(const App &a) {
 
         say(@"  decrypting");
         stopApp(a);                         // a running copy would be reused instead of launched
+#ifdef ENCORE_TEST
+        int status = copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE);
+#else
         NSString *log = [work stringByAppendingPathComponent:@"decrypt.log"];
         int status = run(@[kHelper, @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
+#endif
         if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
 
         say(@"  checking what iOS 16 lacks");
