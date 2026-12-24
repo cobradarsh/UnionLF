@@ -30,7 +30,7 @@ compile() {   # sdk, target, folder for the objects, extra flags...  (one clang 
   ' sh {} "$obj" "$ROOT" "$sdk" "$target" $FLAGS "$@"
 }
 
-echo "=== for the phone: Wingman $VER, build $BUILD for WhatsApp ==="
+echo "=== for the phone: Wingman $VER, build $BUILD ==="
 compile iphoneos arm64-apple-ios16.0 build/phone -Os -g
 xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -g -Wl,-dead_strip -install_name "$NAME" \
   build/phone/*.o $LIBS -o out/Wingman.dylib

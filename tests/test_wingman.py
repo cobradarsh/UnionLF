@@ -2357,10 +2357,10 @@ check("the Simulator checks the keys, the cursor inside a word and the reader's 
 check("... and that the reader finds the same chat in the smaller pictures",
       ("[self _smallReading:sample full:transcript out:o check:check then:^{" in _stself, "k = MIN(1, 1568 / MAX(w, h));" in _stself), (True, True))
 
-# ───────────────────────── the version that lives inside WhatsApp (inapp/) ─────────────────────────
+# ───────────────────────── the version that lives inside an app (inapp/) ─────────────────────────
 _built = re.search(r'SRC="(.*?)"', _read("inapp/build.sh"), re.S).group(1).split()
 _insrc = {n: _read(n) for n in _built}
-check("inside WhatsApp: the tweak's sheet, reader and requests are in it, SpringBoard's side is not",
+check("inside an app: the tweak's sheet, reader and requests are in it, SpringBoard's side is not",
       ({"WPSheet.m", "WMOCR.m", "WMAPIClient.m", "WMPrompts.m", "WMModels.m"} <= set(_built),
        {"Tweak.x", "WPHost.m", "WPFocus.m", "WPScroll.m", "WPSelfTest.m", "WMSettings.m", "stock/Shared/WAStore.m"} & set(_built)), (True, set()))
 check("no block is held weakly anywhere in it (the October crash)",
@@ -2368,6 +2368,11 @@ check("no block is held weakly anywhere in it (the October crash)",
 check("nothing of the app is hooked or replaced, and no button of the app is ever pressed",
       ([n for n, s in _insrc.items() if re.search(r"method_setImplementation|method_exchangeImplementations|class_replaceMethod|MSHook", s)],
        "sendActionsForControlEvents" in _insrc["inapp/WIApp.m"]), ([], False))
+check("a field of one line is the box only while I type in it, and never one for a password, a number or a code",
+      ("[v isKindOfClass:[UITextField class]] && v.isFirstResponder && WIForWords" in _insrc["inapp/WIApp.m"],
+       "f.isSecureTextEntry || f.textContentType.length" in _insrc["inapp/WIApp.m"]), (True, True))
+check("it names the app it is in, not WhatsApp",
+      [n for n in ("inapp/WIApp.m", "WPSheet.m", "WPBubble.m") if re.search(r'@"[^"\n]*WhatsApp[^"\n]*"', _insrc[n])], [])
 check("a tapped reply waits for the sheet to go, and a search field is no message box",
       ("[self _close];\n            [WIApp typeReply:reply];" in _insrc["WPSheet.m"], 'rangeOfString:@"search"' in _insrc["inapp/WIApp.m"]), (True, True))
 

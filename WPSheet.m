@@ -1642,7 +1642,7 @@ static UIImage *WPPaletteImage(NSInteger index, CGSize size) {
     _status.text = _pending > 0 ? (_busyText ?: @"Writing replies…") : failed ? _failText
                                 : [NSString stringWithFormat:@"%@ · Wingman Plus %@", providerName, kWPVersion];
 #if WM_IN_APP
-    if (_pending == 0 && !failed) _status.text = [NSString stringWithFormat:@"%@ · Wingman %@ in WhatsApp", providerName, kWPVersion];
+    if (_pending == 0 && !failed) _status.text = [NSString stringWithFormat:@"%@ · Wingman %@ in %@", providerName, kWPVersion, [WMApps currentAppName]];
 #endif
     [_scroll addSubview:_status];
     // While a batch is held back after a tap on a vibe: one tap here and nothing is sent.
@@ -2269,7 +2269,7 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
 #if WM_IN_APP
 #pragma mark - inside an app
 
-// WhatsApp goes to the background: the sheet closes now, before iOS takes the picture for the app switcher (the replies
+// The app goes to the background: the sheet closes now, before iOS takes the picture for the app switcher (the replies
 // are private). As on every close they are kept for ten minutes.
 + (void)leftTheApp { [[self _current] _close]; }
 

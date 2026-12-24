@@ -1,23 +1,24 @@
-/*  WIApp.h — Wingman inside one app: WhatsApp on an iPhone without a jailbreak.
+/*  WIApp.h — Wingman inside one app, on an iPhone without a jailbreak.
 
     On a jailbroken iPhone Wingman Plus runs in SpringBoard, above every app, and nothing of it is ever inside one.
-    Without a jailbreak nothing runs there. What can run is a library inside the one app it is for: Watusi's WhatsApp is
-    signed on the PC anyway, so this library goes along in it. The bubble, the sheet, the vibes, the reader and the
-    requests are the tweak's own files, compiled with WM_IN_APP=1. This folder has only what differs:
+    Without a jailbreak nothing runs there. What can run is a library inside the one app it is for: Watusi's WhatsApp was
+    the first, being signed on the PC anyway. Nothing in here is WhatsApp's own: the library finds its way about by what a
+    page has on it. The bubble, the sheet, the vibes, the reader and the requests are the tweak's own files, compiled with
+    WM_IN_APP=1. This folder has only what differs:
 
       WIApp.m      the start; the app's windows, its keyboard and its message box; the log
       WICapture.m  WPCapture: the picture is drawn from the app's own windows
       WIHost.m     WPHost, WPFocus, WPScroll, WPSelfTest: what the tweak asks SpringBoard
       WIStore.m    WAStore: the App Group the Wingman app keeps its settings in (stock/Shared/WASettings.m does the rest)
 
-    A crash in here is a crash of WhatsApp. So nothing of the app is hooked or replaced, nothing starts before the app is
+    A crash in here is a crash of the app. So nothing of the app is hooked or replaced, nothing starts before the app is
     on screen, whatever touches the app's views is guarded, and a copy that keeps going down right after its start is held
     back for one launch (WIBegin).                                                         Adarsh · 2026   */
 
 #import <UIKit/UIKit.h>
 #import <Security/Security.h>
 
-#define WI_BUILD @"2"                // counts the builds for WhatsApp made of one tweak version
+#define WI_BUILD @"3"                // counts the builds made of one tweak version
 
 // Wingman's windows. One of these is never in a capture, never takes the keyboard (the sheet's does: WPSheetWindow) and
 // has no say about the status bar.

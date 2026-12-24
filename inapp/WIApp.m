@@ -147,10 +147,19 @@ static BOOL WIKeyboardWindow(UIWindow *w) {
 
 #pragma mark - the message box
 
+// A field for words: not for a password, a number, an e-mail address, a web address or a code from a message.
+static BOOL WIForWords(UITextField *f) {
+    if (f.isSecureTextEntry || f.textContentType.length) return NO;
+    return f.keyboardType == UIKeyboardTypeDefault || f.keyboardType == UIKeyboardTypeASCIICapable || f.keyboardType == UIKeyboardTypeTwitter;
+}
+
 // How likely a view is what a message is typed in; 0: not at all. WhatsApp's is a WAChatBarInputTextView. The search
-// field above its list of chats is a text view too, so names count.
+// field above its list of chats is a text view too, so names count. A field of one line (a dating app's comment on a
+// like) counts only while I am typing in it.
 static NSInteger WIBoxRank(UIView *v) {
-    if (![v isKindOfClass:[UITextView class]] || !((UITextView *)v).isEditable) return 0;
+    BOOL page = [v isKindOfClass:[UITextView class]] && ((UITextView *)v).isEditable;
+    BOOL line = [v isKindOfClass:[UITextField class]] && v.isFirstResponder && WIForWords((UITextField *)v);
+    if (!page && !line) return 0;
     for (UIView *up = v; up; up = up.superview)
         if ([NSStringFromClass([up class]) rangeOfString:@"search" options:NSCaseInsensitiveSearch].location != NSNotFound) return 0;
     NSInteger rank = 1;
@@ -170,7 +179,7 @@ static void WILookForBox(UIView *v, UIWindow *win, int depth, UIView **best, NSI
         }
         return;
     }
-    if ([v isKindOfClass:[UITextView class]]) return;
+    if ([v isKindOfClass:[UITextView class]] || [v isKindOfClass:[UITextField class]]) return;
     for (UIView *s in v.subviews) WILookForBox(s, win, depth + 1, best, bestRank, bestY);
 }
 
@@ -304,7 +313,7 @@ static NSString *WITextIn(id<UITextInput> box) {
 
 + (NSString *)settingsNote {
     return [WAStore isShared] ? @"The key, the model and what is set here are shared with the Wingman app on this iPhone."
-                              : @"The Wingman app's settings were not found, so these are kept in WhatsApp only.";
+                              : [NSString stringWithFormat:@"The Wingman app's settings were not found, so these are kept in %@ only.", [WMApps currentAppName]];
 }
 
 #pragma mark - log
@@ -418,7 +427,7 @@ static void WIBegin(void) {
 
     WMSettings *s = [WMSettings shared];
     NSBundle *me = [NSBundle mainBundle];
-    [WIApp log:[NSString stringWithFormat:@"start: Wingman %@, build %@ for WhatsApp, in %@ %@ on iOS %@; %@; %@; model %@; bubble %@; before: %ld",
+    [WIApp log:[NSString stringWithFormat:@"start: Wingman %@, build %@, in %@ %@ on iOS %@; %@; %@; model %@; bubble %@; before: %ld",
                 kWPVersion, WI_BUILD, me.bundleIdentifier, me.infoDictionary[@"CFBundleShortVersionString"] ?: @"?",
                 [UIDevice currentDevice].systemVersion, [WAStore sharingNote],
                 [s keyForProvider:s.provider].length ? @"key found" : @"NO KEY", [s modelForProvider:s.provider],

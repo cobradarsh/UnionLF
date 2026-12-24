@@ -1,4 +1,4 @@
-/*  ChatLab.m — a made-up chat app for the iOS Simulator. The library that goes into WhatsApp is loaded into this first.
+/*  ChatLab.m — a made-up chat app for the iOS Simulator. The library that goes into an app is loaded into this first.
 
     It has what matters of a chat app: its own window and scene, a list with a search field that is a text view, a chat
     with bubbles on both sides, a box to type in that rides on the keyboard, a send button that shows once something is
@@ -9,7 +9,8 @@
     works on the main one; its lines go to Documents/lab.txt. run.sh starts it and does what an app cannot: pictures of
     the screen, and another app in front for a while (Documents/ask-*).
 
-      -lab all      everything below, in order
+      -lab all      everything below but the next one, in order
+      -lab dating   a dating app's pages: a profile, a like with a line for a comment, a chat on a white page
       -lab models   the model list only, many times (the build that checks every memory access)
       -lab die      goes down two seconds after Wingman's start (the start guard)
       -lab guard    says whether Wingman started this time                                      Adarsh · 2026   */
@@ -18,6 +19,7 @@
 #import <Security/Security.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import "../../Wingman.h"         // for the numbers of the vibes; its classes are found by name all the same
 
 #pragma mark - calls by name
 
@@ -78,6 +80,7 @@ static void shot(NSString *name) { rest(0.4); ask([@"shot-" stringByAppendingStr
 static NSTimeInterval gAnswerAfter = 0.3;
 static NSInteger gListPages = 3, gListCalls, gWriteCalls, gOtherCalls, gBadHeaders;
 static NSString *gLastAsked;                       // the text part of the last request for replies
+static NSInteger gLastPictures;                    // and how many pictures it had
 
 @interface LabServer : NSURLProtocol
 @end
@@ -116,8 +119,13 @@ static NSString *gLastAsked;                       // the text part of the last 
         gWriteCalls++;
         NSDictionary *body = [NSJSONSerialization JSONObjectWithData:[self _body] options:0 error:NULL];
         NSMutableString *asked = [NSMutableString string];
-        for (NSDictionary *part in body[@"messages"][0][@"content"]) if (part[@"text"]) [asked appendString:part[@"text"]];
+        NSInteger pictures = 0;
+        for (NSDictionary *part in body[@"messages"][0][@"content"]) {
+            if (part[@"text"]) [asked appendString:part[@"text"]];
+            if ([part[@"type"] isEqual:@"image"]) pictures++;
+        }
         gLastAsked = asked;
+        gLastPictures = pictures;
         NSMutableArray *five = [NSMutableArray array];
         for (int i = 1; i <= 5; i++) [five addObject:[NSString stringWithFormat:@"Made up answer %d of round %ld, see you at the lake", i, (long)gWriteCalls]];
         NSString *text = [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:five options:0 error:NULL] encoding:NSUTF8StringEncoding];
@@ -148,12 +156,17 @@ static void useLabServer(void) {
 static NSString *const kGroup = @"group.lab.two";            // of the five in the made-up profile, the one with settings in it
 static NSInteger gBoxChanges;
 static BOOL gBoxRefuses;
+static BOOL gWhite;                                          // the chat as a dating app draws it: see -viewDidLoad
 
 @interface LabChatBarInputTextView : UITextView
 @end
 @implementation LabChatBarInputTextView
 // (A box's delegate is not asked about text a program puts in, so one that takes nothing has to say so here.)
 - (void)insertText:(NSString *)text { if (!gBoxRefuses) [super insertText:text]; }
+@end
+@interface LabPlainTextView : UITextView                     // a box whose name says nothing
+@end
+@implementation LabPlainTextView
 @end
 @interface LabSearchBarTextView : UITextView
 @end
@@ -162,7 +175,7 @@ static BOOL gBoxRefuses;
 
 @interface LabChatVC : UIViewController <UITextViewDelegate>
 @property (nonatomic, strong) UIScrollView *scroll;
-@property (nonatomic, strong) LabChatBarInputTextView *box;
+@property (nonatomic, strong) UITextView *box;
 @property (nonatomic, strong) UIButton *send;
 @property (nonatomic, strong) UIView *bar;
 @end
@@ -196,18 +209,44 @@ static NSArray<NSArray *> *messages(void) {                  // 0: theirs, 1: mi
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Lab contact";
-    self.view.backgroundColor = [UIColor colorWithRed:0.93 green:0.90 blue:0.86 alpha:1];
+    self.view.backgroundColor = gWhite ? UIColor.whiteColor : [UIColor colorWithRed:0.93 green:0.90 blue:0.86 alpha:1];
     CGFloat W = self.view.bounds.size.width;
     _scroll = [[UIScrollView alloc] init];
     _scroll.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_scroll];
     CGFloat y = 12;
     int minute = 5;
-    for (NSArray *m in messages()) {
+    NSArray<NSArray *> *all = messages();
+    for (NSUInteger i = 0; i < all.count; i++) {
+        NSArray *m = all[i];
         BOOL mine = [m[0] boolValue];
         UILabel *t = [UILabel new];
         t.text = m[1]; t.font = [UIFont systemFontOfSize:17]; t.numberOfLines = 0; t.textColor = UIColor.blackColor;
         CGSize s = [t sizeThatFits:CGSizeMake(W * 0.62, 400)];
+        if (gWhite) {                                        // theirs indented for a small photo, no times, "Sent" under my last
+            UIView *b = [[UIView alloc] initWithFrame:CGRectMake(mine ? W - s.width - 22 - 10 : 59, y, s.width + 22, s.height + 24)];
+            b.backgroundColor = mine ? [UIColor colorWithRed:0.84 green:0.78 blue:0.85 alpha:1] : [UIColor colorWithWhite:0.94 alpha:1];
+            b.layer.cornerRadius = 20;
+            t.frame = CGRectMake(11, 12, s.width, s.height);
+            [b addSubview:t];
+            [_scroll addSubview:b];
+            y += b.bounds.size.height;
+            BOOL last = i + 1 == all.count || [all[i + 1][0] boolValue] != mine;
+            if (last && !mine) {
+                UIView *photo = [[UIView alloc] initWithFrame:CGRectMake(10, y - 40, 40, 40)];
+                photo.backgroundColor = [UIColor colorWithRed:0.45 green:0.62 blue:0.60 alpha:1];
+                photo.layer.cornerRadius = 20;
+                [_scroll addSubview:photo];
+            }
+            if (last && mine && i + 2 >= all.count) {
+                UILabel *sent = [[UILabel alloc] initWithFrame:CGRectMake(W - 60, y + 3, 48, 16)];
+                sent.text = @"Sent"; sent.font = [UIFont systemFontOfSize:12]; sent.textColor = UIColor.grayColor; sent.textAlignment = NSTextAlignmentRight;
+                [_scroll addSubview:sent];
+                y += 18;
+            }
+            y += last ? 16 : 6;
+            continue;
+        }
         UIView *b = [[UIView alloc] initWithFrame:CGRectMake(mine ? W - s.width - 34 - 10 : 10, y, s.width + 34, s.height + 32)];
         b.backgroundColor = mine ? [UIColor colorWithRed:0.85 green:0.99 blue:0.83 alpha:1] : UIColor.whiteColor;
         b.layer.cornerRadius = 12;
@@ -226,7 +265,7 @@ static NSArray<NSArray *> *messages(void) {                  // 0: theirs, 1: mi
     _bar.translatesAutoresizingMaskIntoConstraints = NO;
     _bar.backgroundColor = [UIColor colorWithWhite:0.96 alpha:1];
     [self.view addSubview:_bar];
-    _box = [LabChatBarInputTextView new];
+    _box = gWhite ? [LabPlainTextView new] : [LabChatBarInputTextView new];
     _box.translatesAutoresizingMaskIntoConstraints = NO;
     _box.font = [UIFont systemFontOfSize:17];
     _box.layer.cornerRadius = 18;
@@ -270,6 +309,92 @@ static NSArray<NSArray *> *messages(void) {                  // 0: theirs, 1: mi
     _search.backgroundColor = [UIColor colorWithWhite:0.92 alpha:1];
     _search.font = [UIFont systemFontOfSize:17];
     [self.view addSubview:_search];
+}
+@end
+
+// A dating app's profile page: a name, photos (coloured shapes) and what the person wrote, each with a heart at its corner.
+// The heart brings up a card with one line for a comment and a button that would send the like.
+@interface LabLikeVC : UIViewController
+@property (nonatomic, strong) UITextField *comment, *phone, *secret;
+@property (nonatomic, strong) UIButton *send;
+@property (nonatomic) NSInteger changes, sent;
+@end
+@implementation LabLikeVC
+- (UITextField *)_field:(NSString *)hint at:(CGFloat)y {
+    UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(20, y, UIScreen.mainScreen.bounds.size.width - 40, 44)];
+    f.placeholder = hint;
+    f.borderStyle = UITextBorderStyleRoundedRect;
+    [self.view addSubview:f];
+    return f;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.whiteColor;
+    _comment = [self _field:@"Add a comment" at:60];
+    [_comment addTarget:self action:@selector(typed) forControlEvents:UIControlEventEditingChanged];
+    _phone = [self _field:@"Phone number" at:120];
+    _phone.keyboardType = UIKeyboardTypePhonePad;
+    _secret = [self _field:@"Password" at:180];
+    _secret.secureTextEntry = YES;
+    _send = [UIButton buttonWithType:UIButtonTypeSystem];
+    _send.frame = CGRectMake(20, 240, UIScreen.mainScreen.bounds.size.width - 40, 48);
+    [_send setTitle:@"Send like" forState:UIControlStateNormal];
+    [_send addTarget:self action:@selector(sendLike) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:_send];
+}
+- (void)typed { _changes++; }
+- (void)sendLike { _sent++; }
+@end
+
+static NSArray<NSString *> *cards(void) {                    // "": a photo
+    return @[ @"", @"My simple pleasures|Warm bread and a window seat", @"", @"I geek out on|Old maps and night trains", @"",
+              @"The way to win me over is|Bring snacks to the airport", @"", @"Together we could|Learn to sail badly", @"" ];
+}
+
+@interface LabProfileVC : UIViewController
+@property (nonatomic, strong) UIScrollView *scroll;
+@end
+@implementation LabProfileVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Lab person";
+    self.view.backgroundColor = [UIColor colorWithWhite:0.98 alpha:1];
+    _scroll = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    _scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:_scroll];
+    CGFloat W = self.view.bounds.size.width, y = 16;
+    int n = 0;
+    for (NSString *c in cards()) {
+        BOOL photo = c.length == 0;
+        UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, y, W - 32, photo ? 420 : 190)];
+        card.layer.cornerRadius = 12;
+        card.clipsToBounds = YES;
+        card.backgroundColor = photo ? [UIColor colorWithHue:(CGFloat)(n * 0.17) saturation:0.45 brightness:0.8 alpha:1] : UIColor.whiteColor;
+        if (photo) {
+            for (int k = 0; k < 6; k++) {
+                UIView *shape = [[UIView alloc] initWithFrame:CGRectMake(20 + 53 * ((k * 5 + n) % 6), 30 + 61 * ((k * 7 + n * 3) % 6), 60 + 9 * k, 60 + 9 * k)];
+                shape.backgroundColor = [UIColor colorWithHue:(CGFloat)fmod(n * 0.17 + k * 0.13, 1) saturation:0.7 brightness:0.5 + 0.08 * k alpha:1];
+                shape.layer.cornerRadius = k % 2 ? 30 : 6;
+                [card addSubview:shape];
+            }
+        } else {
+            NSArray<NSString *> *two = [c componentsSeparatedByString:@"|"];
+            UILabel *ask = [[UILabel alloc] initWithFrame:CGRectMake(20, 26, W - 72, 22)];
+            ask.text = two[0]; ask.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; ask.textColor = UIColor.blackColor;
+            UILabel *said = [[UILabel alloc] initWithFrame:CGRectMake(20, 56, W - 72, 80)];
+            said.text = two[1]; said.font = [UIFont systemFontOfSize:26]; said.numberOfLines = 0; said.textColor = UIColor.blackColor;
+            [card addSubview:ask];
+            [card addSubview:said];
+        }
+        UIImageView *heart = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"heart.circle.fill"]];
+        heart.frame = CGRectMake(card.bounds.size.width - 60, card.bounds.size.height - 60, 48, 48);
+        heart.tintColor = UIColor.grayColor;
+        [card addSubview:heart];
+        [_scroll addSubview:card];
+        y += card.bounds.size.height + 16;
+        n++;
+    }
+    _scroll.contentSize = CGSizeMake(W, y + 60);
 }
 @end
 
@@ -495,6 +620,9 @@ static void testReplies(void) {
     __block BOOL up = NO;
     on(^{ up = sheet() != nil; });
     if (!up) { on(^{ run(bubble(), @"_tap"); }); until(3, ^BOOL{ return sheet() != nil; }); }
+    __block NSString *whose = nil;
+    on(^{ whose = [(UILabel *)[sheet() valueForKey:@"status"] text]; });
+    check([whose hasSuffix:@" in Chat Lab"], [@"it says which app it is in: " stringByAppendingString:whose ?: @"nothing"]);
     NSInteger calls = gWriteCalls;
     on(^{ run(sheet(), @"_generate"); });
     check(until(40, ^BOOL{ return [[sheet() valueForKey:@"allReplies"] count] == 5; }), @"five replies are on it");
@@ -640,6 +768,161 @@ static void testScroll(void) {
     check(frames == (NSUInteger)count + 1, @"a screen for every resting place, and none twice");
     on(^{ run(sheet(), @"_close"); });
     rest(0.5);
+}
+
+// Vision's reading of some pictures, as the sheet does it.
+static NSString *readFrames(NSArray<UIImage *> *frames, NSInteger *count) {
+    __block NSString *said = nil;
+    __block NSInteger n = 0;
+    dispatch_semaphore_t read = dispatch_semaphore_create(0);
+    on(^{
+        void (^done)(NSString *, NSInteger) = ^(NSString *text, NSInteger c) { said = text; n = c; dispatch_semaphore_signal(read); };
+        ((void (*)(id, SEL, id, id))objc_msgSend)(cls(@"WMOCR"), NSSelectorFromString(@"transcriptFromFrames:completion:"), frames, done);
+    });
+    dispatch_semaphore_wait(read, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(300 * NSEC_PER_SEC)));
+    if (count) *count = n;
+    return said ?: @"";
+}
+static id messageBox(void) { __block id b; on(^{ b = call(cls(@"WIApp"), @"messageBox"); }); return b; }
+
+static void testDating(void) {
+    until(8, ^BOOL{ return bubbleWindow() && !bubbleWindow().hidden; });
+    say(@"-- a dating app: a profile, held and scrolled");
+    __block LabProfileVC *page;
+    on(^{
+        call1(cls(@"WMApps"), @"setTestFrontApp:", @"com.adarsh.hinge.lab");       // the library asks the app's ID what kind it is
+        page = [LabProfileVC new];
+        [gNav popToRootViewControllerAnimated:NO];
+        [gNav pushViewController:page animated:NO];
+    });
+    rest(1.0);
+    on(^{ check(((id (*)(id, SEL))objc_msgSend)(cls(@"WIApp"), NSSelectorFromString(@"mainScroll")) == page.scroll, @"the page that scrolls is found"); });
+    check(messageBox() == nil, @"and no message box");
+    __block NSString *hint = nil;
+    on(^{
+        run(bubble(), @"_startScrollCapture");
+        UIWindow *toast = [bubble() valueForKey:@"toastWindow"];
+        for (UIView *v in toast.rootViewController.view.subviews) if ([v isKindOfClass:[UILabel class]]) hint = ((UILabel *)v).text;
+    });
+    check([hint containsString:@"profile"], [@"the hint: " stringByAppendingString:hint ?: @"none"]);
+    rest(2.6);
+    int const by[] = { 560, 610, 540, 600, 900 };
+    int const count = (int)(sizeof(by) / sizeof(by[0]));
+    for (int i = 0; i < count; i++) {
+        int down = by[i];
+        on(^{
+            CGFloat most = page.scroll.contentSize.height + page.scroll.adjustedContentInset.bottom - page.scroll.bounds.size.height;
+            [page.scroll setContentOffset:CGPointMake(0, MIN(most, page.scroll.contentOffset.y + down)) animated:YES];
+        });
+        rest(1.8);
+    }
+    on(^{ run(bubble(), @"_tap"); });
+    until(3, ^BOOL{ return sheet() != nil; });
+    __block NSUInteger frames = 0;
+    on(^{ frames = [[sheet() valueForKey:@"frames"] count]; });
+    say([NSString stringWithFormat:@"%lu screens on the sheet", (unsigned long)frames]);
+    check(frames == (NSUInteger)count + 1, @"a screen for every resting place");
+    on(^{ [sheet() setValue:@(WMReplyModeMatchMe) forKey:@"mode"]; run(sheet(), @"_generate"); });
+    check(until(300, ^BOOL{ return [[sheet() valueForKey:@"allReplies"] count] == 5; }), @"replies to the whole profile");   // (the first reading can take minutes)
+    check(gLastPictures == (NSInteger)frames, [NSString stringWithFormat:@"asked for with all of them: %ld pictures", (long)gLastPictures]);
+    check([gLastAsked containsString:@"dating app"] && [gLastAsked containsString:@"Warm bread and a window seat"]
+          && [gLastAsked containsString:@"Learn to sail badly"], @"as a dating app, with her first answer and her last");
+    shot(@"1-profile");
+    __block NSString *reply = nil;
+    on(^{ reply = [[[sheet() valueForKey:@"shownReplies"] firstObject] copy]; tapCard(1); });
+    until(3, ^BOOL{ return sheet() == nil; });
+    rest(0.8);
+    check(reply.length && [[UIPasteboard generalPasteboard].string isEqualToString:reply], @"no box on this page: a tapped reply is on the clipboard");
+
+    say(@"-- a like with a line for a comment");
+    __block LabLikeVC *like;
+    on(^{ like = [LabLikeVC new]; [gNav presentViewController:like animated:NO completion:nil]; });
+    rest(1.0);
+    check(messageBox() == nil, @"a field nobody types in is not taken");
+    on(^{ [like.comment becomeFirstResponder]; });
+    until(8, ^BOOL{ return number(cls(@"WIApp"), @"keyboardTop") < UIScreen.mainScreen.bounds.size.height - 100; });
+    rest(0.8);
+    check(messageBox() == like.comment, @"the comment's line is the box while the cursor is in it");
+    NSInteger changes = like.changes;
+    NSString *a = tapReply(1);
+    __block NSString *there = nil;
+    on(^{ there = [like.comment.text copy]; });
+    say([NSString stringWithFormat:@"line: \"%@\", %ld changes seen by the app", there, (long)(like.changes - changes)]);
+    check(a.length && [there isEqualToString:a], @"a tapped reply goes into it");
+    check(like.changes > changes, @"and the app is told that something was typed");
+    check(like.sent == 0, @"nothing was sent");
+    on(^{ check(like.comment.isFirstResponder, @"the cursor is still in it"); });
+    shot(@"2-comment");
+    NSString *b = tapReply(2);
+    on(^{ there = [like.comment.text copy]; });
+    check(b.length && [there isEqualToString:b], @"another one takes its place");
+    on(^{ [like.phone becomeFirstResponder]; });
+    rest(0.6);
+    check(messageBox() == nil, @"never a phone number's field");
+    on(^{ [like.secret becomeFirstResponder]; });
+    rest(0.6);
+    check(messageBox() == nil, @"never a password's");
+    on(^{ [like.secret resignFirstResponder]; [like dismissViewControllerAnimated:NO completion:nil]; });
+    rest(0.8);
+
+    say(@"-- its chat: a white page, their bubbles indented, a box with a plain name");
+    __block LabChatVC *white;
+    on(^{
+        gWhite = YES;
+        white = [LabChatVC new];
+        [gNav popToRootViewControllerAnimated:NO];
+        [gNav pushViewController:white animated:NO];
+    });
+    rest(0.8);
+    on(^{ [white toEnd]; white.box.text = @"zebra draft words"; [white.box becomeFirstResponder]; });
+    until(8, ^BOOL{ return number(cls(@"WIApp"), @"keyboardTop") < UIScreen.mainScreen.bounds.size.height - 100; });
+    rest(1.0);
+    on(^{ [white toEnd]; });
+    rest(0.4);
+    check(messageBox() == white.box, @"its box is found");
+    __block UIImage *pic;
+    on(^{ pic = call(cls(@"WPCapture"), @"captureNow"); });
+    if (pic) savePicture(pic, @"white.png");
+    NSInteger n = 0;
+    NSString *said = readFrames(pic ? @[ pic ] : @[], &n);
+    say([NSString stringWithFormat:@"read from it (%ld messages):\n%@", (long)n, said]);
+    check([said containsString:@"THEM: What should we cook afterwards"] && [said containsString:@"THEM: The cheese will be gone by eleven"], @"theirs as theirs");
+    check([said containsString:@"ME: Fine, ten it is"], @"mine as mine");
+    check(![said.lowercaseString containsString:@"zebra"] && ![said containsString:@"Sent"], @"no draft in it and no delivery label");
+    a = tapReply(1);
+    on(^{ there = [white.box.text copy]; });
+    check([there isEqualToString:[@"zebra draft words " stringByAppendingString:a]], @"a reply goes behind the draft");
+    shot(@"3-white-chat");
+
+    say(@"-- a page that forbids pictures of itself (only looked at)");
+    __block UIImage *held;
+    __block NSString *how = @"";
+    __block UIViewController *shut;
+    on(^{
+        [white.box resignFirstResponder];
+        shut = [UIViewController new];
+        shut.view.backgroundColor = UIColor.whiteColor;
+        UITextField *f = [[UITextField alloc] initWithFrame:shut.view.bounds];       // what is inside a password field's canvas is in no screenshot
+        f.secureTextEntry = YES;
+        UIView *canvas = f.subviews.firstObject;
+        how = canvas ? NSStringFromClass([canvas class]) : @"no canvas";
+        UIView *in = canvas ?: shut.view;
+        if (canvas) { [canvas removeFromSuperview]; canvas.frame = shut.view.bounds; canvas.userInteractionEnabled = YES; [shut.view addSubview:canvas]; }
+        for (int i = 0; i < 8; i++) {
+            UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(30, 160 + 60 * i, 340, 40)];
+            l.text = [NSString stringWithFormat:@"Hidden line number %d", i + 1]; l.font = [UIFont systemFontOfSize:24]; l.textColor = UIColor.blackColor;
+            [in addSubview:l];
+        }
+        objc_setAssociatedObject(shut, "field", f, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [gNav pushViewController:shut animated:NO];
+    });
+    rest(0.8);
+    shot(@"4-forbids");
+    on(^{ held = call(cls(@"WPCapture"), @"captureNow"); });
+    if (held) savePicture(held, @"forbids.png");
+    said = readFrames(held ? @[ held ] : @[], &n);
+    say([NSString stringWithFormat:@"note: such a page (%@) is %@ in Wingman's picture", how, [said containsString:@"Hidden line"] ? @"readable" : @"blank"]);
+    on(^{ call1(cls(@"WMApps"), @"setTestFrontApp:", nil); });
 }
 
 static void testModels(int rounds) {
@@ -798,6 +1081,8 @@ static void labTest(NSString *which) {
             testModels(60);
             testCapture();
             testReplies();
+        } else if ([which isEqualToString:@"dating"]) {
+            testDating();
         } else {
             testStart();
             testKeychain();
@@ -834,7 +1119,7 @@ static void prepare(void) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        for (NSString *old in @[ @"lab.txt", @"capture.png" ]) [[NSFileManager defaultManager] removeItemAtPath:docs(old) error:NULL];
+        for (NSString *old in @[ @"lab.txt", @"capture.png", @"white.png", @"forbids.png" ]) [[NSFileManager defaultManager] removeItemAtPath:docs(old) error:NULL];
         prepare();
         useLabServer();
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([LabApp class]));

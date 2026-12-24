@@ -257,7 +257,8 @@ static void WPMaskRect(uint8_t *m, CGRect r, CGSize screen) {
     }
     _swiping = NO; _swipes = 0; _autoKept = 0; _misses = 0; _swipeDone = 0;
 #if WM_IN_APP
-    [self _toast:@"Capturing. Scroll through the chat, tap 🪽 to finish."];
+    [self _toast:[WMApps currentIsMessaging] ? @"Capturing. Scroll through the chat, tap 🪽 to finish."
+                                             : @"Capturing. Scroll the profile or the chat, tap 🪽 to finish."];
 #else
     [self _toast:_autoScroll ? @"Scrolling the profile for you. Tap 🪽 to stop."
                              : @"Capturing — scroll the profile, tap 🪽 to finish."];
