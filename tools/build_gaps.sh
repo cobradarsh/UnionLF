@@ -32,7 +32,7 @@ type_names() {
         "$swift/include/swift/Runtime/Config.h"
     local names=("$root/gaps/TypeNames.cpp" "$swift"/stdlib/public/LLVMSupport/{SmallVector,ErrorHandling}.cpp
         "$swift"/lib/Demangling/{Demangler,ManglingUtils,Punycode,Remangler,OldRemangler,NodeDumper,NodePrinter,DemanglingErrorHandling,CrashReporter}.cpp)
-    printf '%s\n' "${names[@]}" | xargs -P "$(sysctl -n hw.ncpu)" -I{} sh -c 'source=$1; shift; "$@" "$source" -o "$0/names/$(basename "$source" .cpp).o"' "$work" {} \
+    printf '%s\n' "${names[@]}" | xargs -n 1 -P "$(sysctl -n hw.ncpu)" sh -c 'for source; do :; done; "$@" -o "$0/names/$(basename "$source" .cpp).o"' "$work" \
         xcrun clang++ -std=c++17 -O2 -fno-exceptions -fno-rtti -fvisibility=hidden -fvisibility-inlines-hidden -target arm64-apple-ios16.0 -isysroot "$sdk" \
         -DNDEBUG -DSWIFT_INLINE_NAMESPACE=__encore -DSWIFT_RUNTIME_STDLIB_INTERNAL -DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore -D__SWIFT_CURRENT_DYLIB=swiftCore \
         -I "$root/gaps" -I "$swift/include" -I "$swift/stdlib/public/SwiftShims" -I "$swift/stdlib/public/runtime" -I "$swift/stdlib/include" -w -c
