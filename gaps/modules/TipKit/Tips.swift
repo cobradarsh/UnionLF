@@ -131,7 +131,7 @@ extension Tips {
 
     public struct Rule: Sendable {
         let about: String
-        public init<Value: Codable & Sendable>(_ parameter: Tips.Parameter<Value>, _ parameterBuilder: (PredicateExpressions.Variable<Value>) -> any StandardPredicateExpression<Bool>) { about = parameter.id }
+        public init<Value: Codable & Sendable>(_ parameter: Tips.Parameter<Value>, _ parameterBuilder: (Encore_Foundation.PredicateExpressions.Variable<Value>) -> any Encore_Foundation.StandardPredicateExpression<Bool>) { about = parameter.id }
     }
     @resultBuilder public struct RuleBuilder: Sendable {
         public static func buildBlock() -> [Tips.Rule] { [] }

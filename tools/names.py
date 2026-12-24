@@ -43,7 +43,7 @@ def meanings(names):
         text = re.sub(r'\(extension in \w+\):|\bdispatch thunk of ', '', text)        # a method and its thunk are called alike
         for module, apple in MODULES.items():
             text = module.sub(apple, text)
-        return re.sub(r'\bEnc(?:ore)?(?=[A-Z])', '', text)
+        return re.sub(r'\bEncore(?=_)|\bEnc(?:ore)?(?=[A-Z])', '', text)
     return {n: plain(t) for n, t in zip(names, lines)}
 
 

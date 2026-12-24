@@ -54,11 +54,12 @@ for source in "$root"/gaps/stubs/*.swift; do
     compile "$name" "${name%Stub}" "$source" -emit-module -emit-module-path "$work/$name.swiftmodule"
 done
 start Functions compile EncoreGaps16 EncoreGaps16 "$root/gaps/Functions.swift" -emit-object -o "$work/objects/Functions.o"
-# modules: each folder is compiled under the name that it has, so that the types and functions in it get Apple's names.
+# modules: what is missing in the framework that the folder is named after. While it is compiled, the module is called Encore<name> in
+# symbols, or the compiler would take our functions for Xcode's. tools/link_names.py gives them Apple's names, tools/module_names.py the module.
 module() {      # <folder>
     local extra
     extra=(); [ "$1" != Swift ] || extra=(-Xfrontend -enable-builtin-module)
-    compile "Encore_$1" "$1" "$root/gaps/modules/$1"/*.swift -emit-module -emit-module-path "$work/Encore_$1.swiftmodule" -emit-object -o "$work/objects/$1.o" \
+    compile "Encore_$1" "Encore$1" "$root/gaps/modules/$1"/*.swift -emit-module -emit-module-path "$work/Encore_$1.swiftmodule" -emit-object -o "$work/objects/$1.o" \
         ${extra[@]+"${extra[@]}"}
 }
 first=(Foundation Symbols)       # others use these
@@ -78,3 +79,4 @@ python3 "$root/tools/link_names.py" "$xcode" "$sdk" "$work" "$work"/objects/*.o 
 xcrun clang -arch arm64 -isysroot "$sdk" -miphoneos-version-min=16.0 -dynamiclib -install_name @loader_path/EncoreGaps16.dylib -L"$sdk/usr/lib/swift" \
     "$work"/objects/*.o "$work/markers.o" "$work"/names/*.o -lswift{Core,Network,UIKit,CoreGraphics,HealthKit,PhotosUI} -lobjc -lc++ -framework Foundation -framework CoreGraphics -framework UIKit -framework SwiftUI \
     "$work/EncoreApps16.tbd" -Wl,-dead_strip -Wl,-exported_symbols_list,"$work/exports.txt" -Wl,-alias_list,"$work/aliases.txt" -o "$out"
+python3 "$root/tools/module_names.py" "$out"
