@@ -5,8 +5,9 @@
 // as the keyboard or, while that is away, as the window's safe area. The guide of a view ends where that one does, but never below the view's
 // safe area. These are constraints, which iOS 16 makes anew whenever the view comes into a window.
 //
-// keyboardDismissPadding: a finger that scrolls takes the keyboard along from that far above the keyboard on. iOS 16 waits until the finger has
-// reached the keyboard, so it gets to see the finger further down.
+// keyboardDismissPadding: a finger that scrolls takes the keyboard along from that far above the keyboard on. As in iOS 18, it holds for every
+// list in the window and comes from the guide that was the last to set it or to come into the window; the window's guide keeps it. iOS 16 waits
+// until the finger has reached the keyboard: it gets to see the finger further down. How the drag ends is up to the finger's speed alone.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -15,10 +16,17 @@
 - (void)_setSystemConstraints:(NSArray<NSLayoutConstraint *> *)constraints;
 @end
 @interface UIWindow (Guides)
-- (id<NSFastEnumeration>)_currentKeyboardTrackingLayoutGuides;
+- (UILayoutGuide *)_keyboardLayoutGuide;
+- (NSArray<UILayoutGuide *> *)_currentKeyboardTrackingLayoutGuides;
 @end
 
-static char safeArea, padding, keyboard;        // a view's guide keeps the two properties, a window's guide the height of the keyboard
+static char safeArea, padding, keyboard;        // the two properties, and with a window's guide the height of the keyboard
+
+/// Hands the padding of a view's guide on to the window's.
+static void hand(UILayoutGuide *guide, UIWindow *window) {
+    if ([window._currentKeyboardTrackingLayoutGuides containsObject:guide])
+        objc_setAssociatedObject(window._keyboardLayoutGuide, &padding, objc_getAssociatedObject(guide, &padding), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 /// How much higher than the keyboard a window's guide is because of the safe area.
 static CGFloat extra(UILayoutGuide *guide) {
@@ -56,8 +64,11 @@ static void tie(UILayoutGuide *guide) {
 
 static void (*begin)(UIWindow *, SEL, UILayoutGuide *);
 static void begun(UIWindow *window, SEL name, UILayoutGuide *guide) {
+    const BOOL known = [window._currentKeyboardTrackingLayoutGuides containsObject:guide];
     begin(window, name, guide);
+    if (known) return;
     tie(guide);
+    hand(guide, window);
 }
 
 static BOOL (*resize)(UILayoutGuide *, SEL, CGSize);
@@ -80,11 +91,7 @@ static BOOL resized(UILayoutGuide *guide, SEL name, CGSize size) {
     UIGestureRecognizer *_finger;
     CGFloat _down;
 }
-+ (id)finger:(UIGestureRecognizer *)finger in:(UIScrollView *)scroll {
-    CGFloat down = 0;
-    for (UILayoutGuide *guide in scroll.window._currentKeyboardTrackingLayoutGuides)
-        if (guide.owningView && [scroll isDescendantOfView:guide.owningView]) down = MAX(down, [objc_getAssociatedObject(guide, &padding) doubleValue]);
-    if (!down) return finger;
++ (id)finger:(UIGestureRecognizer *)finger by:(CGFloat)down {
     EncoreLowerFinger *const lower = [self alloc];
     lower->_finger = finger;
     lower->_down = down;
@@ -103,10 +110,12 @@ static BOOL resized(UILayoutGuide *guide, SEL name, CGSize size) {
 - (void)forwardInvocation:(NSInvocation *)call { [call invokeWithTarget:_finger]; }
 @end
 
-typedef void Pan(id, SEL, UIScrollView *, id);
-static Pan *move, *end;
-static void moved(id support, SEL name, UIScrollView *scroll, id finger) { move(support, name, scroll, [EncoreLowerFinger finger:finger in:scroll]); }
-static void ended(id support, SEL name, UIScrollView *scroll, id finger) { end(support, name, scroll, [EncoreLowerFinger finger:finger in:scroll]); }
+static void (*move)(id, SEL, UIScrollView *, id);
+static void moved(id support, SEL name, UIScrollView *scroll, id finger) {
+    UIWindow *const window = scroll.window;
+    const CGFloat down = window._currentKeyboardTrackingLayoutGuides.count ? [objc_getAssociatedObject(window._keyboardLayoutGuide, &padding) doubleValue] : 0;
+    move(support, name, scroll, down > 0 ? [EncoreLowerFinger finger:finger by:down] : finger);
+}
 
 __attribute__((constructor)) static void install(void) {
     const Class guide = objc_getClass("UIKeyboardLayoutGuide");
@@ -114,11 +123,10 @@ __attribute__((constructor)) static void install(void) {
         {UIWindow.class, "addKeyboardLayoutGuideIfNeeded:", (IMP)begun, &begin},
         {guide, "changeSizingConstants:", (IMP)resized, &resize},
         {objc_getClass("UIScrollToDismissSupport"), "scrollView:didPanWithGesture:", (IMP)moved, &move},
-        {objc_getClass("UIScrollToDismissSupport"), "scrollView:didFinishPanGesture:", (IMP)ended, &end},
     };
     const int count = sizeof changes / sizeof *changes;
     if (![UILayoutGuide instancesRespondToSelector:@selector(_setSystemConstraints:)] || ![UILayoutGuide instancesRespondToSelector:@selector(_systemConstraints)]
-        || ![UIWindow instancesRespondToSelector:@selector(_currentKeyboardTrackingLayoutGuides)]) return;
+        || ![UIWindow instancesRespondToSelector:@selector(_currentKeyboardTrackingLayoutGuides)] || ![UIWindow instancesRespondToSelector:@selector(_keyboardLayoutGuide)]) return;
     for (int k = 0; k < count; k++) if (!class_getInstanceMethod(changes[k].class, sel_registerName(changes[k].name))) return;
     for (int k = 0; k < count; k++) {
         Method method = class_getInstanceMethod(changes[k].class, sel_registerName(changes[k].name));
@@ -138,5 +146,6 @@ __attribute__((constructor)) static void install(void) {
     }), "d@:");
     class_replaceMethod(guide, sel_registerName("setKeyboardDismissPadding:"), imp_implementationWithBlock(^(id guide, CGFloat points) {
         objc_setAssociatedObject(guide, &padding, @(points), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        hand(guide, ((UILayoutGuide *)guide).owningView.window);
     }), "v@:d");
 }

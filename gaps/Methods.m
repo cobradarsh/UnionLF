@@ -91,11 +91,10 @@ __attribute__((constructor)) static void install(void) {
 
     // The primary action of a control may be to show its menu.
     replace("UIControl", "performPrimaryAction", "v@:", ^(UIControl *control) {
-        UIContextMenuInteraction *const menu = control.showsMenuAsPrimaryAction ? control.contextMenuInteraction : nil;
+        UIContextMenuInteraction *const menu = control.contextMenuInteraction;
         const CGRect bounds = control.bounds;
-        if (!control.enabled) return;
-        if ([menu respondsToSelector:@selector(_presentMenuAtLocation:)]) [menu _presentMenuAtLocation:CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds))];
-        else [control sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+        if (!control.showsMenuAsPrimaryAction) [control sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+        else if ([menu respondsToSelector:@selector(_presentMenuAtLocation:)]) [menu _presentMenuAtLocation:CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds))];
     });
 
     // EncoreApps16 adds these when an app makes a rotation coordinator, and some ask without one.

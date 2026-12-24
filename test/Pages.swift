@@ -572,7 +572,7 @@ private final class Boxes: UIView {
         list.frame = bounds
         list.contentSize = CGSize(width: 430, height: 3000)
         list.keyboardDismissMode = .interactive
-        free.insertSubview(list, at: 0)
+        insertSubview(list, at: 0)
         field.frame = CGRect(x: 20, y: 80, width: 200, height: 40)
         field.borderStyle = .roundedRect
         field.autocorrectionType = .no
