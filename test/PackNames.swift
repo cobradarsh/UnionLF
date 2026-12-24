@@ -118,7 +118,7 @@ struct Parts<each Part: View>: View {
 // type has a view with a pack in it.
 final class Keeper<T>: NSObject {}
 @inline(never) @_optimize(none) func className<T>(_ type: T.Type) -> String { NSStringFromClass(Keeper<T>.self) }
-struct Holder<T> { var value: T }
+struct Carrier<T> { var value: T }
 
 @MainActor func checkPackNames(_ report: (String) -> Void) {
     var passed = 0, total = 0
@@ -179,9 +179,9 @@ struct Holder<T> { var value: T }
     let made = "$SwiftEmergencyPlaceholderClassName"
     expect("class name, ordinary", className((Int, [String], any Hashable).self).hasPrefix("_TtGC11EncoreCheck6KeeperT"), className((Int, [String], any Hashable).self))
     expect("class name, pack", className(Box<Int, String>.self).hasPrefix(made) && className(Box<Int>.self) != className(Box<String>.self), className(Box<Int, String>.self))
-    expect("class name, pack within", className((Int, Holder<Holder<Tup<Int>>?>).self).hasPrefix(made) && className(((Need<Int>) -> Void).self).hasPrefix(made))
+    expect("class name, pack within", className((Int, Carrier<Carrier<Tup<Int>>?>).self).hasPrefix(made) && className(((Need<Int>) -> Void).self).hasPrefix(made))
     expect("class name, nested in a pack type", className(PackOuter<Int>.Inner<Int>.self).hasPrefix(made))
-    expect("class name, any P<X>", className(Holder<any Collection<Int>>.self).hasPrefix(made), className(Holder<any Collection<Int>>.self))
+    expect("class name, any P<X>", className(Carrier<any Collection<Int>>.self).hasPrefix(made), className(Carrier<any Collection<Int>>.self))
     let screen = UIHostingController(rootView: HStack { Text("a"); Parts(Text("b"), Color.red) })
     expect("view controller with a pack", screen.view != nil && "\(screen)".contains(made), "\(screen)")
     mirror("fields <Int, String>", 1, "a")
