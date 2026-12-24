@@ -30,7 +30,8 @@ type_names() {
     # iOS 16's swift_retain and swift_release change more registers than callers built from these headers expect.
     perl -0pi -e 's/#define SWIFT_REFCOUNT_CC SWIFT_CC_PreserveMost\n#define SWIFT_REFCOUNT_CC_PRESERVEMOST 1\n/#define SWIFT_REFCOUNT_CC\n/ or die "unexpected Config.h"' \
         "$swift/include/swift/Runtime/Config.h"
-    local names=("$root/gaps/TypeNames.cpp" "$swift"/stdlib/public/LLVMSupport/{SmallVector,ErrorHandling}.cpp
+    local names
+    names=("$root/gaps/TypeNames.cpp" "$swift"/stdlib/public/LLVMSupport/{SmallVector,ErrorHandling}.cpp
         "$swift"/lib/Demangling/{Demangler,ManglingUtils,Punycode,Remangler,OldRemangler,NodeDumper,NodePrinter,DemanglingErrorHandling,CrashReporter}.cpp)
     printf '%s\n' "${names[@]}" | xargs -n 1 -P "$(sysctl -n hw.ncpu)" sh -c 'for source; do :; done; "$@" -o "$0/names/$(basename "$source" .cpp).o"' "$work" \
         xcrun clang++ -std=c++17 -O2 -fno-exceptions -fno-rtti -fvisibility=hidden -fvisibility-inlines-hidden -target arm64-apple-ios16.0 -isysroot "$sdk" \
