@@ -188,7 +188,7 @@ struct Screen: View {
     private func showPages() async {
         for next in Page.allCases where Steps.begin("page \(next.rawValue)") {
             (page, Page.seen) = (next, [:])
-            await pause(next == .rows ? 6.5 : next == .movement || next == .scrolling || next == .keyframes ? 1.6 : 1)
+            await pause(next == .rows ? 6.5 : next == .controls ? 2 : next == .movement || next == .scrolling || next == .keyframes ? 1.6 : 1)
             for _ in 0..<60 where next == .touch && Page.seen["done"] == nil { await pause(0.5) }
             takePicture("page-" + next.rawValue)
             let seen = Page.seen.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.formatted(.number.precision(.fractionLength(0...2))))" }

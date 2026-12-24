@@ -72,26 +72,59 @@ static void correctTexts(void) {
 
 // MARK: - Fingers
 
-/// SwiftUI takes a finger as up to 61 points. It asks each view which of them lie in it and how much they count there: 16 for a control, 1 for
-/// anything else. For a control with a contentShape(_:) around it the shape answers, and in iOS 16 that is always 1. So a small button with
-/// such a shape loses against everything else that the finger covers, and works only in its middle. In later versions, for apps built for
-/// iOS 18, a shape hands on what counts most in it. So does this.
+/// SwiftUI takes a finger as up to 61 points. It asks each view which of them lie in it and how much they count there: 16 for a control and for
+/// a view of UIKit, 1 for anything else. Two of the answers differ in later versions, for apps built for iOS 18:
+/// - For a control with a contentShape(_:) around it the shape answers, and in iOS 16 that is always 1. So a small button with such a shape
+///   loses against everything else that the finger covers, and works only in its middle. Later a shape hands on what counts most in it.
+/// - For a view of UIKit, iOS 16 goes by its frame alone. One that lies over a button and leaves the touches to it, with a hitTest(_:with:) of
+///   its own, keeps them from the button all the same. Later that view is asked.
 typedef struct { uint64_t points; double weight; } Cover;
 typedef __attribute__((swiftcall)) Cover (*Covers)(const void *points, uint64_t key, __attribute__((swift_context)) void *view);
 
-/// contentShape(_:) and contentShape(_:_:) have a class each: its function, where that is found from now on, and which of the class' functions it is.
-static struct { uint32_t *code; Covers original; int64_t place; } shapes[2];
+/// contentShape(_:) and contentShape(_:_:) have a class each, views of UIKit another: its function, where that is found from now on, and which
+/// of the class' functions it is.
+enum { shape, otherShape, viewOfUIKit, kinds };
+static struct { uint32_t *code; Covers original; int64_t place; } changed[kinds];
 
-static Cover cover(int kind, const void *points, uint64_t key, void *view) {
+/// What the class above answers: that goes by the content.
+static Cover ofContent(int kind, const void *points, uint64_t key, void *view) {
     const uintptr_t *const parent = (__bridge const void *)class_getSuperclass(object_getClass((__bridge id)view));
-    const Covers ofContent = (Covers)(parent[shapes[kind].place] & 0x7fffffffff);
-    const double content = ofContent(points, key, view).weight;
-    Cover result = shapes[kind].original(points, key, view);
+    return ((Covers)(parent[changed[kind].place] & 0x7fffffffff))(points, key, view);
+}
+static Cover coverShape(int kind, const void *points, uint64_t key, void *view) {
+    const double content = ofContent(kind, points, key, view).weight;
+    Cover result = changed[kind].original(points, key, view);
     result.weight = fmax(result.weight, content);
     return result;
 }
-static __attribute__((swiftcall)) Cover cover0(const void *points, uint64_t key, __attribute__((swift_context)) void *view) { return cover(0, points, key, view); }
-static __attribute__((swiftcall)) Cover cover1(const void *points, uint64_t key, __attribute__((swift_context)) void *view) { return cover(1, points, key, view); }
+
+/// Whether the app says with code of its own which touches the view takes.
+static bool decidesItself(UIView *view) {
+    const Class class = object_getClass(view);
+    Class apple = class;
+    for (const char *file; apple && (!(file = class_getImageName(apple)) || strncmp(file, "/System/", 8)); ) apple = class_getSuperclass(apple);
+    const SEL whom = @selector(hitTest:withEvent:), whether = @selector(pointInside:withEvent:);
+    return class_getMethodImplementation(class, whom) != class_getMethodImplementation(apple, whom)
+        || class_getMethodImplementation(class, whether) != class_getMethodImplementation(apple, whether);
+}
+extern id swift_unknownObjectWeakLoadStrong(void *place) __attribute__((ns_returns_retained));
+
+static Cover coverView(const void *points, uint64_t key, void *view) {
+    Cover result = changed[viewOfUIKit].original(points, key, view);
+    const Ivar place = class_getInstanceVariable(object_getClass((__bridge id)view), "representedView");
+    UIView *const own = result.points && place ? swift_unknownObjectWeakLoadStrong((char *)view + ivar_getOffset(place)) : nil;
+    if (!own.window || !own.userInteractionEnabled || !decidesItself(own)) return result;
+    const Cover content = ofContent(viewOfUIKit, points, key, view);
+    const CGPoint *const places = (const CGPoint *)points + 2;      // in an array of Swift, after 32 bytes about it
+    uint64_t taken = content.points;
+    for (uint64_t left = result.points & ~taken; left; left &= left - 1) {
+        if ([own hitTest:[own convertPoint:places[__builtin_ctzll(left)] fromView:nil] withEvent:nil]) taken |= left & -left;
+    }
+    return taken == content.points ? content : (Cover){taken, result.weight};
+}
+static __attribute__((swiftcall)) Cover cover0(const void *points, uint64_t key, __attribute__((swift_context)) void *view) { return coverShape(shape, points, key, view); }
+static __attribute__((swiftcall)) Cover cover1(const void *points, uint64_t key, __attribute__((swift_context)) void *view) { return coverShape(otherShape, points, key, view); }
+static __attribute__((swiftcall)) Cover cover2(const void *points, uint64_t key, __attribute__((swift_context)) void *view) { return coverView(points, key, view); }
 
 /// Whether its first four instructions work at any place: pacibsp, sub sp, sp, #…, and twice stp …, [sp, #…].
 static bool canMove(const uint32_t *code) {
@@ -101,19 +134,20 @@ typedef struct { uint32_t code[2]; const void *to; } Jump;
 static Jump jump(const void *to) { return (Jump){{0x58000050, 0xd61f0200}, to}; }        // ldr x16, #8; br x16
 
 /// Has the functions begin with a jump to `others`. Their first four instructions move to a page of their own, with a jump to the fifth.
-static void replace(int count, const void *const *others) {
+static void replace(const void *const *others) {
     struct { uint32_t code[4]; Jump back; } *const moved = mmap(NULL, vm_page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (moved == MAP_FAILED) return;
-    for (int i = 0; i < count; i++) {
-        memcpy(moved[i].code, shapes[i].code, sizeof moved[i].code);
-        moved[i].back = jump(shapes[i].code + 4);
-        shapes[i].original = (Covers)(void *)(moved + i);
+    for (int i = 0; i < kinds; i++) {
+        if (!changed[i].code) continue;
+        memcpy(moved[i].code, changed[i].code, sizeof moved[i].code);
+        moved[i].back = jump(changed[i].code + 4);
+        changed[i].original = (Covers)(void *)(moved + i);
     }
     if (mprotect(moved, vm_page_size, PROT_READ | PROT_EXEC)) return;
     sys_icache_invalidate(moved, vm_page_size);
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < kinds; i++) {
         const Jump away = jump(others[i]);
-        change(shapes[i].code, &away, sizeof away);
+        if (changed[i].code) change(changed[i].code, &away, sizeof away);
     }
 }
 
@@ -136,40 +170,43 @@ static void functions(const int32_t *class, const int32_t **added, const int32_t
     if (*added) at += 2 + 2 * at[1];
     *replaced = flags >> 30 & 1 ? at : NULL;
 }
-/// Whether it answers with a number as well: it keeps that while it calls another function (fmov d8, d0; fmov d0, d8).
+/// Whether it answers with a number as well: it keeps that while it calls another function (fmov d8, d0; then fmov d0, d8 or fcsel d0, d0, d8, ls).
 static bool answersNumber(const uint32_t *code) {
     bool kept = false;
     for (int i = 1; i < 200 && code[i] != START; i++) {
         if (code[i] == 0x1e604008) kept = true;
-        if (code[i] == 0x1e604100 && kept) return true;
+        if ((code[i] == 0x1e604100 || code[i] == 0x1e689c00) && kept) return true;
     }
     return false;
 }
-static void correctShapes(void) {
+static void correctTouches(void) {
     Dl_info library;
     unsigned long size = 0;
     const void *const known = dlsym(RTLD_DEFAULT, "$s7SwiftUI21_ContentShapeModifierVMa");
     if (!known || !mayChangeCode() || !dladdr(known, &library)) return;
     const int32_t *const types = (const int32_t *)getsectiondata(library.dli_fbase, "__TEXT", "__swift5_types", &size), *added, *replaced;
-    int found = 0;
-    for (unsigned long i = 0; types && i < size / 4 && found < 2; i++) {
+    for (unsigned long i = 0; types && i < size / 4; i++) {
         const int32_t *const class = target(types + i);
-        if ((class[0] & 31) != 16 || strcmp((const char *)(class + 2) + class[2], "ShapeResponder")) continue;
+        if ((class[0] & 31) != 16) continue;
+        const char *const name = (const char *)(class + 2) + class[2];
+        const bool ofUIKit = !strcmp(name, "UIViewResponder");
+        if (!ofUIKit && strcmp(name, "ShapeResponder")) continue;
         functions(class, &added, &replaced);
-        for (int j = 0; replaced && j < replaced[0] && found < 2; j++) {
+        for (int j = 0; replaced && j < replaced[0]; j++) {
             const int32_t *const entry = replaced + 1 + 3 * j;
             uint32_t *const code = (uint32_t *)((char *)(entry + 2) + entry[2]);
-            if (!entry[2] || !canMove(code) || !answersNumber(code)) continue;
+            const int kind = ofUIKit ? viewOfUIKit : changed[shape].code ? otherShape : shape;
+            if (changed[kind].code || !entry[2] || !canMove(code) || !answersNumber(code)) continue;
             functions(target(entry), &added, &(const int32_t *){0});
-            shapes[found].place = added[0] + (target(entry + 1) - (added + 2)) / 2;
-            shapes[found++].code = code;
+            changed[kind].place = added[0] + (target(entry + 1) - (added + 2)) / 2;
+            changed[kind].code = code;
         }
     }
-    if (found) replace(found, (const void *const[]){cover0, cover1});
+    replace((const void *const[]){cover0, cover1, cover2});
 }
 
 __attribute__((constructor)) static void install(void) {
     correctPictures();
     correctTexts();
-    correctShapes();
+    correctTouches();
 }

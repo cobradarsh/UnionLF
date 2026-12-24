@@ -20,7 +20,8 @@ What differs from the original:
 - Types with a variable number of parameters are recognised in the apps' own files (`patcher/variadic.cpp`). iOS 16 also misreads their
   headers and cannot spell their names for Objective-C; both ended the Claude app once somebody was signed in (`gaps/TypeNames.cpp`).
 - Faults of iOS 16.5 that apps for newer systems run into are worked around in the adapted apps (`gaps/Faults.m`): texts that begin with a
-  line break, small pictures, small buttons with a touch area of their own, buttons that can also be held.
+  line break, small pictures, small buttons with a touch area of their own, buttons that can also be held, buttons behind a view that
+  leaves them the touches.
 - Every program and library of an adapted app is signed again, also those that need no other change: an adapted app cannot load a file
   that still has the App Store's signature.
 

@@ -27,12 +27,13 @@ the build when any other one is missing.
 
 ## Faults of iOS 16.5 that these apps run into
 
-`Faults.m` and `TypeNames.cpp` work around them. Two of them need a change in the code of Foundation and SwiftUI. It is made in the app's
+`Faults.m` and `TypeNames.cpp` work around them. Three of them need a change in the code of Foundation and SwiftUI. It is made in the app's
 own copy in memory, for as long as the app runs, and only where the code looks as expected. Files stay as they are.
 
 - A picture with a scale below 1 stops the app when SwiftUI shows it.
 - Setting an attribute of a text that begins with a line break stops the app (Foundation).
 - A small button inside a `contentShape(_:)` reacts only in its middle (SwiftUI). Apps built for iOS 18 do not have this on iOS 18.
+- A button behind a view of UIKit does not react, even if that view leaves the touches to it in its own `hitTest(_:with:)` (SwiftUI).
 - The runtime misreads types with a variable number of parameters, and cannot spell their names for Objective-C.
 
 ## Sign-in with an https address

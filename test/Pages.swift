@@ -451,6 +451,16 @@ private struct Behind: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView { let view = UIView(); view.backgroundColor = .systemGray5; return view }
     func updateUIView(_ view: UIView, context: Context) {}
 }
+/// Leaves the touches to what lies under it, apart from those on its left if it keeps them.
+private struct Before: UIViewRepresentable {
+    final class Content: UIView {
+        var keeps = false
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { keeps && point.x < bounds.midX ? super.hitTest(point, with: event) : nil }
+    }
+    let keeps: Bool
+    func makeUIView(context: Context) -> Content { let view = Content(); view.keeps = keeps; return view }
+    func updateUIView(_ view: Content, context: Context) {}
+}
 private struct Pressed: ButtonStyle {
     let name: String
     func makeBody(configuration: Configuration) -> some View {
@@ -496,6 +506,11 @@ struct TouchPage: View {
             Color.orange.frame(width: 398, height: 36).contentShape(Rectangle()).gesture(DragGesture().onEnded { _ in count("strip") }).onTapGesture { count("strip") }
                 .offset(x: 16, y: 355)
             plus("small").contentShape(RoundedRectangle(cornerRadius: 12).inset(by: -4)).offset(x: 26, y: 401)
+            // Buttons behind a view of UIKit that leaves them all touches, or those on its right.
+            Button { count("behind") } label: { Text("Behind").frame(width: 100, height: 50).background(.green) }
+                .overlay { Before(keeps: false).onTapGesture { count("before") } }.offset(x: 40, y: 580)
+            Button { count("half") } label: { Text("Half").frame(width: 100, height: 50).background(.green) }
+                .overlay { Before(keeps: true).onTapGesture { count("left half") } }.offset(x: 200, y: 580)
             // A cross without anything around it that takes touches.
             Button { count("cross") } label: { Image(systemName: "xmark").frame(width: 16, height: 16).background(.red) }.buttonStyle(.plain).offset(x: 300, y: 520)
         }
@@ -514,6 +529,8 @@ struct TouchPage: View {
                 ("small button, centre", 44, 419, 90, 24), ("4 below its upper edge", 44, 405, 90, 24), ("1 below its upper edge", 44, 399, 90, 24),
                 ("3 from its left edge", 25, 419, 90, 24), ("centre, large finger", 44, 419, 90, 40), ("8 below its upper edge, large finger", 44, 405, 90, 40),
                 ("the strip, 4 above its lower edge", 44, 387, 90, 24), ("beside the small button", 100, 419, 90, 24),
+                ("button behind a view that takes no touches", 90, 605, 90, 24), ("behind one that takes those on its left, touched on the right", 275, 605, 90, 24),
+                ("the same, on the left", 225, 605, 90, 24),
                 ("cross, centre", 308, 528, 90, 24), ("6 beside the cross", 322, 528, 90, 24), ("14 beside the cross", 330, 528, 90, 24),
             ]
             for (number, (name, x, y, milliseconds, size)) in wanted.enumerated() {
@@ -549,6 +566,23 @@ struct Switched: AppIntent {
     static let title: LocalizedStringResource = "Switched"
     func perform() async throws -> some IntentResult { Page.see("intent of a switch", 1); return .result() }
 }
+/// A button whose menu the page opens by itself.
+private struct Opened: UIViewRepresentable {
+    final class Content: UIButton {
+        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+            super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+            Page.see("menu opened without a touch", 1)
+        }
+    }
+    func makeUIView(context: Context) -> Content {
+        let button = Content(type: .system)
+        button.setTitle("Menu", for: .normal)
+        button.menu = UIMenu(children: [UIAction(title: "One") { _ in }, UIAction(title: "Two") { _ in }])
+        button.showsMenuAsPrimaryAction = true
+        return button
+    }
+    func updateUIView(_ view: Content, context: Context) {}
+}
 struct ControlsPage: View {
     @State private var choice = 1
     @State private var importing = false
@@ -574,6 +608,7 @@ struct ControlsPage: View {
                 Section("More") {
                     Text("Turn me").gesture(RotateGesture().onChanged { _ in })
                     Toggle(isOn: false, intent: Switched()) { Text("Runs an intent") }.accessibilityAction(intent: Switched())
+                    Opened()
                 }
             }
             .listSectionSpacing(10)
@@ -589,6 +624,8 @@ struct ControlsPage: View {
             await rest(0.2)
             let control = shown(UISwitch.self)
             control?.setOn(true, animated: false); control?.sendActions(for: .valueChanged)
+            let button = shown(Opened.Content.self)
+            button?.performPrimaryAction(); await rest(0.4); button?.contextMenuInteraction?.dismissMenu(); await rest(0.4)
             sheet = true; await rest(0.6); sheet = false
         }
     }
