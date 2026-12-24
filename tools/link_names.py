@@ -16,7 +16,7 @@ from pathlib import Path
 import names
 
 # Of these iOS 16 has its own, and encore-patch lets apps use ours.
-REPLACED = ('_swift_getWitnessTable', '_swift_initClassMetadata2')
+REPLACED = ('_swift_getWitnessTable', '_swift_initClassMetadata2', '_swift_allocateGenericClassMetadata', '_swift_allocateGenericValueMetadata')
 
 
 def defined(paths):
