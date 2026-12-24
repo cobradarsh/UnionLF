@@ -53,7 +53,9 @@ Build 5 for Wingman 1.0.105: any app (3), closed places (4), a part of the page 
 and key, real replies, a tapped reply in WhatsApp's own message box, the whole model list, hold and scroll on a settings
 page (three places, three screens). Not tried on a phone: the cursor in the middle of a draft. `test/run.sh` went through
 with build 2 on iOS 27.2 and with build 3 on iOS 26.2; build 4 on both, but for the round with another app in front on 27.2 (that
-Mac needed two minutes to open Settings; `run.sh` opens it once beforehand now).
+Mac needed two minutes to open Settings; `run.sh` opens it once beforehand now). Build 5: all of it on iOS 26.2 (62 checks in the chat, 33 on framed parts,
+39 in the dating app, 56 with every memory access checked). On iOS 27.2 all but four checks on framed parts: the made-up chat's clock ran past 59
+minutes there, "18:101" is no time to the reader and stood there as a message. The chat has real times since; that round is still to be seen on 27.2.
 
 ## Building
 
