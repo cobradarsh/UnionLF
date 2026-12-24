@@ -45,4 +45,4 @@ conformance=$(nm -gjU "$work/lift.o" | grep 'LiftHoverEffect.*Mc$')
   printf "]\n...\n"; } > "$work/EncoreApps16.tbd"
 xcrun clang -arch arm64 -isysroot "$sdk" -miphoneos-version-min=16.0 -dynamiclib -install_name @loader_path/EncoreGaps16.dylib -L"$sdk/usr/lib/swift" \
     "$work"/{functions,translation,lift,markers}.o "$work"/names/*.o -lswiftCore -lobjc -lc++ -framework Foundation -framework CoreGraphics -framework UIKit -framework SwiftUI "$work/EncoreApps16.tbd" \
-    -Wl,-dead_strip -Wl,-alias,"$conformance",'_$s7SwiftUI15LiftHoverEffectVAA06CustomdE0AAMc' -o "$out"
+    -Wl,-dead_strip -Wl,-unexported_symbol,'__Z*' -Wl,-alias,"$conformance",'_$s7SwiftUI15LiftHoverEffectVAA06CustomdE0AAMc' -o "$out"
