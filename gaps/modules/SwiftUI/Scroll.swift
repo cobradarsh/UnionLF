@@ -156,7 +156,24 @@ extension ScrollPosition {
     }
 }
 
+/// Lets the rows of the scroll view before it be seen outside of its bounds.
+private struct EncoreScrollClip: UIViewRepresentable {
+    let disabled: Bool
+    func makeUIView(context: Context) -> EncoreScrollFinder {
+        let view = EncoreScrollFinder()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ view: EncoreScrollFinder, context: Context) {
+        let clips = !disabled
+        view.move = { [weak view] in view?.scrollView()?.clipsToBounds = clips }
+        view.later()
+    }
+}
+
 extension View {
+    public func scrollClipDisabled(_ disabled: Bool = true) -> some View { background(EncoreScrollClip(disabled: disabled).allowsHitTesting(false)) }
+
     nonisolated public func scrollPosition(_ position: Binding<ScrollPosition>, anchor: UnitPoint? = nil) -> some View {
         ScrollViewReader { reader in
             self.background(EncoreScrollDriver(position: position, anchor: anchor, reader: reader).allowsHitTesting(false))

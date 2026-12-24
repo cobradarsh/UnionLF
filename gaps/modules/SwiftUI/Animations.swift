@@ -119,30 +119,81 @@ extension Spring {
     }
 }
 
+// MARK: - How long an animation takes
+
+/// How an animation moves. iOS 16 does not tell, so it is read from the fields of iOS 16's own kinds of animations.
+struct Motion {
+    private(set) var delay = 0.0, duration = 0.35, settled = 0.35, times = 1.0
+    /// For a mass of 1.
+    private(set) var spring: (stiffness: Double, damping: Double)?
+
+    init(_ animation: Animation) { read(animation, speed: 1, 0) }
+
+    /// Until it looks finished or, with `whole`, until a spring is at rest. Endless for one that goes on for ever.
+    func length(whole: Bool = false) -> Double { delay + (whole ? settled : duration) * times }
+
+    private mutating func read(_ value: Any, speed: Double, _ depth: Int) {
+        let fields = Mirror(reflecting: value)
+        func number(_ name: String) -> Double? { fields.descendant(name) as? Double }
+        if let response = number("response"), let ratio = number("dampingFraction") {
+            springs(2 * Double.pi * speed / max(response, 0.01), ratio)
+        } else if let mass = number("mass"), let stiffness = number("stiffness"), let damping = number("damping") {
+            springs((stiffness / mass).squareRoot() * speed, damping / (2 * (stiffness * mass).squareRoot()))
+        } else if let time = number("duration") {
+            duration = time / speed
+            settled = duration
+        } else if depth < 12 {
+            if let more = number("delay") { delay += more / speed }
+            if fields.children.contains(where: { $0.label == "repeatCount" }) { times *= (fields.descendant("repeatCount") as? Int).map(Double.init) ?? .infinity }
+            for child in fields.children { read(child.value, speed: speed * max(number("speed") ?? 1, 0.01), depth + 1) }
+        }
+    }
+    private mutating func springs(_ omega: Double, _ ratio: Double) {
+        spring = (omega * omega, 2 * ratio * omega)
+        duration = 2 * Double.pi / omega
+        // The slower of its two parts has a thousandth left.
+        let slowest = omega * (ratio > 1 ? ratio - (ratio * ratio - 1).squareRoot() : max(ratio, 0.01))
+        settled = max(log(1000) / slowest, duration)
+    }
+}
+
+/// EncoreApps16 does not know how long a spring takes, and its completions come too early.
+public struct AnimationCompletionCriteria: Hashable, Sendable {
+    fileprivate let whole: Bool
+    public static let logicallyComplete = AnimationCompletionCriteria(whole: false)
+    public static let removed = AnimationCompletionCriteria(whole: true)
+}
+
+private func whenDone(_ animation: Animation?, _ criteria: AnimationCompletionCriteria, _ completion: @escaping () -> Void) {
+    let length = animation.map { Motion($0).length(whole: criteria.whole) } ?? 0
+    guard length < .infinity else { return }
+    // It begins with the next picture.
+    DispatchQueue.main.async {
+        if length > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + length + 1 / 60, execute: completion) } else { completion() }
+    }
+}
+
+public func withAnimation<Result>(_ animation: Animation? = .default, completionCriteria: AnimationCompletionCriteria = .logicallyComplete,
+                                  _ body: () throws -> Result, completion: @escaping () -> Void) rethrows -> Result {
+    let result = try SwiftUI.withAnimation(animation, body)
+    whenDone(animation, completionCriteria, completion)
+    return result
+}
+extension Transaction {
+    public mutating func addAnimationCompletion(criteria: AnimationCompletionCriteria = .logicallyComplete, _ completion: @escaping () -> Void) {
+        whenDone(animation, criteria, completion)
+    }
+}
+
 // MARK: - UIKit views in a SwiftUI animation
 
 extension Animation {
     /// UIKit's animator for it, and how long it waits before it starts.
     @MainActor fileprivate var animator: (UIViewPropertyAnimator, delay: Double) {
-        var delay = 0.0, speed = 1.0, found: UIViewPropertyAnimator?
-        func read(_ value: Any, _ depth: Int) {
-            let fields = Mirror(reflecting: value)
-            func number(_ name: String) -> Double? { fields.descendant(name) as? Double }
-            if let more = number("delay") { delay += more / speed }
-            if let factor = number("speed"), factor > 0 { speed *= factor }
-            if let response = number("response"), let damping = number("dampingFraction") {
-                let omega = 2 * Double.pi * speed / max(response, 0.01)
-                found = UIViewPropertyAnimator(duration: 0, timingParameters: UISpringTimingParameters(mass: 1, stiffness: omega * omega, damping: 2 * damping * omega, initialVelocity: .zero))
-            } else if let mass = number("mass"), let stiffness = number("stiffness"), let damping = number("damping") {
-                found = UIViewPropertyAnimator(duration: 0, timingParameters: UISpringTimingParameters(mass: mass, stiffness: stiffness * speed * speed, damping: damping * speed, initialVelocity: .zero))
-            } else if let duration = number("duration") {
-                found = UIViewPropertyAnimator(duration: duration / speed, curve: .easeInOut)
-            } else if depth < 12 {
-                for child in fields.children where found == nil { read(child.value, depth + 1) }
-            }
-        }
-        read(self, 0)
-        return (found ?? UIViewPropertyAnimator(duration: 0.35 / speed, curve: .easeInOut), delay)
+        let motion = Motion(self)
+        guard let spring = motion.spring else { return (UIViewPropertyAnimator(duration: motion.duration, curve: .easeInOut), motion.delay) }
+        let timing = UISpringTimingParameters(mass: 1, stiffness: spring.stiffness, damping: spring.damping, initialVelocity: .zero)
+        return (UIViewPropertyAnimator(duration: 0, timingParameters: timing), motion.delay)
     }
 }
 
@@ -175,60 +226,4 @@ extension UIViewRepresentableContext {
 }
 extension UIViewControllerRepresentableContext {
     @MainActor @preconcurrency public func animate(changes: () -> Void, completion: (() -> Void)? = nil) { change(transaction, changes, completion) }
-}
-
-// MARK: - Keyframes: what EncoreApps16's lack
-
-extension KeyframeTrack where Root == Value {
-    public init(content: () -> Content) { self.init(\Root.self, content: content) }
-}
-extension KeyframeTimeline {
-    public func value(progress: Double) -> Value { value(time: progress * duration) }
-}
-extension KeyframesBuilder {
-    public static func buildEither<First: KeyframeTrackContent, Second: KeyframeTrackContent>(first component: First) -> KeyframeTrackContentBuilder<Value>.Conditional<Value, First, Second>
-        where Value == First.Value, First.Value == Second.Value { KeyframeTrackContentBuilder<Value>.buildEither(first: component) }
-    public static func buildEither<First: KeyframeTrackContent, Second: KeyframeTrackContent>(second component: Second) -> KeyframeTrackContentBuilder<Value>.Conditional<Value, First, Second>
-        where Value == First.Value, First.Value == Second.Value { KeyframeTrackContentBuilder<Value>.buildEither(second: component) }
-}
-
-/// Also runs without a trigger, over and over, which EncoreApps16's does not.
-public struct KeyframeAnimator<Value, KeyframePath: Keyframes, Content: View>: View where Value == KeyframePath.Value {
-    let initial: Value
-    let trigger: AnyHashable?
-    let changed: ((Any) -> Bool)?
-    let token: Any
-    let repeating: Bool
-    let content: (Value) -> Content
-    let keyframes: (Value) -> KeyframePath
-    @State private var start: Date?
-    @State private var shown: Any?
-
-    public init(initialValue: Value, trigger: some Equatable, content: @escaping (Value) -> Content, keyframes: @escaping (Value) -> KeyframePath) {
-        func same<T: Equatable>(_ value: T) -> (Any) -> Bool { { ($0 as? T) != value } }
-        (self.initial, self.trigger, self.changed, self.token, self.repeating, self.content, self.keyframes) = (initialValue, nil, same(trigger), trigger, false, content, keyframes)
-    }
-    public init(initialValue: Value, repeating: Bool = true, content: @escaping (Value) -> Content, keyframes: @escaping (Value) -> KeyframePath) {
-        (self.initial, self.trigger, self.changed, self.token, self.repeating, self.content, self.keyframes) = (initialValue, nil, nil, 0, repeating, content, keyframes)
-    }
-
-    public var body: some View {
-        let timeline = KeyframeTimeline(initialValue: initial) { keyframes(initial) }, length = timeline.duration
-        TimelineView(.animation(minimumInterval: nil, paused: start == nil || length <= 0)) { context in
-            content(value(timeline, length, at: context.date))
-        }
-        .onAppear { shown = token; if changed == nil { start = Date() } }
-        .background(Color.clear.onChange(of: changed.map { $0(shown ?? token) } ?? false) { if $0 { shown = token; run(length) } })
-    }
-    private func run(_ length: Double) {
-        let now = Date()
-        start = now
-        DispatchQueue.main.asyncAfter(deadline: .now() + length + 0.05) { if start == now { start = nil } }
-    }
-    private func value(_ timeline: KeyframeTimeline<Value>, _ length: Double, at date: Date) -> Value {
-        guard let start, length > 0 else { return initial }
-        let time = max(date.timeIntervalSince(start), 0)
-        if changed == nil { return timeline.value(time: repeating ? time.truncatingRemainder(dividingBy: length) : min(time, length)) }
-        return time < length ? timeline.value(time: time) : timeline.value(time: length)
-    }
 }

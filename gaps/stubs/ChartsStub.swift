@@ -38,7 +38,9 @@ public protocol AxisMark {
     public static func _layoutAxisMark(_ content: BuilderEmpty, _ inputs: _AxisMarkLayoutInputs) { fatalError() }
     public static func _renderAxisMark(_ content: BuilderEmpty, _ inputs: _AxisMarkRenderInputs) -> _AxisMarkRenderOutputs { fatalError() }
 }
-public struct BuilderPair<T0, T1> {}
+@frozen public struct BuilderPair<T0, T1> {
+    let first: T0, firstConformance: UnsafeRawPointer, second: T1, secondConformance: UnsafeRawPointer
+}
 extension BuilderPair: ChartContent where T0: ChartContent, T1: ChartContent {
     public init(_ first: T0, _ second: T1) { fatalError() }
     public var body: Never { fatalError() }
@@ -57,8 +59,16 @@ extension BuilderPair: AxisMark where T0: AxisMark, T1: AxisMark {
 
 public protocol Plottable {}
 public struct PlottableValue<Value: Plottable> {}
-public struct MarkDimension { public static var automatic: MarkDimension { fatalError() } }
-public struct MarkStackingMethod { public static var standard: MarkStackingMethod { fatalError() } }
+@frozen public struct MarkDimension {
+    @usableFromInline let storage: Storage
+    @usableFromInline @frozen enum Storage { case automatic, fixed(CGFloat), ratio(CGFloat), inset(CGFloat) }
+    public static var automatic: MarkDimension { fatalError() }
+}
+@frozen public struct MarkStackingMethod {
+    @usableFromInline let storage: Storage
+    @usableFromInline @frozen enum Storage { case standard, normalized, center, unstacked }
+    public static var standard: MarkStackingMethod { fatalError() }
+}
 public struct BarMark: ChartContent {
     public init<X: Plottable>(x: PlottableValue<X>, yStart: CGFloat? = nil, yEnd: CGFloat? = nil, width: MarkDimension = .automatic, stacking: MarkStackingMethod = .standard) { fatalError() }
     public var body: Never { fatalError() }

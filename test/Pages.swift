@@ -6,10 +6,10 @@ import SwiftUI
 import TipKit
 
 enum Page: String, CaseIterable {
-    case text, scrolling, tabs, sections, symbols, movement, keyframes, effects, controls, charts, map, tips
+    case text, scrolling, tabs, sections, symbols, movement, keyframes, gestures, effects, controls, charts, map, tips
 
-    @MainActor static var seen: [String: Double] = [:]          // what the pages notice
-    @MainActor static func see(_ what: String, _ value: Double) { seen[what] = value }
+    nonisolated(unsafe) static var seen: [String: Double] = [:]     // what the page notices
+    static func see(_ what: String, _ value: Double) { seen[what] = value }
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -20,6 +20,7 @@ enum Page: String, CaseIterable {
         case .symbols: SymbolsPage()
         case .movement: MovementPage()
         case .keyframes: KeyframesPage()
+        case .gestures: GesturesPage()
         case .effects: EffectsPage()
         case .controls: ControlsPage()
         case .charts: ChartsPage()
@@ -154,7 +155,10 @@ struct Halfway: CustomAnimation {
     func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? { time < 0.3 ? value.scaled(by: time / 0.3) : nil }
 }
 struct Aside: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View { content.offset(x: phase.isIdentity ? 0 : 40) }
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let _ = Page.see("transition \(phase)", 1)
+        content.offset(x: phase.isIdentity ? 0 : 40)
+    }
 }
 struct MovementPage: View {
     @State private var on = false
@@ -163,6 +167,7 @@ struct MovementPage: View {
             if on {
                 Text("Blurred in").transition(.blurReplace)
                 Text("Moved in").transition(Aside())
+                Text("Both").transition(.asymmetric(insertion: .move(edge: .leading), removal: .push(from: .top)).combined(with: .scale(0.5)).animation(.easeIn))
             }
             Text("Own animation").offset(x: on ? 20 : 0).animation(Animation(Halfway()), value: on)
             Text("Animated here only").animation(.spring(duration: 0.3, bounce: 0.2)) { $0.scaleEffect(on ? 1.2 : 1) }
@@ -170,8 +175,11 @@ struct MovementPage: View {
         }
         .task {
             await rest(0.2)
-            withAnimation(.smooth) { on = true } completion: { Page.seen["completion"] = 1 }
+            let start = Date()
+            withAnimation(.smooth) { on = true } completion: { Page.seen["smooth took"] = Date().timeIntervalSince(start) }
+            withAnimation(.linear(duration: 0.2).delay(0.1).speed(2)) {} completion: { Page.seen["linear took"] = Date().timeIntervalSince(start) }
             UIView.animate(.spring(duration: 0.2)) {} completion: { Page.seen["completion in UIKit"] = 1 }
+            await rest(0.8); withAnimation { on = false }
         }
     }
 }
@@ -180,15 +188,73 @@ struct KeyframesPage: View {
     @State private var on = false
     var body: some View {
         VStack(spacing: 20) {
-            Text("Keyframes").keyframeAnimator(initialValue: 0.0, trigger: on) { view, value in view.offset(x: value) } keyframes: { _ in
-                KeyframeTrack { LinearKeyframe(30, duration: 0.2); SpringKeyframe(0, duration: 0.3) }
+            Text("Keyframes").keyframeAnimator(initialValue: 0.0, trigger: on) { view, value in
+                let _ = Page.see("keyframes ended at", value)
+                view.offset(x: value)
+            } keyframes: { _ in
+                KeyframeTrack { LinearKeyframe(30, duration: 0.2); SpringKeyframe(10, duration: 0.3) }
             }
-            KeyframeAnimator(initialValue: 0.0, repeating: true) { value in Text("Again and again").offset(y: value) } keyframes: { _ in
+            KeyframeAnimator(initialValue: 0.0, repeating: true) { value in
+                let _ = Page.see("furthest", max(value, Page.seen["furthest"] ?? 0))
+                Text("Again and again").offset(y: value)
+            } keyframes: { _ in
                 KeyframeTrack { CubicKeyframe(8, duration: 0.3); CubicKeyframe(0, duration: 0.3) }
             }
             Text("Phases").phaseAnimator([0.2, 1]) { view, phase in view.opacity(phase) }
+            Text("Phases once").phaseAnimator([1, 2, 3], trigger: on) { view, phase in
+                let _ = Page.see("highest phase", max(Double(phase), Page.seen["highest phase"] ?? 0))
+                let _ = Page.see("last phase", Double(phase))
+                view.scaleEffect(1 + Double(phase) / 10)
+            } animation: { _ in .linear(duration: 0.1) }
         }
         .task { await rest(0.2); on = true }
+    }
+}
+
+/// UIKit's recognizer on a SwiftUI view.
+struct Touches: UIGestureRecognizerRepresentable {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        let recognizer = UITapGestureRecognizer()
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+    func updateUIGestureRecognizer(_ recognizer: UITapGestureRecognizer, context: Context) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            let zero = context.converter.convert(globalPoint: .zero, to: .local)
+            Page.seen["gesture in a view"] = recognizer.view == nil ? 0 : 1
+            Page.seen["gesture asks the app"] = recognizer.delegate?.gestureRecognizer?(recognizer, shouldRecognizeSimultaneouslyWith: recognizer) == true ? 1 : 0
+            Page.seen["gesture's place"] = -zero.y
+        }
+    }
+    func handleUIGestureRecognizerAction(_ recognizer: UITapGestureRecognizer, context: Context) {
+        let place = context.converter.localLocation
+        (Page.seen["touched x"], Page.seen["touched y"]) = (place.x, place.y)
+    }
+}
+struct GesturesPage: View {
+    var body: some View {
+        NavigationStack {
+            VStack {
+                Text("Touch me").frame(width: 200, height: 100).background(.yellow).gesture(Touches())
+                ScrollView { Rectangle().fill(.blue).frame(width: 40, height: 40).offset(x: -30) }.frame(width: 120, height: 60).border(.red).scrollClipDisabled()
+            }
+            .navigationTitle("Not to be seen").toolbarVisibility(.hidden, for: .navigationBar)
+        }
+        .task {
+            await rest(0.5)
+            func find<V: UIView>(_ type: V.Type, in view: UIView) -> V? {
+                if let own = view as? V { return own }
+                for next in view.subviews { if let own = find(type, in: next) { return own } }
+                return nil
+            }
+            guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+            if let scroll = find(UIScrollView.self, in: window) { Page.seen["clips"] = scroll.clipsToBounds ? 1 : 0 }
+            if let bar = find(UINavigationBar.self, in: window) { Page.seen["bar"] = bar.isHidden || bar.frame.maxY <= 0 || bar.alpha == 0 ? 0 : 1 } else { Page.seen["bar"] = 0 }
+        }
     }
 }
 

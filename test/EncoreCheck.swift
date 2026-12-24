@@ -174,11 +174,12 @@ struct Screen: View {
     }
     private func showPages() async {
         for next in Page.allCases where Steps.begin("page \(next.rawValue)") {
-            page = next
-            await pause(next == .movement || next == .scrolling ? 1.6 : 1); takePicture("page-" + next.rawValue)
+            (page, Page.seen) = (next, [:])
+            await pause(next == .movement || next == .scrolling || next == .keyframes ? 1.6 : 1); takePicture("page-" + next.rawValue)
+            let seen = Page.seen.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.formatted(.number.precision(.fractionLength(0...2))))" }
+            if !seen.isEmpty { report("     seen: " + seen.joined(separator: ", ")) }
         }
         page = nil; await pause(0.3)
-        report("     seen: " + Page.seen.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.formatted(.number.precision(.fractionLength(0...1))))" }.joined(separator: ", "))
     }
 }
 

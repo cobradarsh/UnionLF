@@ -39,7 +39,7 @@ struct Findings {                    // what the probe learned about symbols of 
 
 struct RewriteSettings {
     std::string compatPath;                                  // install name to load
-    std::unordered_set<std::string> compatExports, forced, splitOverlaySymbols;
+    std::unordered_set<std::string> compatExports, own, forced, splitOverlaySymbols;     // own: those of compatExports that EncoreGaps16 has
     std::vector<std::string> reexportedLibraries;            // by the compat library
     std::unordered_set<std::string> catalog;                 // "leaf\tsymbol"
 };

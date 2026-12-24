@@ -33,6 +33,17 @@ private func bytes(_ hexadecimal: String) -> Data {
     return Data(stride(from: 0, to: digits.count, by: 2).map { UInt8(String(digits[$0...($0 + 1)]), radix: 16)! })
 }
 
+/// An app's own kinds of keyframes.
+private struct Up: KeyframeTrackContent {
+    var body: some KeyframeTrackContent<Double> { LinearKeyframe(10, duration: 1); MoveKeyframe(4) }
+}
+private struct Way: Keyframes {
+    var body: some Keyframes<CGPoint> {
+        KeyframeTrack(\.x) { LinearKeyframe(6, duration: 2) }
+        KeyframeTrack(\.y) { CubicKeyframe(3, duration: 1); CubicKeyframe(0, duration: 1) }
+    }
+}
+
 struct AddedCheck {
     let report: (String) -> Void
     func check(_ what: String, _ good: Bool, _ seen: Any = "") { report((good ? "ok  " : "FAIL") + " \(what)" + ("\(seen)" == "" ? "" : ": \(seen)")) }
@@ -52,6 +63,7 @@ struct AddedCheck {
         await step("exceptions") { let wrong = exceptionsWork(); check("exceptions", wrong == 0, wrong) }
         await step("tips") { try await tips() }
         await step("animation values") { animationValues() }
+        await step("keyframes") { keyframes() }
         await step("authentication state") {
             let state = LAContext().domainState
             check("authentication state", state.companion.availableCompanionTypes.isEmpty && state.stateHash == state.biometry.stateHash)
@@ -121,6 +133,7 @@ struct AddedCheck {
         let style = Date.FormatStyle(date: .numeric, time: .omitted, locale: Locale(identifier: "en_US"), timeZone: .gmt)
         check("a styled date", String(style.attributedStyle.format(date).characters) == "1/1/1970", String(style.attributedStyle.format(date).characters))
         check("order of UUIDs", first < second && !(second < first))
+        check("iOS 16's own way to write minus 75 seconds", true, Duration.seconds(-75).formatted(.time(pattern: .minuteSecond)))
         check("currency", 1234.formatted(.currency(code: "USD").notation(.compactName).locale(Locale(identifier: "en_US"))).contains("1"))
     }
 
@@ -163,6 +176,14 @@ struct AddedCheck {
         check("tip's state", tip.status == .pending && !tip.shouldDisplay && ExampleTip.ready, tip.status)
         tip.invalidate(reason: .actionPerformed)
         for await shown in tip.shouldDisplayUpdates { check("tip that is not shown", !shown); break }
+    }
+
+    func keyframes() {
+        let line = KeyframeTimeline(initialValue: 0.0) { Up(); CubicKeyframe(0, duration: 1); for end in [2.0, 0.0] { LinearKeyframe(end, duration: 0.5) } }
+        let seen = [0, 0.5, 1, 1.5, 2, 2.5, 9].map { line.value(time: $0) }
+        check("keyframes", line.duration == 3 && zip(seen, [0, 5, 4, 2, 0, 2, 0]).allSatisfy { abs($0 - $1) < 1e-6 }, seen)
+        let way = KeyframeTimeline(initialValue: CGPoint(x: 2, y: 0)) { Way() }, half = way.value(progress: 0.5)
+        check("an app's own keyframes", way.duration == 2 && abs(half.x - 4) < 1e-6 && abs(half.y - 3) < 1e-6 && way.value(time: 5) == CGPoint(x: 6, y: 0), "\(half) \(way.value(time: 5))")
     }
 
     func animationValues() {

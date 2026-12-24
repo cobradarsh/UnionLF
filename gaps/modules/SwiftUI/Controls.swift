@@ -20,6 +20,23 @@ public struct SearchPresentationToolbarBehavior {
 }
 extension View {
     public func toolbarTitleDisplayMode(_ mode: ToolbarTitleDisplayMode) -> some View { navigationBarTitleDisplayMode(mode.title) }
+    /// iOS 16 calls these toolbar(_:for:) and toolbarBackground(_:for:). EncoreApps16 leaves the bars as they are.
+    @ViewBuilder public func toolbarVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
+        switch bars.count {
+        case 0: toolbar(visibility, for: .automatic)
+        case 1: toolbar(visibility, for: bars[0])
+        case 2: toolbar(visibility, for: bars[0], bars[1])
+        default: toolbar(visibility, for: bars[0], bars[1], bars[2])
+        }
+    }
+    @ViewBuilder public func toolbarBackgroundVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
+        switch bars.count {
+        case 0: toolbarBackground(visibility, for: .automatic)
+        case 1: toolbarBackground(visibility, for: bars[0])
+        case 2: toolbarBackground(visibility, for: bars[0], bars[1])
+        default: toolbarBackground(visibility, for: bars[0], bars[1], bars[2])
+        }
+    }
     /// iOS 16 always hides the toolbar during a search.
     public func searchPresentationToolbarBehavior(_ behavior: SearchPresentationToolbarBehavior) -> some View { self }
 }
@@ -135,12 +152,5 @@ public struct RotateGesture: Gesture {
     /// iOS 16 tells the angle only.
     public var body: _MapGesture<RotationGesture, Value> {
         RotationGesture(minimumAngleDelta: minimumAngleDelta).map { Value(time: Date(), rotation: $0, velocity: .zero, startAnchor: .center, startLocation: .zero) }
-    }
-}
-extension UIGestureRecognizerRepresentableCoordinateSpaceConverter {
-    public func convert(globalPoint: CGPoint, to coordinateSpace: some CoordinateSpaceProtocol = .local) -> CGPoint {
-        // The finger is at one place in both.
-        let here = location(in: coordinateSpace), there = location(in: .global)
-        return CGPoint(x: globalPoint.x + here.x - there.x, y: globalPoint.y + here.y - there.y)
     }
 }

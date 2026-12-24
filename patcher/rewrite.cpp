@@ -355,7 +355,7 @@ Bytes encore_rewrite_macho(const Bytes &original, const RewriteSettings &S, cons
         const std::string leaf = encore_library_leaf(e.library); const std::string &n = e.name;
         if (kSplitOverlays.count(leaf) && S.splitOverlaySymbols.count(n)) { if (e.weak) setWeak(data, e, false); continue; }
         if (e.weak) {
-            if (e.library != S.compatPath && isSystem(e.library) && inExports(n) && !sys.has(e.library, n)) { setOrdinal(data, e, compat); report.redirected++; }
+            if (e.library != S.compatPath && isSystem(e.library) && inExports(n) && (S.own.count(n) || !sys.has(e.library, n))) { setOrdinal(data, e, compat); report.redirected++; }
             else { std::string moved = movedProvider(e); if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; } }
             continue;
         }

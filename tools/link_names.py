@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What the linker has to know about names: link_names.py <Xcode's iOS SDK> <iOS 16.5 SDK> <folder for the lists> <object files>
 
-exports.txt: what EncoreGaps16 shows to others: only names that Apple's libraries have and iOS 16.5 does not.
+exports.txt: what EncoreGaps16 shows to others: only names that Apple's libraries have and iOS 16.5 does not, or has for another type.
 aliases.txt: Apple's names for functions that the compiler named differently (tools/names.py).
 EncoreApps16.tbd: what can be linked from EncoreApps16. What iOS 16's own Swift libraries have too is left out (tools/build_deb.py).
 Newer.tbd: descriptions of what protocols ask for in later versions. A type is allowed to answer for more than iOS 16 asks: Swift leaves
@@ -49,6 +49,7 @@ def main():
     xcode, old, folder, *objects = sys.argv[1:]
     folder = Path(folder)
     apple, native, mine = names.in_sdk(xcode) | set(names.wanted()), names.in_sdk(old), defined(objects)
+    native -= names.doubles(mine, apple, native)
     exports = {n for n in mine if n in apple and n not in native} | {n for n in REPLACED if n in mine}
     aliases = names.pairs({n for n in apple - native - mine if n.startswith('_$s')}, {n for n in mine - apple if n.startswith('_$s')})
     # EncoreApps16's tables are for its own types, so those of the types that are replaced are made here too.

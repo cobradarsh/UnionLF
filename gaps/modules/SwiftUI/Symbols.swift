@@ -1,5 +1,4 @@
 // Effects on symbols, as far as they can be drawn with what iOS 16 can do to any view: the whole symbol is moved or dimmed, not its layers.
-import EncoreTransitions
 import Encore_Symbols
 import SwiftUI
 
@@ -56,10 +55,10 @@ private struct EncoreOnce<Value: Equatable>: ViewModifier {
 }
 
 /// A symbol that comes and goes: it grows and appears.
-@frozen public struct SymbolEffectTransition: EncoreTransitions.Transition {
+@frozen public struct SymbolEffectTransition: Transition {
     var config: EncoreConfiguration
     var options: EncoreOptions
-    public func body(content: EncoreTransitions.PlaceholderContentView<Self>, phase: EncoreTransitions.TransitionPhase) -> some View {
+    public func body(content: Content, phase: TransitionPhase) -> some View {
         content.scaleEffect(phase.isIdentity ? 1 : 0.6).opacity(phase.isIdentity ? 1 : 0)
     }
 }

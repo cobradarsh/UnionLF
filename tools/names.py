@@ -55,6 +55,15 @@ def pairs(missing, have):
     return {n: found[m] for n, m in meanings(missing).items() if m in found}
 
 
+def doubles(mine, apple, old):
+    """What iOS 16.5 (`old`) has about types that are described in `mine` too: early forms of Apple's types that iOS 16 keeps for itself.
+    An app must get all of such a type from us or nothing."""
+    kind = re.compile(r'_\$s.*M[np]$')
+    types = set(meanings(n for n in mine if kind.match(n)).values())
+    starts = tuple(n[:-2] for n, m in meanings(n for n in old & apple if kind.match(n)).items() if m in types)
+    return {n for n in old if n.startswith(starts)} if starts else set()
+
+
 ENCORE = ROOT / 'prebuilt/EncoreApps16.dylib'
 PASSED_ON = ('Network', 'UIKit', 'CoreGraphics', 'HealthKit', 'PhotosUI')       # iOS 16's Swift libraries that EncoreApps16 re-exports
 

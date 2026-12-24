@@ -2,19 +2,47 @@
 """Check the names in EncoreGaps16: check_gaps.py <EncoreGaps16.dylib> <Xcode's iOS SDK> <iOS 16.5 SDK>
 
 Apps bind to functions by name, so a name that is not exactly Apple's is a function that stays missing. And a type that is here and in
-EncoreApps16 has to be here with everything that handles it: a function that is given the other library's type crashes.
+EncoreApps16 or iOS 16 has to be here with everything that handles it: a function that is given the other library's type crashes.
 """
 import difflib
 import re
 import sys
+from pathlib import Path
 
 import names
 from link_names import REPLACED
 
 
+def frozen(texts):
+    """{name of a structure or enumeration: whether apps know what is in it (@frozen)}, without names that stand for several"""
+    found = {}
+    for text in texts:
+        for attributes, name in re.findall(r'^[ \t]*((?:@[\w.]+(?:\([^)\n]*\))?\s+)*)(?:public|package|internal) (?:indirect )?(?:struct|enum) (?:Encore(?=[A-Z]))?(\w+)', text, re.M):
+            found.setdefault(name, set()).add('@frozen' in attributes)
+    return {name: known.pop() for name, known in found.items() if len(known) == 1}
+
+
+def layouts(sdk):
+    """The types in gaps/ that apps hand over in another way than our functions expect, because only one side says @frozen."""
+    ours = {}
+    for path in [*(names.ROOT / 'gaps/modules').glob('*/*.swift'), *(names.ROOT / 'gaps/stubs').glob('*.swift')]:
+        module = path.parent.name.split('+')[0] if path.parent.name != 'stubs' else path.stem.replace('EncoreViews', 'SwiftUI').removesuffix('Stub')
+        ours.setdefault(module, []).append(path.read_text())
+    interfaces = {}
+    for path in Path(sdk).rglob('*.swiftmodule/arm64-apple-ios.swiftinterface'):
+        interfaces.setdefault({'SwiftUICore': 'SwiftUI', '_Concurrency': 'Swift'}.get(path.parent.stem, path.parent.stem), []).append(path.read_text())
+    for module, texts in sorted(ours.items()):
+        apple = frozen(interfaces.get(module, ()))
+        for name, known in sorted(frozen(texts).items()):
+            if apple.get(name, known) != known:
+                yield '%s.%s is%s @frozen in the SDK' % (module, name, ' not' if known else '')
+
+
 def main():
     ours, official = names.exported(sys.argv[1]), names.encore_names(sys.argv[3])
     apple, old = names.in_sdk(sys.argv[2]), names.in_sdk(sys.argv[3])
+    doubles = names.doubles(ours, apple, old)
+    old -= doubles
     spelled = {'_' + n for n in re.findall(r'@_silgen_name\("([^"]+)"\)', (names.ROOT / 'gaps/Functions.swift').read_text())}
     wanted, wrong = set(names.wanted()), 0
     for name in sorted(spelled - ours):
@@ -30,6 +58,10 @@ def main():
     if other:
         wrong += len(other)
         print('not meant to be seen from outside:', *other[:20])
+
+    for problem in [*layouts(sys.argv[2]), *('iOS 16 has another type for this: ' + n for n in sorted(doubles & apple - ours))]:
+        wrong += 1
+        print(problem)
 
     # What apps can still ask EncoreApps16 for must not be about a type that they get from here or from iOS 16 instead.
     count, other = names.replaced(ours, sys.argv[3])
