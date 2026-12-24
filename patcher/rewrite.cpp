@@ -76,6 +76,12 @@ const std::map<std::string, std::string> kRenamed = {
     {"__availability_version_check", "_encore_availability_check"},
 };
 
+// Types that iOS 16 has in an older form, and the compat library beside it under another name: how their names start, and how they start
+// there (as long, since they are changed in place). An image gets all of such a type there or nothing.
+const std::map<std::string, std::string> kOwnTypes = {
+    {"_$s7SwiftUI7SectionV", "_$s7EncoreX7SectionV"},        // four values instead of three (gaps/modules/X/Section.swift)
+};
+
 // swift-perception as a framework: it has to choose Observation like the app, which was built for iOS 17 without asking.
 const std::set<std::string> kPerception = {"Perception", "PerceptionCore"};
 
@@ -347,6 +353,14 @@ Bytes encore_rewrite_macho(const Bytes &original, const RewriteSettings &S, cons
         memset(data.data() + e.nameOffset, 0, e.name.size());
         memcpy(data.data() + e.nameOffset, replacement.data(), replacement.size());
         e.name = replacement; forced.insert(e.name);
+    }
+    for (auto &[apple, ours] : kOwnTypes) {
+        auto there = [&](const std::string &n) { return ours + n.substr(apple.size()); };
+        if (std::any_of(info.entries.begin(), info.entries.end(), [&](const Import &e) { return starts(e.name, apple) && !inExports(there(e.name)); })) continue;
+        for (auto &e : info.entries) if (starts(e.name, apple)) {
+            memcpy(data.data() + e.nameOffset, ours.data(), ours.size());
+            e.name = there(e.name); forced.insert(e.name);
+        }
     }
 
     auto overlayOrdinal = [&](const std::string &path) { return reexportOverlays.count(overlayLeaf(path)) ? compat : ordinalOf.at(path); };

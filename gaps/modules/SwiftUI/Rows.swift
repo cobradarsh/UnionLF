@@ -203,7 +203,9 @@ extension ForEach: EncoreRepeated where Content: View {
 @MainActor private func joined(_ first: some View, _ second: some View) -> any View { TupleView((first, second)) }
 @MainActor private func changed(_ view: some View, with modifier: some ViewModifier) -> any View { view.modifier(modifier) }
 @MainActor private func erased(_ view: any View) -> AnyView { AnyView(view) }
-@MainActor private func section(_ header: some View, _ content: some View, _ footer: some View) -> any View { Section { content } header: { header } footer: { footer } }
+@MainActor private func section(_ header: some View, _ content: some View, _ footer: some View, open: Bool) -> any View {
+    Section { if open { content } } header: { header } footer: { footer }
+}
 
 /// The same rows, each of which says where it is; nothing if a view of this type has none that can be told apart. The answer may only depend on
 /// the type: a stack that gets rows of another type is built anew.
@@ -236,7 +238,7 @@ extension ForEach: EncoreRepeated where Content: View {
     }
     if type.hasPrefix("Section<"), let header = fields.descendant("header") as? any View, let footer = fields.descendant("footer") as? any View {
         guard let content = fields.descendant("content"), let rows = marked(content, stack) else { return nil }
-        return section(header, rows, footer)
+        return section(header, rows, footer, open: (fields.descendant("isExpanded") as? Binding<Bool>)?.wrappedValue ?? true)
     }
     if type.hasPrefix("IDView<") { return changed(view, with: EncorePlaced(ids: ownID(value), stack: stack)) }
     return nil

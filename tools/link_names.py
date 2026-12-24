@@ -49,6 +49,7 @@ def main():
     xcode, old, folder, *objects = sys.argv[1:]
     folder = Path(folder)
     apple, native, mine = names.in_sdk(xcode) | set(names.wanted()), names.in_sdk(old), defined(objects)
+    apple = {n for n in apple if not n.startswith(tuple(names.OWN_TYPES))}
     native -= names.doubles(mine, apple, native)
     exports = {n for n in mine if n in apple and n not in native} | {n for n in REPLACED if n in mine}
     aliases = names.pairs({n for n in apple - native - mine if n.startswith('_$s')}, {n for n in mine - apple if n.startswith('_$s')})

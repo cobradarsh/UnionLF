@@ -12,6 +12,10 @@ ROOT = Path(__file__).resolve().parent.parent
 MODULES = {re.compile(r'\bEncore(?:Views|SwiftUIMissing|Coord|SwiftUI27|Transitions|UnitCurve|LazyState|BindingSupport|TraitBridge|X)(?=\.|$)'): 'SwiftUI',
            re.compile(r'\bEncoreIntents(?=\.|$)'): 'AppIntents'}
 
+# Types that iOS 16 has in an older form and we have beside it, in a module of another name: encore-patch makes apps ask for ours
+# (kOwnTypes in patcher/rewrite.cpp).
+OWN_TYPES = {'_$s7SwiftUI7SectionV': '_$s7EncoreX7SectionV'}
+
 
 def wanted():
     """What apps have asked for that neither iOS 16.5 nor EncoreApps16 has."""
@@ -72,7 +76,7 @@ def doubles(mine, apple, old):
     """What iOS 16.5 (`old`) has about types that are described in `mine` too: early forms of Apple's types that iOS 16 keeps for itself.
     An app must get all of such a type from us or nothing."""
     kind = re.compile(r'_\$s.*M[np]$')
-    types = set(meanings(n for n in mine if kind.match(n)).values())
+    types = set(meanings(n for n in mine if kind.match(n) and not n.startswith(tuple(OWN_TYPES.values()))).values())
     starts = tuple(n[:-2] for n, m in meanings(n for n in old & apple if kind.match(n)).items() if m in types)
     return {n for n in old if n.startswith(starts)} if starts else set()
 
