@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           FLAGS="-isysroot $SDK -miphoneos-version-min=16.0 -O2 -Wall -Werror"
           clang++ -arch arm64 $FLAGS -std=c++17 -fobjc-arc -Wno-missing-field-initializers \
-            patcher/metallib.cpp patcher/rewrite.cpp patcher/exports.cpp patcher/main.mm -framework Foundation -o out/encore-patch
+            patcher/metallib.cpp patcher/rewrite.cpp patcher/exports.cpp patcher/conformances.cpp patcher/main.mm -framework Foundation -o out/encore-patch
           clang -arch arm64 -arch arm64e $FLAGS -fobjc-arc -dynamiclib -framework Foundation \
             -install_name /Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib installer/EncoreInstaller.m -o out/EncoreInstaller.dylib
           clang -arch arm64 -arch arm64e $FLAGS -fblocks -fvisibility=hidden -dynamiclib -framework Foundation -framework UIKit \
@@ -60,12 +60,12 @@ jobs:
         run: |
           set -euo pipefail
           APP=test/out/Payload/EncoreCheck.app; mkdir -p "$APP"
-          xcrun -sdk iphoneos swiftc -O -target arm64-apple-ios18.0 -parse-as-library test/EncoreCheck.swift -o "$APP/EncoreCheck"
+          xcrun -sdk iphoneos swiftc -O -target arm64-apple-ios18.0 -parse-as-library test/EncoreCheck.swift test/PackNames.swift -o "$APP/EncoreCheck"
           cp test/Info.plist "$APP/"
           codesign -f -s - --entitlements test/entitlements.plist --generate-entitlement-der "$APP"
           (cd test/out && zip -qr EncoreCheck.ipa Payload && rm -r Payload)
           clang++ -arch arm64 -isysroot "$SDK" -miphoneos-version-min=16.0 -O2 -Wall -Werror -std=c++17 -fobjc-arc \
-            -Wno-missing-field-initializers -DENCORE_TEST patcher/metallib.cpp patcher/rewrite.cpp patcher/exports.cpp patcher/main.mm \
+            -Wno-missing-field-initializers -DENCORE_TEST patcher/metallib.cpp patcher/rewrite.cpp patcher/exports.cpp patcher/conformances.cpp patcher/main.mm \
             -framework Foundation -o test/out/encore-patch-test
           strip -x test/out/encore-patch-test
           ldid -Spatcher/entitlements.plist test/out/encore-patch-test

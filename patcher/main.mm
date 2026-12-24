@@ -203,6 +203,7 @@ static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
     RewriteSettings s; s.compatPath = kCompatName.UTF8String;
     s.catalog = readLines([data stringByAppendingPathComponent:@"catalog.tsv"], false);
     s.forced = readLines([data stringByAppendingPathComponent:@"forced.txt"], true);
+    s.forced.insert("_swift_getWitnessTable");              // iOS 16 has it, but not for variadic types (gaps/TypeNames.cpp)
     s.splitOverlaySymbols = readLines([data stringByAppendingPathComponent:@"split-overlays.txt"], true);
     encore_read_library(readFile(compatLibrary), s.compatExports, s.reexportedLibraries);
     encore_read_library(readFile([compatLibrary.stringByDeletingLastPathComponent stringByAppendingPathComponent:kGaps]), s.compatExports, s.reexportedLibraries);
@@ -323,8 +324,9 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         Bytes original = readFile(path); RewriteReport report;
         try {
             Bytes out = encore_rewrite_macho(original, settings, found, exports, widget, report);
+            const int packs = encore_adapt_conformances(out);
             if (embedded) out = encore_move_libraries(out, embeddedPaths(rel), *embedded);
-            if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins", rel, report.redirected, report.weakened, report.standIns);
+            if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins%@", rel, report.redirected, report.weakened, report.standIns, packs ? [NSString stringWithFormat:@", %d variadic conformances", packs] : @"");
             changes.push_back({rel, std::move(out), signingFor(original)});
         } catch (const std::runtime_error &e) {
             const bool encrypted = encore_is_encrypted(original);

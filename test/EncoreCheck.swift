@@ -77,6 +77,7 @@ struct Empty: View {
                 ContentUnavailableView(title, systemImage: "star")
                 ContentUnavailableView.search
             }
+            Parts(Text("Three"), Image(systemName: "shippingbox"), Text("parts"))
             Text("Lift and translation").hoverEffect(.lift).translationTask(nil as TranslationSession.Configuration?) { _ in }
         }.font(.caption)
     }
@@ -123,6 +124,7 @@ struct Screen: View {
         let images = (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { URL(filePath: String(cString: $0)).lastPathComponent } }
         report("screen shown on iOS \(UIDevice.current.systemVersion), libraries: \(images.filter { $0.hasPrefix("Encore") || $0.contains("ellekit") }.joined(separator: ", "))")
         checkFunctions()
+        checkPackNames(report)
         await pause(0.5); plain += 1; await pause(0.5); verdict("a plain change")
         counter.value += 1; await pause(0.5); verdict("one change")
         for _ in 1...20 { counter.value += 1; await pause(0.02) }

@@ -64,5 +64,7 @@ bool encore_needs_rewrite(const Bytes &original, const RewriteSettings &settings
 Bytes encore_move_libraries(const Bytes &original, const std::map<std::string, std::string> &paths, std::set<std::string> &moved);
 // Whether the image cannot start without one of these libraries.
 bool encore_requires(const Bytes &original, const std::map<std::string, std::string> &paths);
+// Conformances of variadic types in a form iOS 16 can read (conformances.cpp). Returns how many it changed.
+int encore_adapt_conformances(Bytes &data);
 // Exported names and re-exported libraries of a Mach-O file (the compat library).
 void encore_read_library(const Bytes &data, std::unordered_set<std::string> &exports, std::vector<std::string> &reexports);

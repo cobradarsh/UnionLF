@@ -16,6 +16,10 @@ TYPES = ('$s7SwiftUI15LiftHoverEffectVMa', '$s7SwiftUI15LiftHoverEffectVMn', '$s
          '$s7SwiftUI4ViewP013_Translation_aB0E15translationTask_6actionQr0D00D7SessionC13ConfigurationVSg_yAIYactFQOMQ')
 
 
+# Of these iOS 16 has its own, and encore-patch lets apps use ours.
+REPLACED = ('_swift_getWitnessTable',)
+
+
 def exported(path):
     return set(subprocess.check_output(['nm', '-gjU', str(path)], text=True).split())
 
@@ -36,7 +40,15 @@ def main():
             print('%s %s' % (name, problem))
             for near in difflib.get_close_matches(name, [n for n in apple if n[:22] == name[:22]], 6, 0.6):
                 print('    the SDK has', near)
-    print('%d names checked, %d wrong' % (len(wanted) + len(TYPES), wrong))
+    for name in REPLACED:
+        if name not in ours:
+            wrong += 1
+            print(name, 'is not in the library')
+    other = sorted(n for n in ours - set(REPLACED) if not n.startswith('_$s'))
+    if other:
+        wrong += len(other)
+        print('not meant to be seen from outside:', *other[:20])
+    print('%d names checked, %d wrong' % (len(wanted) + len(TYPES) + len(REPLACED), wrong))
     return 1 if wrong else 0
 
 

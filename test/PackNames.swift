@@ -1,0 +1,146 @@
+// Types with parameter packs in their names, which iOS 16 cannot read by itself (gaps/TypeNames.cpp, patcher/conformances.cpp).
+// Every "got" type comes from a mangled name (an associated type or a field), every "want" type from compiled generic code; they must be
+// the same type. Taken from Encore's scripts/modern/swiftrt/proto/tests/pack_lookup.swift.
+import Foundation
+import SwiftUI
+
+struct Box<each T> {}
+struct Need<each E: Hashable> {}
+struct Failure: Error {}
+protocol HasX { associatedtype X }
+
+@inline(never) @_optimize(none) func got<C: HasX>(_: C.Type) -> Any.Type { C.X.self }
+@inline(never) @_optimize(none) func box<each T>(_ t: repeat (each T).Type) -> Box<repeat each T>.Type { Box<repeat each T>.self }
+@inline(never) @_optimize(none) func need<each T: Hashable>(_ t: repeat (each T).Type) -> Need<repeat each T>.Type { Need<repeat each T>.self }
+@inline(never) @_optimize(none) func opt<T>(_: T.Type) -> T?.Type { T?.self }
+@inline(never) @_optimize(none) func dict<K: Hashable, V>(_: K.Type, _: V.Type) -> [K: V].Type { [K: V].self }
+@inline(never) @_optimize(none) func array<T>(_: T.Type) -> Any.Type { [T].self }
+@inline(never) @_optimize(none) func allowing<A, B>(_: A.Type, _: B.Type) -> Any.Type { (preferring: A, allowing: B).self }
+@inline(never) @_optimize(none) func typed<E: Error>(_: E.Type) -> Any.Type { (() throws(E) -> Int).self }
+@inline(never) @_optimize(none) func isolatedAny<T>(_: T.Type) -> Any.Type { (@isolated(any) @Sendable () async -> T).self }
+typealias SendingFunction<T> = () -> sending T
+@inline(never) @_optimize(none) func sendingResult<T>(_: T.Type) -> Any.Type { SendingFunction<T>.self }
+@inline(never) @_optimize(none) func function<each T, R>(_: R.Type, _ t: repeat (each T).Type) -> Any.Type { ((repeat each T) -> R).self }
+
+struct Scenes: HasX { typealias X = (preferring: Box<String>?, allowing: Box<String>?) }
+struct Nothing: HasX { typealias X = Box< >? }
+struct Nested: HasX { typealias X = [Box<Box<String, Int>, Box< >, Int?>?] }
+struct Witnesses: HasX { typealias X = Need<String, Int>? }
+struct Existentials: HasX { typealias X = Box<any Hashable & Sendable, Int.Type, any NSCopying, NSString, CGRect>? }
+struct Functions: HasX { typealias X = (Int, String) -> Box<Int, String> }
+struct Typed: HasX { typealias X = () throws(Failure) -> Int }
+struct IsolatedAny: HasX { typealias X = @isolated(any) @Sendable () async -> Int }
+struct Sending: HasX { typealias X = () -> sending String }
+struct Generic<A: Hashable, B>: HasX { typealias X = Box<A, [A: B], B?>? }
+struct Outer<A> { struct Inner<B>: HasX { typealias X = Box<B, A> } }
+struct Member<S: Sequence>: HasX { typealias X = Box<S.Element, S> }
+struct Packs<each T>: HasX { typealias X = Box<repeat (each T)?> }
+struct Wrapped<Z, each T>: HasX { typealias X = (repeat [each T], Z) }
+struct PlainName<Z, each T>: HasX { typealias X = [Z] }
+struct Around<each T: Hashable>: HasX { typealias X = Need<Int, repeat each T, String> }
+struct Elements<each S: Sequence>: HasX { typealias X = Box<repeat (each S).Element> }
+struct Callbacks<each T>: HasX { typealias X = (repeat each T) -> Box<repeat each T> }
+protocol HasBody { associatedtype Body; var body: Body { get } }
+struct OpaquePack<each T>: HasBody { var body: some Any { Box<repeat each T>() } }
+struct OpaqueFixed<T>: HasBody { var body: some Any { Box<T, Int>() } }
+@inline(never) @_optimize(none) func gotBody<C: HasBody>(_: C.Type) -> Any.Type { C.Body.self }
+
+// Conformances that depend on every element, of one's own protocol and, like in the Claude app, of the system's.
+protocol Named { static var name: String { get } }
+extension Int: Named { static var name: String { "Int" } }
+extension String: Named { static var name: String { "String" } }
+struct Tup<each T> { let all: (repeat each T) }
+extension Tup: Named where repeat each T: Named {
+    static var name: String { var text = ""; repeat text += (each T).name + ";"; return text }
+}
+extension Tup: Equatable where repeat each T: Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        for (x, y) in repeat (each a.all, each b.all) { if x != y { return false } }
+        return true
+    }
+}
+extension Tup: Hashable where repeat each T: Hashable {
+    func hash(into hasher: inout Hasher) { repeat hasher.combine(each all) }
+}
+struct Holder<H: Named> {}
+@inline(never) @_optimize(none) func holder<H: Named>(_: H.Type) -> Holder<H>.Type { Holder<H>.self }
+@inline(never) @_optimize(none) func tup<each T>(_ t: repeat (each T).Type) -> Tup<repeat each T>.Type { Tup<repeat each T>.self }
+@inline(never) @_optimize(none) func name(of type: Any.Type) -> String { (type as? any Named.Type)?.name ?? "not Named" }
+@inline(never) @_optimize(none) func equal<each T: Hashable>(_ a: repeat each T, with b: repeat each T) -> Bool {      // calls with a pack on the stack
+    let set: Set = [Tup(all: (repeat each a)), Tup(all: (repeat each b))]
+    return set.count == 1
+}
+struct Conditional: HasX { typealias X = Holder<Tup<Int, String>>? }
+struct PackOuter<each T> { struct Inner<U> {} }
+struct NestedInPack: HasX { typealias X = PackOuter<Int, String>.Inner<Bool>? }
+@inline(never) @_optimize(none) func nestedInPack<each T, U>(_: U.Type, _ t: repeat (each T).Type) -> PackOuter<repeat each T>.Inner<U>.Type {
+    PackOuter<repeat each T>.Inner<U>.self
+}
+struct Fields<each T> {
+    var all: Box<repeat each T>? = nil
+    var count: Int = 7
+    var lists: (repeat [each T])
+    var last: Box<Int, repeat each T>? = nil
+}
+
+// A view that holds a pack, with the state and the environment of an ordinary one.
+struct Parts<each Part: View>: View {
+    let parts: (repeat each Part)
+    @State private var on = true
+    @Environment(\.colorScheme) private var scheme
+    init(_ parts: repeat each Part) { self.parts = (repeat each parts) }
+    var body: some View { if on { HStack { TupleView((repeat each parts)) } } }
+}
+
+@MainActor func checkPackNames(_ report: (String) -> Void) {
+    var passed = 0, total = 0
+    func expect(_ label: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+        total += 1
+        if ok { passed += 1 } else { report("FAIL packs, \(label) \(detail())") }
+    }
+    func check(_ label: String, _ actual: Any.Type, _ wanted: Any.Type) { expect(label, actual == wanted, "is \(actual)") }
+    func mirror<each T>(_ label: String, _ value: repeat each T) {
+        let fields = Fields<repeat each T>(lists: (repeat [each value]))
+        let children = Array(Mirror(reflecting: fields).children)
+        guard children.count == 4 else { return expect(label, false, "\(children.count) fields") }
+        check("\(label) all", type(of: children[0].value), opt(box(repeat (each T).self)))
+        check("\(label) count", type(of: children[1].value), Int.self)
+        check("\(label) lists", type(of: children[2].value), type(of: fields.lists as Any))
+        check("\(label) last", type(of: children[3].value), opt(box(Int.self, repeat (each T).self)))
+    }
+    check("two optionals", got(Scenes.self), allowing(opt(box(String.self)), opt(box(String.self))))
+    check("none", got(Nothing.self), opt(box()))
+    check("nested", got(Nested.self), array(opt(box(box(String.self, Int.self), box(), opt(Int.self)))))
+    check("witness tables", got(Witnesses.self), opt(need(String.self, Int.self)))
+    check("existentials", got(Existentials.self), opt(box((any Hashable & Sendable).self, Int.Type.self, (any NSCopying).self, NSString.self, CGRect.self)))
+    check("function", got(Functions.self), function(box(Int.self, String.self), Int.self, String.self))
+    check("typed throws", got(Typed.self), typed(Failure.self))
+    check("@isolated(any)", got(IsolatedAny.self), isolatedAny(Int.self))
+    check("sending", got(Sending.self), sendingResult(String.self))
+    check("ordinary context", got(Generic<String, Int>.self), opt(box(String.self, dict(String.self, Int.self), opt(Int.self))))
+    check("inner type", got(Outer<Int>.Inner<String>.self), box(String.self, Int.self))
+    check("member type", got(Member<[Int]>.self), box(Int.self, [Int].self))
+    check("pack context", got(Packs<Int, String>.self), box(Int?.self, String?.self))
+    check("pack context, one", got(Packs<Int>.self), box(Int?.self))
+    check("pack context, none", got(Packs< >.self), box())
+    check("pack context, tuple", got(Wrapped<Bool, Int, String>.self), ([Int], [String], Bool).self)
+    check("pack context, plain name", got(PlainName<Bool, Int, String>.self), [Bool].self)
+    check("pack context, requirements", got(Around<Double, Bool>.self), need(Int.self, Double.self, Bool.self, String.self))
+    check("pack member types", got(Elements<[Int], Set<String>>.self), box(Int.self, String.self))
+    check("pack function", got(Callbacks<Int, String>.self), function(box(Int.self, String.self), Int.self, String.self))
+    check("opaque in a pack context", gotBody(OpaquePack<Int, String>.self), box(Int.self, String.self))
+    check("opaque with a pack", gotBody(OpaqueFixed<String>.self), box(String.self, Int.self))
+    expect("distinct packs", box(Int.self) != box(String.self) && box(Int.self) != box())
+    check("conformance in a name", got(Conditional.self), opt(holder(tup(Int.self, String.self))))
+    expect("conformance", name(of: tup(Int.self, String.self, Int.self)) == "Int;String;Int;", name(of: tup(Int.self, String.self, Int.self)))
+    expect("conformance, none", name(of: tup()) == "")
+    expect("conformance, absent", name(of: tup(Int.self, Double.self)) == "not Named")
+    expect("hashable, same", equal(1, "a", with: 1, "a"))
+    expect("hashable, different", !equal(1, "a", with: 1, "b"))
+    expect("hashable by a cast", (Tup(all: (1, "a")) as Any as? AnyHashable) == (Tup(all: (1, "a")) as Any as? AnyHashable))
+    expect("not hashable", (Tup(all: (1, Failure())) as Any as? AnyHashable) == nil)
+    expect("nested in a pack type", got(NestedInPack.self) == opt(nestedInPack(Bool.self, Int.self, String.self)))
+    mirror("fields <Int, String>", 1, "a")
+    mirror("fields <Double>", 2.0)
+    report("\(passed == total ? "ok  " : "FAIL") packs: \(passed) of \(total)")
+}
