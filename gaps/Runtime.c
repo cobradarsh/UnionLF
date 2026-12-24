@@ -90,3 +90,10 @@ int os_sync_wake_by_address_all(void *address, size_t size, uint32_t flags) {
     uint32_t wake = operation(size, flags);
     return wake ? __ulock_wake(wake | WAKE_ALL, address, 0) : (errno = EINVAL, -1);
 }
+
+// MARK: - SwiftUI
+
+/// ForEach.init(_:content:) for views, under a name that the compiler does not know from Apple's declarations.
+__attribute__((naked, visibility("hidden"))) void encore_for_each(void) {
+    __asm__("b _$s7SwiftUI7ForEachVAA7Element_2IDQZRs_AA4ViewR0_s12IdentifiableADRpzrlE_7contentACyxq_q0_Gx_q0_AIctcfC");
+}

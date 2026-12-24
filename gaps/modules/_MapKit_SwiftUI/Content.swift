@@ -42,8 +42,8 @@ public struct EmptyMapContent: MapContent {
 extension ForEach: MapContent where Content: MapContent {
     public var _encoreParts: [EncorePart] { data.flatMap { content($0)._encoreParts } }
 }
-/// SwiftUI's own, for views: what kind of content it is makes no difference to it.
-@_silgen_name("$s7SwiftUI7ForEachVAA7Element_2IDQZRs_AA4ViewR0_s12IdentifiableADRpzrlE_7contentACyxq_q0_Gx_q0_AIctcfC")
+/// SwiftUI's own, for views (Runtime.c): what kind of content it is makes no difference to it.
+@_silgen_name("encore_for_each")
 private func forEach<Data: RandomAccessCollection, ID, Content: MapContent>(_ data: __owned Data, _ content: __owned @escaping (Data.Element) -> Content)
     -> ForEach<Data, ID, Content> where Data.Element: Identifiable, ID == Data.Element.ID
 extension ForEach where Content: MapContent {

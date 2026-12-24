@@ -10,7 +10,7 @@ import CoreGraphics
 
 extension BuilderTuple: ChartContent where repeat each T: ChartContent {
     public var body: Never { fatalError() }
-    private var pairs: any ChartContent {
+    private var chartPairs: any ChartContent {
         var all: (any ChartContent)?
         func add(_ next: some ChartContent) {
             func pair(_ first: some ChartContent) -> any ChartContent { BuilderPair(first, next) }
@@ -21,16 +21,16 @@ extension BuilderTuple: ChartContent where repeat each T: ChartContent {
     }
     public static func _layoutChartContent(_ content: BuilderTuple, _ inputs: _ChartContentLayoutInputs) {
         func layout<Content: ChartContent>(_ content: Content) { Content._layoutChartContent(content, inputs) }
-        layout(content.pairs)
+        layout(content.chartPairs)
     }
     public static func _renderChartContent(_ content: BuilderTuple, _ inputs: _ChartContentRenderInputs) -> _ChartContentRenderOutputs {
         func render<Content: ChartContent>(_ content: Content) -> _ChartContentRenderOutputs { Content._renderChartContent(content, inputs) }
-        return render(content.pairs)
+        return render(content.chartPairs)
     }
 }
 
 extension BuilderTuple: AxisContent where repeat each T: AxisContent {
-    private var pairs: any AxisContent {
+    private var axisPairs: any AxisContent {
         var all: (any AxisContent)?
         func add(_ next: some AxisContent) {
             func pair(_ first: some AxisContent) -> any AxisContent { BuilderPair(first, next) }
@@ -41,12 +41,12 @@ extension BuilderTuple: AxisContent where repeat each T: AxisContent {
     }
     public static func _makeAxisContent(_ content: BuilderTuple, _ inputs: _AxisContentInputs) -> _AxisContentOutputs {
         func make<Content: AxisContent>(_ content: Content) -> _AxisContentOutputs { Content._makeAxisContent(content, inputs) }
-        return make(content.pairs)
+        return make(content.axisPairs)
     }
 }
 
 extension BuilderTuple: AxisMark where repeat each T: AxisMark {
-    private var pairs: any AxisMark {
+    private var markPairs: any AxisMark {
         var all: (any AxisMark)?
         func add(_ next: some AxisMark) {
             func pair(_ first: some AxisMark) -> any AxisMark { BuilderPair(first, next) }
@@ -57,11 +57,11 @@ extension BuilderTuple: AxisMark where repeat each T: AxisMark {
     }
     public static func _layoutAxisMark(_ content: BuilderTuple, _ inputs: _AxisMarkLayoutInputs) {
         func layout<Content: AxisMark>(_ content: Content) { Content._layoutAxisMark(content, inputs) }
-        layout(content.pairs)
+        layout(content.markPairs)
     }
     public static func _renderAxisMark(_ content: BuilderTuple, _ inputs: _AxisMarkRenderInputs) -> _AxisMarkRenderOutputs {
         func render<Content: AxisMark>(_ content: Content) -> _AxisMarkRenderOutputs { Content._renderAxisMark(content, inputs) }
-        return render(content.pairs)
+        return render(content.markPairs)
     }
 }
 
