@@ -55,6 +55,7 @@ extension _ConditionalContent: TabContent where TrueContent: TabContent, FalseCo
 }
 extension Group: TabContent where Content: TabContent {
     public typealias TabValue = Content.TabValue
+    public typealias Body = Group<Content>
     public var _identifiedView: Content._IdentifiedView { unsafeBitCast(self, to: Content.self)._identifiedView }
     public var body: Group<Content> { self }
 }

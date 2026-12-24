@@ -140,15 +140,15 @@ extension VisualEffect {
 // MARK: - Shaders
 
 extension ShaderLibrary {
-    public static subscript(dynamicMember name: String) -> ShaderFunction { ShaderLibrary.bundle(.main)[dynamicMember: name] }
+    public static subscript(dynamicMember name: String) -> ShaderFunction { ShaderFunction(library: .bundle(.main), name: name) }
 }
 
 // The values that EncoreApps16's Shader.Argument cannot hold are not kept: nothing reads them.
 extension Shader.Argument {
-    public static func _float3(_ x: Float, _ y: Float, _ z: Float) -> Shader.Argument { ._float2(x, y) }
-    public static func _float4(_ x: Float, _ y: Float, _ z: Float, _ w: Float) -> Shader.Argument { ._float2(x, y) }
-    public static func floatArray(_ array: [Float]) -> Shader.Argument { ._float2(array.first ?? 0, Float(array.count)) }
-    public static func data(_ data: Data) -> Shader.Argument { ._float2(0, Float(data.count)) }
+    public static func _float3(_ x: Float, _ y: Float, _ z: Float) -> Shader.Argument { .float2(x, y) }
+    public static func _float4(_ x: Float, _ y: Float, _ z: Float, _ w: Float) -> Shader.Argument { .float2(x, y) }
+    public static func floatArray(_ array: [Float]) -> Shader.Argument { .float2(array.first ?? 0, Float(array.count)) }
+    public static func data(_ data: Data) -> Shader.Argument { .float2(0, Float(data.count)) }
     public static func image(_ image: Image) -> Shader.Argument { .boundingRect }
 }
 

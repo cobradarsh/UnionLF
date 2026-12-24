@@ -150,7 +150,7 @@ extension Path {
     public func subtracting(_ other: Path, eoFill: Bool = false) -> Path { with(other) { $0.subtracting($1, using: rule(eoFill)) } }
     public func symmetricDifference(_ other: Path, eoFill: Bool = false) -> Path { with(other) { $0.symmetricDifference($1, using: rule(eoFill)) } }
     public func lineIntersection(_ other: Path, eoFill: Bool = false) -> Path { with(other) { $0.lineIntersection($1, using: rule(eoFill)) } }
-    public func lineSubtraction(_ other: Path, eoFill: Bool = false) -> Path { with(other) { $0.lineSubtraction($1, using: rule(eoFill)) } }
+    public func lineSubtraction(_ other: Path, eoFill: Bool = false) -> Path { with(other) { $0.lineSubtracting($1, using: rule(eoFill)) } }
 }
 
 /// The shape with a size of its own, inside of the space that there is.

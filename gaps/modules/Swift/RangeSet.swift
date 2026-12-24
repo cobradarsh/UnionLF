@@ -1,6 +1,7 @@
 // RangeSet and DiscontiguousSlice of Swift 6, for iOS 16. This is the source of Swift's own standard library (swift-6.4.2-RELEASE:
 // stdlib/public/core/RangeSet.swift, RangeSetRanges.swift and DiscontiguousSlice.swift) without its comments and version marks. Changed: what
-// only the standard library itself can use (_partitioningIndex, _specialize, _precondition).
+// only the standard library itself can use (_partitioningIndex, _specialize, _precondition,
+// _makeCollectionDescription).
 //
 // Copyright (c) 2020 - 2024 Apple Inc. and the Swift project authors
 // Licensed under Apache License v2.0 with Runtime Library Exception
@@ -573,7 +574,7 @@ extension RangeSet.Ranges: Hashable where Bound: Hashable {
 extension RangeSet.Ranges: Sendable where Bound: Sendable {}
 extension RangeSet.Ranges: CustomStringConvertible {
   public var description: String {
-    _makeCollectionDescription()
+    "[" + map { String(reflecting: $0) }.joined(separator: ", ") + "]"
   }
 }
 internal struct _Pair<Element>: RandomAccessCollection {
@@ -627,7 +628,7 @@ extension DiscontiguousSlice: Hashable where Base.Element: Hashable {
 }
 extension DiscontiguousSlice: CustomStringConvertible {
   public var description: String {
-    _makeCollectionDescription()
+    "[" + map { String(reflecting: $0) }.joined(separator: ", ") + "]"
   }
 }
 extension DiscontiguousSlice {

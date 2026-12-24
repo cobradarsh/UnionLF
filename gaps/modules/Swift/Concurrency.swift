@@ -11,7 +11,7 @@ private func flags(_ priority: TaskPriority?) -> Int { Int(priority?.rawValue ??
 extension Task where Failure == any Error {
     @MainActor @discardableResult
     public static func startOnMainActor(priority: TaskPriority? = nil, @_inheritActorContext @_implicitSelfCapture _ work: __owned @Sendable @escaping @MainActor () async throws -> Success) -> Task<Success, any Error> {
-        let (task, _) = Builtin.createAsyncTask(flags(priority)._builtinWordValue, work)
+        let (task, _) = Builtin.createAsyncTask(flags(priority), work)
         start(task)
         return unsafeBitCast(task, to: Task<Success, any Error>.self)
     }
@@ -19,7 +19,7 @@ extension Task where Failure == any Error {
 extension Task where Failure == Never {
     @MainActor @discardableResult
     public static func startOnMainActor(priority: TaskPriority? = nil, @_inheritActorContext @_implicitSelfCapture _ work: __owned @Sendable @escaping @MainActor () async -> Success) -> Task<Success, Never> {
-        let (task, _) = Builtin.createAsyncTask(flags(priority)._builtinWordValue, work)
+        let (task, _) = Builtin.createAsyncTask(flags(priority), work)
         start(task)
         return unsafeBitCast(task, to: Task<Success, Never>.self)
     }
