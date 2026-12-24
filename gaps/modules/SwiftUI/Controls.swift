@@ -117,7 +117,6 @@ extension View {
             fileExporter(isPresented: isPresented, document: document, contentType: contentTypes.first ?? D.writableContentTypes.first ?? .data, defaultFilename: defaultFilename) { finished(); onCompletion($0) }
         }
     }
-    public func listSectionSpacing(_ spacing: CGFloat) -> some View { listSectionSpacing(ListSectionSpacing.custom(spacing)) }
     public func onContinuousHover(coordinateSpace: some CoordinateSpaceProtocol, perform action: @escaping (HoverPhase) -> Void) -> some View {
         onContinuousHover(coordinateSpace: coordinateSpace.coordinateSpace, perform: action)
     }

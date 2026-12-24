@@ -63,6 +63,15 @@ def main():
         wrong += 1
         print(problem)
 
+    # EncoreApps16 has a few types that iOS 16 has too, in an unfinished form. Apps would take the type from iOS 16 and what handles it from
+    # EncoreApps16. (native(): those it passes on from iOS 16, tools/build_deb.py.)
+    kind = re.compile(r'_\$s.*Mn$')
+    encore = set(names.meanings(n for n in names.exported(names.ENCORE) if kind.match(n)).values())
+    for name, meaning in sorted(names.meanings(n for n in (old & apple) - names.native(sys.argv[3]) if kind.match(n)).items()):
+        if meaning in encore and not name.startswith(tuple(names.OWN_TYPES)):
+            wrong += 1
+            print('iOS 16 has this in an older form than EncoreApps16:', meaning)
+
     # What apps can still ask EncoreApps16 for must not be about a type that they get from here or from iOS 16 instead.
     count, other = names.replaced(ours, sys.argv[3])
     for name, meaning in sorted(names.meanings(n for n in (official - ours) & (apple | wanted) if n.startswith('_$s')).items()):

@@ -70,6 +70,7 @@ struct AddedCheck {
         await step("ranges") { try ranges() }
         await step("predicates") { try predicates() }
         await step("formats") { formats() }
+        await step("line breaks") { lineBreaks() }
         await step("encryption") { try encryption() }
         await step("JavaScript") { javaScript() }
         await step("exceptions") { let wrong = exceptionsWork(); check("exceptions", wrong == 0, wrong) }
@@ -85,6 +86,20 @@ struct AddedCheck {
             let names = [_typeName(TipView<AnyTip>.self), _typeName(Predicate<Int>.self), _typeName(HPKE.Sender.self), _typeName(RangeSet<Int>.self), _typeName(ScrollPosition.self)]
             check("names of types", names == ["TipKit.TipView<TipKit.AnyTip>", "Foundation.Predicate<Pack{Swift.Int}>", "CryptoKit.HPKE.Sender", "Swift.RangeSet<Swift.Int>", "SwiftUI.ScrollPosition"], names)
             check("a type by its name", _typeByName("6TipKit6AnyTipV") == AnyTip.self)
+        }
+    }
+
+    /// iOS 16's Foundation stops when a paragraph is looked for from a line break at the very start of a text.
+    func lineBreaks() {
+        for start in ["\nfirst\r\nsecond\n", "\r\nfirst", "\n"] {
+            var text = AttributedString(start)
+            text.uiKit.paragraphStyle = NSParagraphStyle()
+            let first = text.startIndex..<text.characters.index(after: text.startIndex)
+            text[first].setAttributes(AttributeContainer().link(URL(string: "https://example.com")!))
+            text[first].uiKit.paragraphStyle = NSParagraphStyle()
+            text.replaceSubrange(first, with: AttributedString("\n"))
+            let part = AttributedString(text[text.startIndex..<text.characters.index(after: text.startIndex)])
+            check("a line break at the start", part.characters.count == 1 && text.characters.count == start.count, text.runs.count)
         }
     }
 

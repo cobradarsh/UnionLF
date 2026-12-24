@@ -2,6 +2,7 @@
 // sections together by themselves, with this fourth value: they stop if the type has room for three as on iOS 16. encore-patch lets apps ask
 // for this type (kOwnTypes in patcher/rewrite.cpp). It is called EncoreX.Section, since iOS 16's is needed to show it.
 import SwiftUI
+import SwiftUIStub
 
 public struct Section<Parent, Content, Footer> {
     var header: Parent
@@ -17,8 +18,15 @@ public struct Section<Parent, Content, Footer> {
 
 // MARK: - In lists, forms and menus
 
+/// listSectionSpacing(_:) for lists that are not plain: iOS 16 knows two spaces there, and wants to hear from each section which one.
+private struct Spaced<Content: View>: View {
+    @Environment(\._plainListSectionSpacing) private var spacing
+    let content: Content
+    var body: some View { content._trait(UseCompactSectionSpacingTraitKey.self, spacing.map { $0 < 26 } ?? false) }
+}
+
 extension Section: View where Parent: View, Content: View, Footer: View {
-    public var body: SwiftUI.Section<Parent, Content?, Footer> { SwiftUI.Section(header: header, footer: footer) { shown } }
+    public var body: some View { Spaced(content: SwiftUI.Section(header: header, footer: footer) { shown }) }
 
     public init(header: Parent, footer: Footer, @ViewBuilder content: () -> Content) {
         self.init(header: header, content: content(), footer: footer, isExpanded: nil)
@@ -64,6 +72,7 @@ private struct Parts<Parent, Content, Footer> { let header: Parent, content: Con
 
 extension Section: TableRowContent where Parent: TableRowContent, Content: TableRowContent, Footer: TableRowContent {
     public typealias TableRowValue = Content.TableRowValue
+    nonisolated public static func _containsOutlineSymbol(inputs: _TableRowInputs) -> Bool { false }      // asked for since iOS 17
     public var tableRowBody: SwiftUI.Section<Parent, Content?, Footer> {
         unsafeBitCast(Parts(header: header, content: shown, footer: footer), to: SwiftUI.Section<Parent, Content?, Footer>.self)
     }

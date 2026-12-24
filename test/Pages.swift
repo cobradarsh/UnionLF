@@ -7,7 +7,7 @@ import SwiftUI
 import TipKit
 
 enum Page: String, CaseIterable {
-    case text, scrolling, rows, bars, tabs, sections, symbols, movement, keyframes, gestures, effects, controls, charts, map, tips
+    case text, scrolling, rows, bars, tabs, sections, lists, symbols, movement, keyframes, gestures, effects, controls, charts, map, tips
 
     nonisolated(unsafe) static var seen: [String: Double] = [:]     // what the page notices
     static func see(_ what: String, _ value: Double) { seen[what] = value }
@@ -20,6 +20,7 @@ enum Page: String, CaseIterable {
         case .bars: BarsPage()
         case .tabs: TabsPage()
         case .sections: SectionsPage()
+        case .lists: ListsPage()
         case .symbols: SymbolsPage()
         case .movement: MovementPage()
         case .keyframes: KeyframesPage()
@@ -256,7 +257,47 @@ struct SectionsPage: View {
     }
 }
 
+/// A section as apps have it that were built with Xcode 26: they put its four values together by themselves.
+private struct Values<Parent, Content, Footer> { let header: Parent, content: Content, footer: Footer, isExpanded: Binding<Bool>? }
+private func built<P, C, F>(_ header: P, _ content: C, _ footer: F, open: Binding<Bool>? = nil) -> Section<P, C, F> {
+    unsafeBitCast(Values(header: header, content: content, footer: footer, isExpanded: open), to: Section<P, C, F>.self)
+}
+private struct Line: Identifiable { let id: Int }
+struct ListsPage: View {
+    private func pair(_ name: String) -> some View {
+        List { Section { Text("\(name) 1") }; Section { Text("\(name) 2") } }.scrollDisabled(true)
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            pair("usual").listStyle(.insetGrouped)
+            pair("compact").listStyle(.insetGrouped).listSectionSpacing(.compact)
+            pair("4 points").listStyle(.insetGrouped).listSectionSpacing(4)
+            pair("plain").listStyle(.plain)
+            pair("plain, 40 points").listStyle(.plain).listSectionSpacing(40)
+            List {
+                built(Text("Header"), Text("in a section built here").onAppear { Page.see("rows of built sections", 1) }, Text("Footer"))
+                built(EmptyView(), Text("closed").onAppear { Page.see("rows of closed sections", 1) }, EmptyView(), open: .constant(false))
+                Section("Opened", isExpanded: .constant(true)) { Text("open").onAppear { Page.see("rows of open sections", 1) } }
+                Section { Text("close to it") }.listSectionSpacing(.compact)
+            }
+            Table(of: Line.self) { TableColumn("Line") { Text("line \($0.id)") } } rows: {
+                Section("Lines") { TableRow(Line(id: 1)); TableRow(Line(id: 2)) }
+            }
+            .frame(height: 120)
+        }
+        .task {
+            await rest(0.5)
+            for (list, name) in zip(all(UICollectionView.self), ["usual", "compact", "4 points", "plain", "plain, 40 points"]) {
+                let rows = list.visibleCells.map { $0.convert($0.bounds, to: nil) }.sorted { $0.minY < $1.minY }
+                if rows.count > 1 { Page.see("space, \(name)", rows[1].minY - rows[0].maxY) }
+            }
+        }
+    }
+}
+
 struct SymbolsPage: View {
+    /// iOS 16 stops at a picture that says it has less than one dot per point.
+    private let small = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { UIColor.orange.setFill(); $0.fill($0.format.bounds) }.cgImage
     @State private var on = false
     @State private var count = 0
     var body: some View {
@@ -267,6 +308,7 @@ struct SymbolsPage: View {
             Image(systemName: on ? "play" : "pause").contentTransition(.symbolEffect(.replace))
             Image(systemName: "star").symbolEffect(.scale.up, isActive: on)
             if on { Image(systemName: "moon").transition(.symbolEffect(.appear)) }
+            if let small { Image(uiImage: UIImage(cgImage: small, scale: 0.5, orientation: .up)).resizable().frame(width: 30, height: 30) }
         }
         .font(.largeTitle).onCameraCaptureEvent(isEnabled: false) { _ in }
         .task { await rest(0.2); withAnimation { on = true }; count += 1; await rest(0.2); inUIKit() }

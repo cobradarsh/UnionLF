@@ -74,11 +74,17 @@ def pairs(missing, have):
 
 def doubles(mine, apple, old):
     """What iOS 16.5 (`old`) has about types that are described in `mine` too: early forms of Apple's types that iOS 16 keeps for itself.
-    An app must get all of such a type from us or nothing."""
+    An app must get all of such a type from us or nothing, also the functions that are given one or return it."""
     kind = re.compile(r'_\$s.*M[np]$')
     types = set(meanings(n for n in mine if kind.match(n) and not n.startswith(tuple(OWN_TYPES.values()))).values())
-    starts = tuple(n[:-2] for n, m in meanings(n for n in old & apple if kind.match(n)).items() if m in types)
-    return {n for n in old if n.startswith(starts)} if starts else set()
+    early = {n: m.split(' for ', 1)[1] for n, m in meanings(n for n in old & apple if kind.match(n)).items() if m in types}
+    if not early:
+        return set()
+    modules = {re.match(r'_\$s(\d+)', n)[1] + t.split('.')[0] for n, t in early.items()}
+    near = {n for n in old & apple if any(module in n for module in modules)}
+    about = re.compile(r'(?<![\w.])(?:%s)(?!\w)' % '|'.join(re.escape(t) for t in sorted(set(early.values()))))
+    starts = tuple(n[:-2] for n in early)
+    return {n for n in old if n.startswith(starts)} | {n for n, m in meanings(near).items() if about.search(m)}
 
 
 ENCORE = ROOT / 'prebuilt/EncoreApps16.dylib'
