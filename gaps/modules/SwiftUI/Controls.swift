@@ -13,11 +13,6 @@ public struct ToolbarTitleDisplayMode {
     public static var inlineLarge: ToolbarTitleDisplayMode { .init(title: .large) }
     public static var inline: ToolbarTitleDisplayMode { .init(title: .inline) }
 }
-public struct SearchPresentationToolbarBehavior {
-    let hides: Bool
-    public static var automatic: SearchPresentationToolbarBehavior { .init(hides: true) }
-    public static var avoidHidingContent: SearchPresentationToolbarBehavior { .init(hides: false) }
-}
 extension View {
     public func toolbarTitleDisplayMode(_ mode: ToolbarTitleDisplayMode) -> some View { navigationBarTitleDisplayMode(mode.title) }
     /// iOS 16 calls these toolbar(_:for:) and toolbarBackground(_:for:). EncoreApps16 leaves the bars as they are.
@@ -37,8 +32,6 @@ extension View {
         default: toolbarBackground(visibility, for: bars[0], bars[1], bars[2])
         }
     }
-    /// iOS 16 always hides the toolbar during a search.
-    public func searchPresentationToolbarBehavior(_ behavior: SearchPresentationToolbarBehavior) -> some View { self }
 }
 
 /// What a toolbar has inside of `if #available`: its items are read out and made again. EncoreApps16's is not CustomizableToolbarContent.

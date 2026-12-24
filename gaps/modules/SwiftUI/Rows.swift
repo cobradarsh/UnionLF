@@ -202,6 +202,7 @@ extension ForEach: EncoreRepeated where Content: View {
 
 @MainActor private func joined(_ first: some View, _ second: some View) -> any View { TupleView((first, second)) }
 @MainActor private func changed(_ view: some View, with modifier: some ViewModifier) -> any View { view.modifier(modifier) }
+@MainActor private func erased(_ view: any View) -> AnyView { AnyView(view) }
 @MainActor private func section(_ header: some View, _ content: some View, _ footer: some View) -> any View { Section { content } header: { header } footer: { footer } }
 
 /// The same rows, each of which says where it is; nothing if a view of this type has none that can be told apart. The answer may only depend on
@@ -223,17 +224,19 @@ extension ForEach: EncoreRepeated where Content: View {
     if type.hasPrefix("Group<") { return fields.descendant("content").flatMap { marked($0, stack) } }
     if type.hasPrefix("Optional<") {
         guard let own = fields.children.first else { return AnyView(EmptyView()) }
-        return AnyView(marked(own.value, stack) ?? view)
+        return erased(marked(own.value, stack) ?? view)
     }
     if type.hasPrefix("_ConditionalContent<") {
-        guard let storage = fields.children.first, let own = Mirror(reflecting: storage.value).children.first else { return AnyView(view) }
-        return AnyView(marked(own.value, stack) ?? view)
+        guard let storage = fields.children.first, let own = Mirror(reflecting: storage.value).children.first else { return erased(view) }
+        return erased(marked(own.value, stack) ?? view)
     }
     if type.hasPrefix("ModifiedContent<"), let modifier = fields.descendant("modifier") as? any ViewModifier {
-        return fields.descendant("content").flatMap { marked($0, stack) }.map { changed($0, with: modifier) }
+        guard let content = fields.descendant("content"), let rows = marked(content, stack) else { return nil }
+        return changed(rows, with: modifier)
     }
     if type.hasPrefix("Section<"), let header = fields.descendant("header") as? any View, let footer = fields.descendant("footer") as? any View {
-        return fields.descendant("content").flatMap { marked($0, stack) }.map { section(header, $0, footer) }
+        guard let content = fields.descendant("content"), let rows = marked(content, stack) else { return nil }
+        return section(header, rows, footer)
     }
     if type.hasPrefix("IDView<") { return changed(view, with: EncorePlaced(ids: ownID(value), stack: stack)) }
     return nil
@@ -343,8 +346,9 @@ private struct EncoreTargetLayout<Whole: View>: View {
     private func known(_ value: Any) -> (any View)? {
         if let stacked = value as? any EncoreStacked { return stacked.encoreMarked(stack) }
         let fields = Mirror(reflecting: value)
-        guard let modifier = fields.descendant("modifier") as? any ViewModifier, let content = fields.descendant("content") else { return nil }
-        return known(content).map { changed($0, with: modifier) }
+        guard let modifier = fields.descendant("modifier") as? any ViewModifier, let content = fields.descendant("content"),
+              let inner = known(content) else { return nil }
+        return changed(inner, with: modifier)
     }
 }
 

@@ -7,7 +7,7 @@ import SwiftUI
 import TipKit
 
 enum Page: String, CaseIterable {
-    case text, scrolling, rows, tabs, sections, symbols, movement, keyframes, gestures, effects, controls, charts, map, tips
+    case text, scrolling, rows, bars, tabs, sections, symbols, movement, keyframes, gestures, effects, controls, charts, map, tips
 
     nonisolated(unsafe) static var seen: [String: Double] = [:]     // what the page notices
     static func see(_ what: String, _ value: Double) { seen[what] = value }
@@ -17,6 +17,7 @@ enum Page: String, CaseIterable {
         case .text: TextPage()
         case .scrolling: ScrollPage()
         case .rows: RowsPage()
+        case .bars: BarsPage()
         case .tabs: TabsPage()
         case .sections: SectionsPage()
         case .symbols: SymbolsPage()
@@ -189,6 +190,26 @@ struct RowsPage: View {
             await drag(views[2], by: CGSize(width: -150, height: 0), seconds: 0.15, rests: false)
             await rest(0.6); Page.seen["pages turned"] = Double(views[2].contentOffset.x / max(views[2].bounds.width, 1))
             Page.seen["finished"] = 1
+        }
+    }
+}
+
+struct BarsPage: View {
+    @State private var search = ""
+    var body: some View {
+        NavigationStack {
+            List { Text("The bar above has no title") }
+                .navigationTitle("Not to be seen").toolbarTitleDisplayMode(.inline).toolbar(removing: .title)
+                .toolbar { Button("Edit") {} }
+                .searchable(text: $search).searchPresentationToolbarBehavior(.avoidHidingContent)
+        }
+        .task {
+            await rest(0.5)
+            guard let bar = shown(UINavigationBar.self), let item = bar.topItem else { Page.seen["no bar"] = 1; return }
+            func titles(_ view: UIView) -> Int { ((view as? UILabel)?.text == "Not to be seen" && view.alpha > 0 && !view.isHidden ? 1 : 0) + view.subviews.map(titles).reduce(0, +) }
+            Page.seen["titles"] = Double(titles(bar))
+            Page.seen["named"] = item.title == "Not to be seen" ? 1 : 0
+            Page.seen["search hides the bar"] = item.searchController.map { $0.hidesNavigationBarDuringPresentation ? 1 : 0 } ?? -1
         }
     }
 }
