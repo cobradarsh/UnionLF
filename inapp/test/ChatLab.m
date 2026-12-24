@@ -968,6 +968,25 @@ static void testPart(void) {
     on(^{ [buttonIn(pickWindow(), @"Cancel") sendActionsForControlEvents:UIControlEventTouchUpInside]; });
     check(until(2, ^BOOL{ return pickWindow() == nil; }) && sheetFrames().count == 1 && partsOn() == 0, @"Cancel leaves the sheet as it was");
 
+    // The cursor in the sheet's own field: its keyboard pushes the page behind up. What stands still has to be the page at rest.
+    __block CGFloat bar = 0, rests = 0;
+    __block UIImage *still, *now;
+    on(^{ [(UIView *)[sheet() valueForKey:@"contextBox"] becomeFirstResponder]; });
+    BOOL typing = until(8, ^BOOL{ return number(cls(@"WIApp"), @"keyboardTop") < all.height - 100; });
+    rest(0.8);
+    on(^{ bar = CGRectGetMaxY([gChat.bar convertRect:gChat.bar.bounds toView:nil]); });
+    check(typing && press(@"Select a part") && until(8, ^BOOL{ return pickWindow() != nil; }), @"it comes up from the sheet's keyboard as well");
+    rest(0.8);
+    on(^{
+        for (UIView *v in pickView().subviews) if ([v isKindOfClass:[UIImageView class]]) still = ((UIImageView *)v).image;
+        now = ((UIImage *(*)(id, SEL, CGFloat))objc_msgSend)(cls(@"WIApp"), NSSelectorFromString(@"pictureOfLongEdge:"), 100000);
+        rests = CGRectGetMaxY([gChat.bar convertRect:gChat.bar.bounds toView:nil]);
+    });
+    say([NSString stringWithFormat:@"the chat's bar ended at %.0f while I typed and ends at %.0f now; the two pictures are apart by %.2f of 255", bar, rests, apart(still, now)]);
+    check(apart(still, now) < 1, @"and shows the page at rest, not pushed up");
+    on(^{ [buttonIn(pickWindow(), @"Cancel") sendActionsForControlEvents:UIControlEventTouchUpInside]; });
+    check(until(2, ^BOOL{ return pickWindow() == nil; }) && sheet() != nil, @"and the sheet is there again");
+
     // one message of theirs that is not the last one
     CGRect f = CGRectInset(bubbleOf(gChat.scroll, hers), -6, -4);
     check(framed(f, @"p2-frame"), @"a frame round one message, and the sheet is back");

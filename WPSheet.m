@@ -2363,7 +2363,15 @@ static NSTimeInterval const kWPHoldSeconds = 1.2;
 
 // A part of the page in the place of all of it. The page comes up over the sheet, standing still, and I drag a frame on it.
 - (void)_pickPart {
+    BOOL typing = [WIApp keyboardTop] < [UIScreen mainScreen].bounds.size.height - 1;
     [gWPWindow endEditing:YES];
+    if (!typing) { [self _pickNow]; return; }
+    // The page behind may have gone up with this sheet's keyboard: it is pictured once it is down again.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if ([self isUp]) [self _pickNow];
+    });
+}
+- (void)_pickNow {
     BOOL up = [WIPick pick:^(UIImage *part) { if (part && [self isUp]) [self _takePart:part]; }];
     if (up || [WIPick up]) return;
     _status.textColor = WP_ERROR;
