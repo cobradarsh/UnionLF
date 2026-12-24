@@ -28,6 +28,13 @@ Not in here: auto-scroll, icon themes, the list of apps, the SSH self-test.
 * The cursor is noted before the sheet's window becomes key and put back before a reply goes in: iOS 26.2 moves it to the
   end behind the sheet, iOS 27.2 does not.
 
+## State, 24 December 2026
+
+Build 2 for Wingman 1.0.105. Seen on a phone with iOS 27.0 (WhatsApp 26.49.75): the start with the Wingman app's settings
+and key, real replies, a tapped reply in WhatsApp's own message box, the whole model list, hold and scroll on a settings
+page (three places, three screens). In the Simulator with iOS 27.2: all of `test/run.sh`. Not on iOS 26.2 since build 1:
+no free Mac. Not tried on a phone: the cursor in the middle of a draft.
+
 ## Building
 
 `.github/workflows/inapp.yml` runs on every push to `wingman-inapp`: the logic tests, `build.sh` (the library, and a
