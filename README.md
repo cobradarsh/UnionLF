@@ -36,8 +36,8 @@ repository.
 - A newly downloaded app is adapted when its installation ends, which takes up to half a minute. Opened earlier, it crashes.
 - `encore-patch list | patch <bundle id> | restore <bundle id>`, as root. The log is `/var/log/encore-patch.log`.
 - The App Store is told that the phone runs iOS 18.7, so updates of other apps may also be versions for a newer iOS. Keep automatic
-  updates off. `touch /rootfs/private/var/tmp/encore-installer.off` gives the App Store its own behaviour back, removing that file
-  turns the package on again.
+  updates off. Settings > Encore Lite has a switch that gives the App Store its own behaviour back, for example to get the last version of
+  an app for iOS 16. Without the page: `touch /rootfs/private/var/tmp/encore-installer.off` until the next restart, or removing that file.
 - Removing the package puts the App Store files of every adapted app back.
 - RootHide counts an adapted app as a jailbreak app: apps on RootHide's blacklist cannot open it through a link.
 

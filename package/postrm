@@ -4,6 +4,6 @@ remove)
     for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService SafariViewService; do
         killall -9 "$name" 2>/dev/null
     done ;;
-purge) rm -rf /var/lib/encore-lite ;;
+purge) rm -rf /var/lib/encore-lite /var/mobile/Library/Preferences/com.adarsh.encorelite-roothide.off ;;
 esac
 exit 0

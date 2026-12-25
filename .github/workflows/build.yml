@@ -42,10 +42,13 @@ jobs:
             -framework QuartzCore -framework CoreGraphics -install_name @rpath/EncoreUIKit16.dylib uikit/EncoreUIKit16.m -o out/EncoreUIKit16.dylib
           clang -arch arm64 -arch arm64e $FLAGS -fobjc-arc -dynamiclib -framework Foundation -framework Security \
             -install_name /Library/MobileSubstrate/DynamicLibraries/EncoreSignIn16.dylib signin/EncoreSignIn16.m -o out/EncoreSignIn16.dylib
+          clang -arch arm64 -arch arm64e $FLAGS -fobjc-arc -fvisibility=hidden -dynamiclib -F"$SDK/System/Library/PrivateFrameworks" -framework Foundation \
+            -framework UIKit -framework Preferences -install_name /Library/PreferenceBundles/EncoreSettings.bundle/EncoreSettings \
+            settings/EncoreSettings.m -o out/EncoreSettings
           bash tools/build_gaps.sh "$SDK" out/EncoreGaps16.dylib
           strip -x out/*
           ldid -Spatcher/entitlements.plist out/encore-patch
-          ldid -S out/EncoreInstaller.dylib out/EncoreUIKit16.dylib out/EncoreSignIn16.dylib out/EncoreGaps16.dylib
+          ldid -S out/EncoreInstaller.dylib out/EncoreUIKit16.dylib out/EncoreSignIn16.dylib out/EncoreSettings out/EncoreGaps16.dylib
 
       - name: Check the names of the added functions (gate)
         run: python3 tools/check_gaps.py out/EncoreGaps16.dylib "$(xcrun --sdk iphoneos --show-sdk-path)" "$SDK"
@@ -55,6 +58,7 @@ jobs:
           python3 tools/verify_arm64e.py out/EncoreInstaller.dylib
           python3 tools/verify_arm64e.py out/EncoreUIKit16.dylib
           python3 tools/verify_arm64e.py out/EncoreSignIn16.dylib
+          python3 tools/verify_arm64e.py out/EncoreSettings
 
       - name: Pack
         run: python3 tools/build_deb.py out packages "$(xcrun --sdk iphoneos --show-sdk-path)" "$SDK"

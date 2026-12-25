@@ -3,7 +3,7 @@
 
   build_deb.py <folder with the built programs> <output folder> <Xcode's iOS SDK> <iOS 16.5 SDK>
 
-The built folder has encore-patch, EncoreInstaller.dylib, EncoreUIKit16.dylib, EncoreSignIn16.dylib and EncoreGaps16.dylib
+The built folder has encore-patch, EncoreInstaller.dylib, EncoreUIKit16.dylib, EncoreSignIn16.dylib, EncoreSettings and EncoreGaps16.dylib
 (.github/workflows/build.yml).
 Everything in prebuilt/ is a file of the official package dev.px86.encore-lite 0.2.0 (iphoneos-arm64), unchanged:
 tools/upstream.sha256. Needs ldid, because EncoreApps16 is changed here (compat_library) and has to be signed again.
@@ -26,6 +26,7 @@ import names
 ROOT = Path(__file__).resolve().parent.parent
 TIME = 1798070400      # fixed, so the same inputs give the same package
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
+PAGE = 'Library/PreferenceBundles/EncoreSettings.bundle/'
 LIBRARIES = ('EncoreApps16.dylib', 'libswiftObservation.dylib', 'libswiftSynchronization.dylib', 'libswift_errno.dylib',
              'libswift_stdio.dylib', 'libswift_signal.dylib', 'ImagePlayground', 'ContactProvider')
 OLD, NEW = b'/var/jb/usr/lib/libellekit.dylib\0', b'@loader_path/libellekit.dylib\0'
@@ -96,6 +97,7 @@ def components(built, work, xcode, old):
         'usr/bin/encore-patch': (built / 'encore-patch').read_bytes(),
         'usr/libexec/encore-lite/decrypt': (pre / 'decrypt').read_bytes(),
         'usr/libexec/encore-lite/widget-memory': (pre / 'widget-memory').read_bytes(),
+        PAGE + 'EncoreSettings': (built / 'EncoreSettings').read_bytes(),
         **{TWEAKS + n: (built / n).read_bytes() for n in ('EncoreInstaller.dylib', 'EncoreUIKit16.dylib', 'EncoreSignIn16.dylib')},
     })
     out = {k: (v, 0o755) for k, v in files.items()}
@@ -103,6 +105,8 @@ def components(built, work, xcode, old):
         TWEAKS + 'EncoreInstaller.plist': ROOT / 'installer/EncoreInstaller.plist',
         TWEAKS + 'EncoreUIKit16.plist': ROOT / 'uikit/EncoreUIKit16.plist',
         TWEAKS + 'EncoreSignIn16.plist': ROOT / 'signin/EncoreSignIn16.plist',
+        'Library/PreferenceLoader/Preferences/EncoreLite.plist': ROOT / 'settings/EncoreLite.plist',
+        **{PAGE + n: ROOT / 'settings' / n for n in ('Info.plist', 'Root.plist', 'icon.png', 'icon@2x.png', 'icon@3x.png')},
         'usr/share/doc/encore-lite/LICENSE': ROOT / 'LICENSE',
         'usr/share/doc/encore-lite/THIRD_PARTY_NOTICES.md': ROOT / 'THIRD_PARTY_NOTICES.md',
         'usr/share/doc/encore-lite/README.md': ROOT / 'README.md',

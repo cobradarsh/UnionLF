@@ -1,11 +1,11 @@
 Package: com.adarsh.encorelite-roothide
 Name: Encore Lite (RootHide)
-Version: 0.2.0-13
+Version: 0.2.0-14
 Architecture: iphoneos-arm64e
 Section: Tweaks
 Maintainer: Adarsh
 Author: px86
-Depends: firmware (>= 16.0), firmware (<< 17.0), ellekit, ai.akemi.appsyncunified, ldid, launchctl, roothide
+Depends: firmware (>= 16.0), firmware (<< 17.0), ellekit, ai.akemi.appsyncunified, ldid, launchctl, preferenceloader, roothide
 Conflicts: dev.px86.encore-lite
 Replaces: dev.px86.encore-lite
 Homepage: https://github.com/px86-dev/Encore-Lite

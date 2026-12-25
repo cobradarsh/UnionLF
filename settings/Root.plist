@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>title</key>
+	<string>Encore Lite</string>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>On: the App Store also offers apps and updates that need iOS 17 or 18, and Encore Lite adapts them to this iPhone.
+
+Off: the App Store works as usual and offers the last version made for iOS 16, if there is one.
+
+A change applies from the next download. Apps that are already adapted keep working.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>Apps for iOS 17 and 18</string>
+			<key>key</key>
+			<string>AppStore</string>
+			<key>get</key>
+			<string>readPreferenceValue:</string>
+			<key>set</key>
+			<string>setPreferenceValue:specifier:</string>
+		</dict>
+	</array>
+</dict>
+</plist>

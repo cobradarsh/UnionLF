@@ -2,18 +2,18 @@
 //
 // Loaded into installd and its helpers, where the installer compares an app's minimum version with the system's, and
 // into appstored, where the App Store tells Apple which version to send. Apps from Apple are left alone.
-// Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
+// The switch in Settings gives the system's own behaviour back: common/Switch.h.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
-#include <unistd.h>
+#include "../common/Switch.h"
 
 // The newest version whose apps iOS 16 can decrypt: apps that require iOS 26 come only with newer FairPlay data.
 static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
 
-static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
+static BOOL enabled(void) { return !encore_switched_off(); }
 
 static IMP hook(Class cls, const char *name, id block) {
     Method m = cls ? class_getInstanceMethod(cls, sel_registerName(name)) : NULL;
