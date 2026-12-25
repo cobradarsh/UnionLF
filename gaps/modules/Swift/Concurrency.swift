@@ -59,6 +59,9 @@ public func withTaskExecutorPreference<T, Failure>(_ taskExecutor: (any TaskExec
 extension SerialExecutor {
     public func asUnownedSerialExecutor() -> UnownedSerialExecutor { UnownedSerialExecutor(ordinary: self) }
     public func isSameExclusiveExecutionContext(other: Self) -> Bool { self === other }
+    // Swift 6.2 adds this requirement to SerialExecutor with a default; iOS 16.5's runtime has no such symbol.
+    // nil means "cannot tell", the safe answer the real default also gives when it has no fast path.
+    public func isIsolatingCurrentContext() -> Bool? { nil }
 }
 extension UnownedSerialExecutor {
     /// iOS 16 only knows executors that are the same object.
