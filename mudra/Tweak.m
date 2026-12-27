@@ -133,6 +133,14 @@ static double MudraCommand(NSArray<NSString *> *words, NSString *line) {
     else if ([what isEqualToString:@"tap"]) KitLog(@"tap: %@", KitPillTap() ? @"yes" : @"nothing to tap");
     else if ([what isEqualToString:@"clipboard"]) KitLog(@"clipboard is \"%@\"", UIPasteboard.generalPasteboard.string);
     else if ([what isEqualToString:@"flush"]) { SmritiFlush(^{ KitLog(@"flushed"); }); return 1; }
+    else if ([what isEqualToString:@"forget"]) {               // made-up notifications of a test out of the history again
+        dispatch_async(SmritiQueue(), ^{
+            SmritiStore *store = [[SmritiStore alloc] initForWriting:YES];
+            KitLog(@"forgotten: %d", [store removeApp:rest]);
+            [store close];
+        });
+        return 1;
+    }
     else if ([what isEqualToString:@"locked"]) KitLog(@"locked: %d", KitLocked());
     else if ([what isEqualToString:@"prefs"]) KitPrefsReload();
     else KitLog(@"unknown command %@", what);

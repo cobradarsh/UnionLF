@@ -301,6 +301,10 @@ def test_mudra():
     time.sleep(6)
     tell('Mudra', 'flush')
     check('notifications that iOS hands out again are not saved twice', len(rows()) == before, rows())
+    tell('Mudra', 'note com.adarsh.mudra.test | Test | a made-up one', 'flush')
+    had = len(rows())
+    tell('Mudra', 'forget com.adarsh.mudra.test')
+    check('a made-up one can be taken out again', had == before + 1 and len(rows()) == before, (before, had, len(rows())))
     push(FOOD, 'FoodDemo', 'Your order is on its way! Ravi will reach you in 12 minutes.')
     time.sleep(3)
 

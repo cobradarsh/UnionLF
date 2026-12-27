@@ -143,25 +143,26 @@ def test_prana():
         print('not plugged in: nothing to test')
         return
     if level < 97:
-        pref('prana', 'limit', '100')                       # the service keeps out of it
-        time.sleep(3)
-        print(phone('/usr/libexec/pranad try 150', seconds=200))
-        level = int(re.search(r'level (\d+)', read()).group(1))
-        if level < 53:                                      # a limit cannot be lower than 50 %
-            print('the level is too low to test a limit now: run this again from 53 % on')
-            pref('prana', 'limit', 'null')
-            return
-        start = len(log('prana'))
-        pref('prana', 'limit', str(max(50, level - 5)))
-        check('a limit below %d %%: it pauses' % level, wait_log('prana', 'limit reached, rest', start, 20), log('prana', start))
-        rest = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) < 60, 150, 8)
-        check('and the battery rests', rest, read())
-        start = len(log('prana'))
-        pref('prana', 'limit', '100')
-        check('no limit: it charges again', wait_log('prana', 'charge', start, 20), log('prana', start))
-        until(lambda: 'charging 1' in read(), 60, 5)
+        try:
+            pref('prana', 'limit', '100')                   # the service keeps out of it
+            time.sleep(3)
+            print(phone('/usr/libexec/pranad try 150', seconds=200))
+            level = int(re.search(r'level (\d+)', read()).group(1))
+            if level < 53:                                  # a limit cannot be lower than 50 %
+                print('the level is too low to test a limit now: run this again from 53 % on')
+                return
+            start = len(log('prana'))
+            pref('prana', 'limit', str(max(50, level - 5)))
+            check('a limit below %d %%: it pauses' % level, wait_log('prana', 'limit reached, rest', start, 20), log('prana', start))
+            rest = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) < 60, 150, 8)
+            check('and the battery rests', rest, read())
+            start = len(log('prana'))
+            pref('prana', 'limit', '100')
+            check('no limit: it charges again', wait_log('prana', 'charge', start, 20), log('prana', start))
+            until(lambda: 'charging 1' in read(), 60, 5)
+        finally:
+            pref('prana', 'limit', 'null')                  # back to what Settings says: 80 %
     print(read())
-    pref('prana', 'limit', 'null')
     time.sleep(3)
     print(phone('cat /var/mobile/Library/Prana/status.plist | grep -A1 key', ok=True))
     print(log('prana')[-900:])
@@ -169,7 +170,7 @@ def test_prana():
 
 
 def test_mudra():
-    said = commands('mudra', 'locked', 'note com.apple.mobilemail | Bank | 482913 is your OTP for login', 'wait 1.5')
+    said = commands('mudra', 'locked', 'note com.adarsh.mudra.test | Bank | 482913 is your OTP for login', 'wait 1.5')
     if 'locked: 1' in said:
         print('the phone is locked: unlock it and run this again')
         return
@@ -178,11 +179,11 @@ def test_mudra():
     check('a tap copies it', 'copied' in said and tell('copied', '482913', who='iphone') == 'yes', said)
     ok = wait_log('mudra', 'keyboard bar: ', 0, 12)
     print([l[24:] for l in log('mudra').splitlines() if 'keyboard bar' in l][-1:] if ok else 'no word about the keyboard')
-    commands('mudra', 'note com.apple.mobilemail | Shop | Your order no. 482913 has shipped', 'flush', 'wait 1')
+    commands('mudra', 'note com.adarsh.mudra.test | Shop | Your order no. 482913 has shipped', 'flush', 'wait 1')
     kept = phone('cat /var/mobile/Library/Mudra/status.plist', ok=True)
     check('the history has entries', re.search(r'<key>kept</key>\s*<string>[1-9]', kept), kept[-300:])
     check('Smriti is on the Home Screen', 'smriti' in phone('uicache -l 2>/dev/null | grep -i smriti', ok=True).lower())
-    print('LOOK: the pill under the top of the screen; Smriti opens and lists both; a login code by SMS, mail or WhatsApp shows up above the keyboard.')
+    print('LOOK: the pill under the top of the screen; Smriti opens and lists both (they go away at the end); a login code by SMS, mail or WhatsApp shows up above the keyboard.')
 
 
 def test_vaidya():
@@ -279,6 +280,8 @@ def remove(name):
 def after():
     for name in BOARD:
         if phone('ls %s/%s_test 2>/dev/null' % (LOGS, name), ok=True):
+            if name == 'mudra':
+                print('made-up notifications out of the history:', 'forgotten: 1' in commands('mudra', 'forget com.adarsh.mudra.test'))
             phone('printf end > {0}/{1}_cmd.tmp && chown mobile:mobile {0}/{1}_cmd.tmp && mv {0}/{1}_cmd.tmp {0}/{1}_cmd.txt; rm -f {0}/{1}_test'.format(LOGS, name))
     time.sleep(3)
     pid, up = board()
