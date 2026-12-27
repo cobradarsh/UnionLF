@@ -44,6 +44,7 @@ NSString *KitPath(NSString *insideJailbreak);    // KitRoot() + path
 NSString *_Nullable KitTestDir(void);            // $SAPTA_DIR (simulator and Mac builds only)
 NSString *KitDataDir(void);                      // made if missing
 NSString *KitDataFile(NSString *name);
+NSString *KitLogDir(void);                       // iOS's own folder for logs, not inside the jailbreak's
 NSString *KitLogFile(void);
 
 #pragma mark - the log
@@ -68,8 +69,13 @@ double KitNow(void);                                          // seconds since 1
 NSString *KitClock(double when);                              // "14:05"
 BOOL KitWriteFile(NSString *path, NSData *_Nullable data, mode_t mode);   // replaces it in one step; nil: an empty file
 
-// Three starts in a row that did not last 25 s: the fourth stays out of the way. KitBootStart says NO then.
-BOOL KitBootStart(void);
+// The start-up guard. After three starts in a row that did not last 25 s the tweak stands by. Once SpringBoard has been up
+// for two minutes without it, something else was the reason and it starts after all (KitBootTry). Three of these tries that
+// ended early too, and it waits for a changed setting. The count is in <log folder>/<Name>.boot, where Chakra, Shani, Clear
+// All and HyperTrade have theirs: Vaidya sets them all back when it has turned off the tweak that was the reason.
+typedef enum { KitBootNow = 0, KitBootLate, KitBootNever } KitBoot;
+KitBoot KitBootStart(void);
+void KitBootTry(void);
 void KitBootGood(void);
 
 // Tests: the marker file <log folder>/<name>_test, looked for once at the start; then <log folder>/<name>_cmd.txt is

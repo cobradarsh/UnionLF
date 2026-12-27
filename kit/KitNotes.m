@@ -14,20 +14,42 @@
 
 #pragma mark - starting
 
+static BOOL gBegun;
+
 static void KitBegin(dispatch_block_t begin) {
-    static BOOL begun;
-    if (begun) return;
-    begun = YES;
+    if (gBegun) return;
+    gBegun = YES;
     KitLog(@"%@ %@ (pid %d)", KIT_NSNAME, KIT_NSVERSION, getpid());
     @try { begin(); } @catch (NSException *e) { KitLog(@"start threw %@", e.reason); }
     KitAfter(25, ^{ KitBootGood(); });
 }
 
+static double KitLateStart(void) {
+#if TARGET_OS_SIMULATOR
+    const char *test = getenv("SAPTA_LATE");
+    if (test) return atof(test);
+#endif
+    return 120;
+}
+
 void KitStart(dispatch_block_t begin) {
     if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
-    if (!KitBootStart()) {
-        KitLog(@"standing by: the last three starts did not last. Change a setting to start again.");
-        KitListen(KIT_NOTE("prefs"), ^{ KitBootGood(); KitPrefsReload(); KitBegin(begin); });
+    KitBoot how = KitBootStart();
+    if (how != KitBootNow) {
+        KitLog(@"standing by: SpringBoard stopped right after the last starts. A changed setting starts it again%@", how == KitBootLate ? @", and so do two good minutes" : @"");
+        KitStatus(@"state", @"Standing by");
+        KitListen(KIT_NOTE("prefs"), ^{
+            if (gBegun) return;
+            KitBootGood();
+            KitPrefsReload();
+            KitBegin(begin);
+        });
+        if (how == KitBootLate) KitAfter(KitLateStart(), ^{
+            if (gBegun) return;
+            KitLog(@"SpringBoard stays up: starting");
+            KitBootTry();
+            KitBegin(begin);
+        });
         return;
     }
     // SpringBoard says this once the Home Screen is there; 20 s is for the case that it was said already

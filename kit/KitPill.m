@@ -96,6 +96,9 @@ void KitPillAway(void) {
 
 void KitPill(NSString *symbol, NSString *title, NSString *detail, double seconds, dispatch_block_t tap) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ KitPill(symbol, title, detail, seconds, tap); }); return; }
+#if TARGET_OS_SIMULATOR
+    if (getenv("SAPTA_PILL_IN_SHOTS")) seconds *= 3;                       // a picture may take several seconds there
+#endif
     @try {
         UIWindowScene *scene = KitMainScene();
         if (!scene) { KitLog(@"pill: no scene to show it in"); return; }

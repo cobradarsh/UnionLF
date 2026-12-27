@@ -8,6 +8,9 @@ OBJC=(-fobjc-arc -fsanitize=address,undefined -g -O1 -framework Foundation)
 failed=0
 run() { echo "== $1"; shift; "$@" || { failed=1; echo "FAILED: $*"; }; }
 
+clang "${WARN[@]}" "${OBJC[@]}" -DKIT_NAME=Kit -DKIT_ID=kit -o "$T/kit" tests/test_kit.m kit/Kit.m
+mkdir -p "$T/k"
+run "Shared: the start-up guard" env SAPTA_DIR="$T/k" "$T/kit"
 if [ -f prana/control ]; then
     clang "${WARN[@]}" -fsanitize=address,undefined -g -o "$T/prana" tests/test_prana.c prana/PranaLogic.c
     run "Prana: whole charges" "$T/prana"

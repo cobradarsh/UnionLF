@@ -69,7 +69,7 @@ NSString *KitDataDir(void) {
 
 NSString *KitDataFile(NSString *name) { return [KitDataDir() stringByAppendingPathComponent:name]; }
 
-static NSString *KitLogDir(void) { return KitTestDir() ?: @"/var/mobile/Library/Logs"; }
+NSString *KitLogDir(void) { return KitTestDir() ?: @"/var/mobile/Library/Logs"; }
 
 NSString *KitLogFile(void) { return [KitLogDir() stringByAppendingPathComponent:[KIT_NSNAME stringByAppendingString:@".log"]]; }
 
@@ -240,17 +240,20 @@ void KitStatusFlush(void) { KitStatusWrite(); }
 
 #pragma mark - the start-up guard
 
-static NSString *KitBootFile(void) { return KitDataFile(@"starts"); }
+static NSString *KitBootFile(void) { return [KitLogDir() stringByAppendingPathComponent:[KIT_NSNAME stringByAppendingString:@".boot"]]; }
 
-BOOL KitBootStart(void) {
+static NSInteger KitBootCount(void) { return MAX(0, [NSString stringWithContentsOfFile:KitBootFile() encoding:NSUTF8StringEncoding error:nil].integerValue); }
+
+void KitBootTry(void) { KitWriteFile(KitBootFile(), [[NSString stringWithFormat:@"%ld\n", (long)KitBootCount() + 1] dataUsingEncoding:NSUTF8StringEncoding], 0644); }
+
+KitBoot KitBootStart(void) {
 #if KIT_TESTS
-    if (getenv("SAPTA_NO_GUARD")) return YES;
+    if (getenv("SAPTA_NO_GUARD")) return KitBootNow;
 #endif
-    NSString *was = [NSString stringWithContentsOfFile:KitBootFile() encoding:NSUTF8StringEncoding error:nil];
-    NSInteger n = MAX(0, was.integerValue);
-    if (n >= 3) return NO;
-    KitWriteFile(KitBootFile(), [[NSString stringWithFormat:@"%ld\n", (long)n + 1] dataUsingEncoding:NSUTF8StringEncoding], 0600);
-    return YES;
+    NSInteger n = KitBootCount();
+    if (n >= 3) return n < 6 ? KitBootLate : KitBootNever;
+    KitBootTry();
+    return KitBootNow;
 }
 
 void KitBootGood(void) { unlink(KitBootFile().fileSystemRepresentation); }

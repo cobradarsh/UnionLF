@@ -79,6 +79,13 @@ def crashes(minutes=3):
     return [f for f in out.splitlines() if re.match(r'SpringBoard|panic|pranad|vaidyad|setud|appstored|Smriti|ExcResource_SpringBoard', f)]
 
 
+def aside():
+    """tweaks that stay out of the way because SpringBoard stopped right after their last three starts (Chakra, Clear All,
+    Shani, HyperTrade, Mudra and Dwarpal count that); one that started less than 25 seconds ago may be among them"""
+    out = phone("find %s -maxdepth 1 -name '*.boot' -exec grep -H . {} \\;" % LOGS, ok=True)
+    return re.findall(r'([^/]+)\.boot:(?:[3-9]|\d\d)', out)
+
+
 def respring():
     old, _ = board()
     phone('sbreload', ok=True, seconds=90)
@@ -110,6 +117,7 @@ def before():
     print('panics:', phone("ls -t %s | grep -i '^panic-full' | head -4 | tr '\\n' ' '" % REPORTS, ok=True) or 'none')
     have = phone("dpkg-query -W -f='${Package} ${Version}\\n' 2>/dev/null | grep -E '^com\\.adarsh\\.(prana|mudra|vaidya|argala|dwarpal|setu) '", ok=True)
     print('already there:', have or 'none of the six')
+    print('tweaks that stand by after quick resprings:', ', '.join(aside()) or 'none')
     for f in ('preferenceloader', 'ellekit'):
         print(phone("dpkg-query -W -f='${Package} ${Version}' %s" % f, ok=True) or f + ' not found under that name')
 
@@ -210,11 +218,18 @@ def test_vaidya():
         check('SpringBoard stays up', pid)
         print('LOOK: an alert "LoopTest is off" is on the phone. Press "Keep it off" (it waits 90 seconds).', flush=True)
         check('the alert was answered', wait_log('vaidya', 'alert answered: 0, ', start, 90), log('vaidya', start)[-200:])
+        check('the other tweaks did not stay out of the way', until(lambda: not aside(), 60, 3), aside())
+        if 'Mudra' in log('mudra'):
+            check('Mudra runs', '(pid %d)' % board()[0] in log('mudra'), log('mudra')[-300:])
     finally:
         phone('rm -f %s.dylib %s.plist %s.dylib.vaidya %s.plist.vaidya %s/looptest_left %s/vaidya_test' % (lib, lib, lib, lib, LOGS, LOGS), ok=True)
         # its memory of the test goes too, or Settings would name LoopTest as the last trouble
         phone('launchctl unload /Library/LaunchDaemons/com.adarsh.vaidya.plist; rm -f /var/mobile/Library/Vaidya/loop /var/mobile/Library/Vaidya/status.plist; launchctl load /Library/LaunchDaemons/com.adarsh.vaidya.plist', ok=True)
     print('left behind:', phone('ls %s* 2>/dev/null' % lib, ok=True) or 'nothing')
+    if aside():
+        print('one more respring, so that these start again:', ', '.join(aside()))
+        phone("find %s -maxdepth 1 -name '*.boot' -exec rm -f {} \\;" % LOGS)
+        respring()
 
 
 def test_argala():
@@ -286,6 +301,7 @@ def after():
     time.sleep(3)
     pid, up = board()
     print('SpringBoard %d, up for %d min' % (pid, up / 60))
+    print('tweaks that stand by after quick resprings:', ', '.join(aside()) or 'none')
     for name in ('pranad', 'vaidyad', 'setud'):
         print(name, tell('pid', name))
     print('crash reports of the last hour:', crashes(60) or 'none')

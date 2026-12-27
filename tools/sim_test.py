@@ -297,7 +297,14 @@ def test_mudra():
     check('no text and no code in the log', not re.search(r'482913|771204|verification|flat is', re.sub(r'clipboard is .*', '', log('Mudra'))))
 
     before = len(got)
+    (RUN / 'Mudra.boot').write_text('3\n')                     # as if SpringBoard had stopped right after its last three starts
+    env('SAPTA_NO_GUARD', None)
+    env('SAPTA_LATE', 10)
+    start = len(log('Mudra'))
     check('SpringBoard starts again with them', load_springboard())
+    said = log('Mudra')[start:]
+    check('after three bad starts Mudra stands by, then starts after all', -1 < said.find('standing by') < said.find('stays up: starting') < said.find('test commands on'), said)
+    check('starts that last are not counted any more', until(lambda: not list(RUN.glob('*.boot')), 40, 1), [p.name for p in RUN.glob('*.boot')])
     time.sleep(6)
     tell('Mudra', 'flush')
     check('notifications that iOS hands out again are not saved twice', len(rows()) == before, rows())

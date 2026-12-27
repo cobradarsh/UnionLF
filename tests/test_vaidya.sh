@@ -25,12 +25,13 @@ make_root() {                                              # three packages and 
         printf 'Package: %s\nName: %s Tweak\nVersion: 1\n\n' "$pkg" "$lib" >> "$R/var/lib/dpkg/status"
     done
 }
-board() { (while [ -e "$SAPTA_DIR/go" ]; do "$T/FakeBoard" "$TI" "$1"; sleep 0.3; done) 2>/dev/null & }
+board() { (while [ -e "$SAPTA_DIR/go" ]; do "$T/FakeBoard" "$TI" "$@"; sleep 0.3; done) 2>/dev/null & }     # how it ends, and after how many seconds
 stop_all() { rm -f "$SAPTA_DIR/go"; sudo pkill -x FakeBoard; sudo pkill -x vaidyad; wait 2>/dev/null; sleep 0.5; }
 
-for how in abort kill; do
+for how in abort kill report; do                           # report: judged five seconds later, while the next ones run and die
     export SAPTA_DIR=$T/$how SAPTA_PROCESS=FakeBoard
     make_root; touch "$SAPTA_DIR/go"
+    echo 1 > "$SAPTA_DIR/Quiet.boot"; echo 3 > "$SAPTA_DIR/three.txt"
     [ $how = kill ] && touch "$SAPTA_DIR/vaidya_test"       # a plain SIGKILL counts only with the marker
     echo "-- list"; "$T/vaidyad" list
     check "$how: the newest change that loads into SpringBoard is Bad" "'$T/vaidyad' list | head -1 | grep -q 'Bad Tweak'"
@@ -44,6 +45,9 @@ for how in abort kill; do
     A=$(pgrep -x FakeBoard | head -1); sleep 4; B=$(pgrep -x FakeBoard | head -1)
     check "$how: SpringBoard stays up now ($A)" "[ -n '$A' ] && [ '$A' = '$B' ]"
     check "$how: no safe mode" "[ ! -e '$R/var/mobile/.eksafemode' ]"
+    tr '\n' ',' < "$SAPTA_DIR/guarded.txt"; echo
+    check "$how: a tweak that stepped aside in the loop is running again" "[ \"\$(tail -1 '$SAPTA_DIR/guarded.txt')\" = runs ] && [ ! -e '$SAPTA_DIR/Guarded.boot' ]"
+    check "$how: counts that are not at three stay as they are" "[ \"\$(cat '$SAPTA_DIR/Quiet.boot')\" = 1 ] && [ \"\$(cat '$SAPTA_DIR/three.txt')\" = 3 ]"
     notifyutil -p com.adarsh.vaidya/on; sleep 2.5
     check "$how: turned on again from Settings" "[ -e '$TI/Bad.dylib' ] && [ -e '$TI/Bad.plist' ]"
     stop_all
@@ -62,6 +66,20 @@ check "wrong suspect: then safe mode" "[ -e '$R/var/mobile/.eksafemode' ]"
 check "wrong suspect: Bad is still there" "[ -e '$TI/Bad.dylib' ]"
 stop_all
 sudo cat "$SAPTA_DIR/Vaidya.log" | tee "test-logs/vaidya-safe.log"
+
+# each start lasts 14 s, as on 1 December: the message has to wait for the SpringBoard that stays, or nobody would see it
+export SAPTA_DIR=$T/slow SAPTA_PROCESS=FakeBoard
+make_root; touch "$SAPTA_DIR/go"
+sudo --preserve-env=SAPTA_DIR,SAPTA_PROCESS "$T/vaidyad" & sleep 1
+board abort 14
+for _ in $(seq 120); do [ -e "$TI/Bad.dylib.vaidya" ] && break; sleep 0.5; done
+sleep 3
+check "slow loop: Bad was turned off" "[ -e '$TI/Bad.dylib.vaidya' ]"
+check "slow loop: the message is not sent into the void" "! sudo grep -q 'alert: ' '$SAPTA_DIR/Vaidya.log'"
+sleep 13
+check "slow loop: it comes when SpringBoard has been up for a while" "sudo grep -q 'alert: Bad Tweak is off' '$SAPTA_DIR/Vaidya.log'"
+stop_all
+sudo cat "$SAPTA_DIR/Vaidya.log" | tee "test-logs/vaidya-slow.log"
 
 # killed by hand again and again: nothing happens
 export SAPTA_DIR=$T/hand SAPTA_PROCESS=FakeBoard
