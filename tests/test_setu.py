@@ -98,7 +98,7 @@ try:
     check('a code from Mudra', kind == CODE and json.loads(data) == {'code': '482913', 'from': 'WhatsApp'})
     check('and its file is gone', not (home / 'Mudra/code.plist').exists())
 
-    for what, bad in (('a wrong key', os.urandom(32)), ('half a key', key[:31] + b'\0')):
+    for what, bad in (('a wrong key', os.urandom(32)), ('a key with one wrong bit', key[:31] + bytes([key[31] ^ 1]))):
         try:
             Line.call(('127.0.0.1', PORT), bad)
             check(what + ' is refused', False)

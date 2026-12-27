@@ -55,9 +55,12 @@ static void HelperLock(BOOL on) {
     KitAfter(on ? 1.5 : 3.5, ^{ KitLog(@"%@: %d", on ? @"lock" : @"unlock", KitLocked()); });
 }
 
+static double gLongest;                                        // seconds that the main thread kept a knock waiting
+
 static double HelperCommand(NSArray<NSString *> *w) {
     NSString *what = w[0], *a = w.count > 1 ? w[1] : @"", *b = w.count > 2 ? w[2] : @"";
     if ([what isEqualToString:@"allow"]) { HelperAllow(a); return 1; }
+    if ([what isEqualToString:@"pulse"]) { KitLog(@"pulse: %.0f ms", gLongest * 1000); gLongest = 0; return 0.1; }
     if ([what isEqualToString:@"lock"] || [what isEqualToString:@"unlock"]) { HelperLock([what isEqualToString:@"lock"]); return [what isEqualToString:@"lock"] ? 2.5 : 4.5; }
     if ([what isEqualToString:@"cover"]) {
         id m = KitMsg(NSClassFromString(@"SBCoverSheetPresentationManager"), @"sharedInstance");
@@ -81,10 +84,23 @@ static double HelperCommand(NSArray<NSString *> *w) {
     return 0;
 }
 
+// Knocks at the main thread ten times a second and notes the longest wait: a tweak that makes SpringBoard wait shows here.
+static void HelperKnock(void) {
+    static dispatch_source_t timer;
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+    dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 10, NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(timer, ^{
+        double knocked = KitNow();
+        dispatch_async(dispatch_get_main_queue(), ^{ gLongest = MAX(gLongest, KitNow() - knocked); });
+    });
+    dispatch_resume(timer);
+}
+
 __attribute__((constructor)) static void HelperInit(void) {
     @autoreleasepool {
         KitStart(^{
             for (NSString *f in @[ @"BulletinBoard", @"TelephonyUtilities", @"IMCore", @"PersistentConnection" ]) dlopen([NSString stringWithFormat:@"/System/Library/PrivateFrameworks/%@.framework/%@", f, f].UTF8String, RTLD_LAZY);
+            HelperKnock();
             KitCommands(^double(NSArray<NSString *> *words, __unused NSString *line) { return HelperCommand(words); });
         });
     }

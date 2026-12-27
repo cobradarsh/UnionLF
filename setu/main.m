@@ -5,7 +5,7 @@
     nothing but wait.
 
       setud           the service
-      setud key       prints the key (for tools/setu-pc.ps1, over SSH on the cable)                                  */
+      setud key       prints the key (for setu/pc/setup.ps1, over SSH on the cable)                                 */
 
 #import "Setu.h"
 #import "SetuWire.h"

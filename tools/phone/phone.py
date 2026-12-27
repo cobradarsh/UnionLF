@@ -146,9 +146,13 @@ def test_prana():
         pref('prana', 'limit', '100')                       # the service keeps out of it
         time.sleep(3)
         print(phone('/usr/libexec/pranad try 150', seconds=200))
-        limit = max(60, level - 5)
+        level = int(re.search(r'level (\d+)', read()).group(1))
+        if level < 53:                                      # a limit cannot be lower than 50 %
+            print('the level is too low to test a limit now: run this again from 53 % on')
+            pref('prana', 'limit', 'null')
+            return
         start = len(log('prana'))
-        pref('prana', 'limit', limit)
+        pref('prana', 'limit', str(max(50, level - 5)))
         check('a limit below %d %%: it pauses' % level, wait_log('prana', 'limit reached, rest', start, 20), log('prana', start))
         rest = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) < 60, 150, 8)
         check('and the battery rests', rest, read())
@@ -171,7 +175,7 @@ def test_mudra():
         return
     check('a code is found and shown', 'a code of 6 characters' in said and 'pill shown' in said, said)
     said = commands('mudra', 'tap', 'wait 1')
-    check('a tap copies it', 'copied' in said and tell('copied', '482913') == 'yes', said)
+    check('a tap copies it', 'copied' in said and tell('copied', '482913', who='iphone') == 'yes', said)
     ok = wait_log('mudra', 'keyboard bar: ', 0, 12)
     print([l[24:] for l in log('mudra').splitlines() if 'keyboard bar' in l][-1:] if ok else 'no word about the keyboard')
     commands('mudra', 'note com.apple.mobilemail | Shop | Your order no. 482913 has shipped', 'flush', 'wait 1')
@@ -239,9 +243,12 @@ def test_argala():
 
 
 def test_dwarpal():
+    wait_log('dwarpal', 'contacts: ', 0, 25)                     # asked 15 seconds after a respring
+    read = re.findall(r'contacts: .*', log('dwarpal'))
+    check('it can read the contacts', read and 'can be read' in read[-1], read)
     said = commands('dwarpal', 'close', 'call +911140000001 unknown', 'call +911140000002 known', 'call +911140000001 unknown')
     print(said)
-    check('unknown: silent; known: rings; twice in three minutes: rings', re.findall(r'made-up call: (\w+)', said) == ['silent', 'rings', 'rings'] and 'contacts: ' not in said)
+    check('unknown: silent; known: rings; twice in three minutes: rings', re.findall(r'made-up call: (\w+)', said) == ['silent', 'rings', 'rings'])
     said = commands('dwarpal', 'note bundl.swiggy | Swiggy | Your order is on its way. Ravi will reach you in 12 minutes', 'call +911140000003 unknown', 'state', 'close')
     check('a delivery opens the gate', 'made-up call: rings' in said and 'open until' in said, said)
     print('LOOK: ask someone whose number is not in the contacts to call: the screen lights up without a sound.')

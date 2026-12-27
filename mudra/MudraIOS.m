@@ -2,13 +2,31 @@
 
     imagent (the Messages service) keeps the list of codes that are valid now and tells the keyboards about it. Its
     connection has a message for a code from outside, simulateOneTimeCodeArriving:, and SpringBoard may use that
-    connection. iOS itself lets the code expire. Nothing is stored and no other process learns of it.                */
+    connection. iOS itself lets the code expire. Nothing is stored and no other process learns of it.
+
+    While iOS connects, even the question "are you connected?" waits. So everything here runs on a queue of its own:
+    SpringBoard's main thread never waits for imagent.                                                               */
 
 #import "Mudra.h"
 #import <dlfcn.h>
 
 static id gLine;                                               // IMOneTimeCodeAccelerator: holds the connection open
-static NSMutableDictionary<NSString *, void (^)(BOOL)> *gWaiting;   // guid -> who wants to know
+static NSMutableSet<NSString *> *gWaiting;                     // guids of codes that iOS has not answered yet
+
+static dispatch_queue_t MudraQueue(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("com.adarsh.mudra.keyboard", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)); });
+    return q;
+}
+
+static void MudraLater(double seconds, dispatch_block_t block) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), MudraQueue(), block); }
+
+static void MudraAnswer(NSString *guid, NSString *how) {       // the first answer counts
+    if (![gWaiting containsObject:guid]) return;
+    [gWaiting removeObject:guid];
+    KitLog(@"keyboard bar: %@", how);
+}
 
 static id MudraController(void) {
     Class c = NSClassFromString(@"IMDaemonController");
@@ -19,13 +37,6 @@ static id MudraController(void) {
     return KitMsg(c, @"sharedInstance");
 }
 
-static void MudraAnswer(NSString *guid, BOOL ok) {
-    void (^tell)(BOOL) = gWaiting[guid];
-    if (!tell) return;
-    [gWaiting removeObjectForKey:guid];
-    tell(ok);
-}
-
 static BOOL MudraOpenLine(void) {
     if (gLine) return YES;
     Class c = NSClassFromString(@"IMOneTimeCodeAccelerator");
@@ -33,11 +44,11 @@ static BOOL MudraOpenLine(void) {
     if (!c || ![c instancesRespondToSelector:init]) return NO;
     void (^changed)(id) = ^(id codes) {                        // iOS says which codes are valid now
         NSArray *list = [codes isKindOfClass:NSArray.class] ? codes : codes ? @[ codes ] : @[];
-        dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_async(MudraQueue(), ^{
             KitLog(@"keyboard bar: %lu valid codes in iOS", (unsigned long)list.count);
             for (id one in list) {
                 NSString *guid = [one isKindOfClass:NSDictionary.class] ? one[@"guid"] : KitStr(one, @"guid");
-                if ([guid isKindOfClass:NSString.class]) MudraAnswer(guid, YES);
+                if ([guid isKindOfClass:NSString.class]) MudraAnswer(guid, @"iOS has it");
             }
         });
     };
@@ -47,26 +58,28 @@ static BOOL MudraOpenLine(void) {
 }
 
 static void MudraSend(NSDictionary *what, int triesLeft) {
+    NSString *guid = what[@"guid"];
     id ctl = MudraController();
-    SEL s = NSSelectorFromString(@"simulateOneTimeCodeArriving:");
-    if (!KitBoolMsg(ctl, @"isConnected", NO) && triesLeft > 0) { KitAfter(0.25, ^{ MudraSend(what, triesLeft - 1); }); return; }
-    if (!KitBoolMsg(ctl, @"isConnected", NO)) KitLog(@"keyboard bar: no connection yet, sending all the same");
+    BOOL there = KitBoolMsg(ctl, @"isConnected", NO);
+    if (!there && triesLeft > 0) { MudraLater(0.25, ^{ MudraSend(what, triesLeft - 1); }); return; }
+    if ([what[@"timeStamp"] timeIntervalSinceNow] < -60) { MudraAnswer(guid, @"iOS was not there for a minute, not sent"); return; }
+    if (!there) KitLog(@"keyboard bar: no connection yet, sending all the same");
     id to = KitMsg(ctl, @"remoteDaemon") ?: ctl;
-    if (![to methodSignatureForSelector:s]) { KitLog(@"iOS has no way in for codes"); MudraAnswer(what[@"guid"], NO); return; }
+    SEL s = NSSelectorFromString(@"simulateOneTimeCodeArriving:");
+    if (![to methodSignatureForSelector:s]) { MudraAnswer(guid, @"not possible here"); return; }
     @try { ((void (*)(id, SEL, id))objc_msgSend)(to, s, what); }
-    @catch (NSException *e) { KitLog(@"handing over threw %@", e.reason); MudraAnswer(what[@"guid"], NO); }
+    @catch (NSException *e) { MudraAnswer(guid, [@"sending threw " stringByAppendingString:e.reason ?: @"?"]); return; }
+    MudraLater(5, ^{ MudraAnswer(guid, @"no answer from iOS"); });
 }
 
-BOOL MudraGiveToIOS(MudraCode *code, NSString *from, void (^accepted)(BOOL)) {
-    if (!MudraController() || !MudraOpenLine()) return NO;
+void MudraGiveToIOS(MudraCode *code, NSString *from) {
     NSString *guid = [@"MUDRA-" stringByAppendingString:NSUUID.UUID.UUIDString];
     NSMutableDictionary *what = [@{ @"code": code.code, @"displayCode": code.shown, @"handle": from, @"guid": guid, @"timeStamp": [NSDate date] } mutableCopy];
     if (code.domain) what[@"domain"] = code.domain;
-    if (!gWaiting) gWaiting = [NSMutableDictionary dictionary];
-    if (accepted) {
-        gWaiting[guid] = accepted;
-        KitAfter(8, ^{ MudraAnswer(guid, NO); });
-    }
-    MudraSend(what, 12);
-    return YES;
+    dispatch_async(MudraQueue(), ^{
+        if (!gWaiting) gWaiting = [NSMutableSet set];
+        [gWaiting addObject:guid];
+        if (!MudraController() || !MudraOpenLine()) { MudraAnswer(guid, @"not possible here"); return; }
+        MudraSend(what, 12);
+    });
 }

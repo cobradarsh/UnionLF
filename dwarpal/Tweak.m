@@ -37,6 +37,14 @@ static void DwarpalSettings(void) {
 }
 
 // iOS's word for it can come a moment late, so the contacts are asked as well. If they cannot be read, the call rings.
+// Contacts may take their time, so they are asked on this queue: SpringBoard's main thread never waits for them.
+static dispatch_queue_t DwarpalQueue(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("com.adarsh.dwarpal.contacts", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0)); });
+    return q;
+}
+
 static BOOL DwarpalInContacts(NSString *number, NSString **problem) {
     if (number.length == 0) return NO;
     static CNContactStore *store;
@@ -54,31 +62,45 @@ static BOOL DwarpalSilence(id call) {
     return KitSendBool(call, @"setShouldSuppressRingtone:", YES);
 }
 
+static BOOL DwarpalRinging(id call) { return KitIntMsg(call, @"status", 0) == 4 && KitBoolMsg(call, @"isIncoming", NO); }
+
+static void DwarpalUnreadable(NSString *problem) {
+    KitLog(@"contacts: %@", problem);
+    KitStatus(@"last", @"Contacts cannot be read: calls ring");
+}
+
+static void DwarpalDecide(id call, DwarpalCall *c) {
+    NSString *why = @"";
+    if ([gGate mayRing:c why:&why]) { KitLog(@"rings: %@", why); return; }
+    if (!DwarpalRinging(call)) { KitLog(@"over before it was silenced: %@", why); return; }
+    BOOL ok = DwarpalSilence(call);
+    gSilenced++;
+    KitStatus(@"last", [NSString stringWithFormat:@"%@ (%ld since the last respring)", KitClock(c.when), (long)gSilenced]);
+    KitLog(@"silenced: %@%@, %.0f ms", why, ok ? @"" : @", but iOS has no way to do it", (KitNow() - c.when) * 1000);
+}
+
 static void DwarpalLook(id call) {
-    if (!call || KitIntMsg(call, @"status", 0) != 4 || !KitBoolMsg(call, @"isIncoming", NO)) return;       // 4: it rings
+    if (!call || !DwarpalRinging(call)) return;
     NSString *uuid = KitStr(call, @"callUUID");
     if (uuid.length == 0 || [gJudged containsObject:uuid]) return;
     if (gJudged.count > 100) [gJudged removeAllObjects];
     [gJudged addObject:uuid];
-    double t0 = KitNow();
     DwarpalCall *c = [DwarpalCall new];
-    c.when = t0;
+    c.when = KitNow();
     c.cellular = KitBoolMsg(KitMsg(call, @"provider"), @"isTelephonyProvider", NO);
     c.emergency = KitBoolMsg(call, @"isEmergency", NO) || KitBoolMsg(call, @"isEmergencyCall", NO) || KitBoolMsg(call, @"isSOS", NO);
     c.known = KitBoolMsg(call, @"isKnownCaller", YES) || [KitMsg(call, @"contactIdentifiers") count] > 0;
     c.number = KitStr(KitMsg(call, @"handle"), @"value");
-    NSString *why = @"", *problem = nil;
-    if (gGate.enabled && c.cellular && !c.known) c.known = DwarpalInContacts(c.number, &problem);
-    if (problem) { KitLog(@"contacts: %@", problem); KitStatus(@"last", @"Contacts cannot be read: calls ring"); }
-    BOOL ring = [gGate mayRing:c why:&why];
-    if (!ring) {
-        BOOL ok = DwarpalSilence(call);
-        gSilenced++;
-        KitStatus(@"last", [NSString stringWithFormat:@"%@ (%ld since the last respring)", KitClock(t0), (long)gSilenced]);
-        KitLog(@"silenced: %@%@, %.0f ms", why, ok ? @"" : @", but iOS has no way to do it", (KitNow() - t0) * 1000);
-    } else {
-        KitLog(@"rings: %@", why);
-    }
+    if (!gGate.enabled || !c.cellular || c.known) { DwarpalDecide(call, c); return; }
+    dispatch_async(DwarpalQueue(), ^{
+        NSString *problem = nil;
+        BOOL known = DwarpalInContacts(c.number, &problem);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (problem) DwarpalUnreadable(problem);
+            c.known = known;
+            DwarpalDecide(call, c);
+        });
+    });
 }
 
 static void DwarpalOpen(NSString *what, double minutes) {
@@ -109,7 +131,8 @@ static double DwarpalCommand(NSArray<NSString *> *words, NSString *line) {
         c.isKnownCaller = [words[2] isEqualToString:@"known"];
         c.callUUID = NSUUID.UUID.UUIDString;
         [NSNotificationCenter.defaultCenter postNotificationName:@"TUCallCenterCallStatusChangedNotification" object:c];
-        KitLog(@"made-up call: %@", c.muted ? @"silent" : @"rings");
+        KitAfter(1, ^{ KitLog(@"made-up call: %@", c.muted ? @"silent" : @"rings"); });
+        return 1.2;
     } else if ([words[0] isEqualToString:@"note"]) {           // note <bundle id> | title | text
         NSArray<NSString *> *p = [[line substringFromIndex:5] componentsSeparatedByString:@"|"];
         DwarpalNote *n = [DwarpalNote new];
@@ -161,6 +184,16 @@ __attribute__((constructor)) static void DwarpalInit(void) {
                 KitPill(@"door.left.hand.closed", @"Unknown numbers stay silent", nil, 2.5, nil);
             });
             KitCommands(^double(NSArray<NSString *> *words, NSString *line) { return DwarpalCommand(words, line); });
+            // the first question takes the longest (iOS loads the contacts), so it is asked before a call comes
+            KitAfter(15, ^{
+                dispatch_async(DwarpalQueue(), ^{
+                    NSString *problem = nil;
+                    double t = KitNow();
+                    DwarpalInContacts(@"+910000000000", &problem);
+                    if (problem) dispatch_async(dispatch_get_main_queue(), ^{ DwarpalUnreadable(problem); });
+                    else KitLog(@"contacts: can be read, %.0f ms", (KitNow() - t) * 1000);
+                });
+            });
         });
     }
 }

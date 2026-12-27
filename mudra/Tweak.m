@@ -63,10 +63,7 @@ static void MudraTake(MudraNote *n) {
     gFrom = from;
     gAt = KitNow();
     if (!same) gShown = NO;
-    if (!messages && KitBool(@"keyboard", YES) && !same) {      // iOS finds the ones in Messages itself
-        BOOL sent = MudraGiveToIOS(found, from, ^(BOOL ok) { KitLog(@"keyboard bar: %@", ok ? @"iOS has it" : @"no answer from iOS"); });
-        if (!sent) KitLog(@"keyboard bar: not possible here");
-    }
+    if (!messages && KitBool(@"keyboard", YES) && !same) MudraGiveToIOS(found, from);      // iOS finds the ones in Messages itself
     if (!same) MudraTellSetu(found.code, from);
     MudraShow();
 }

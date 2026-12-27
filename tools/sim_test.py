@@ -189,6 +189,23 @@ def system(what, seconds=40, most=60):
     print('\n'.join('   | ' + l[:260] for l in said[-most:]), flush=True)
 
 
+def pulse():
+    """the longest time that SpringBoard's main thread kept others waiting since this was asked last, in ms"""
+    return int(re.search(r'pulse: (\d+) ms', tell('Helper', 'pulse')).group(1))
+
+
+def messages_service():
+    """The codes over the keyboard belong to imagent, the Messages service. Is it in this simulator, and may one talk to it?"""
+    running = [l for l in simctl('spawn', UDID, 'launchctl', 'list', ok=False).splitlines() if 'imagent' in l]
+    root = Path(simctl('getenv', UDID, 'IPHONE_SIMULATOR_ROOT', ok=False).strip() or '/nowhere')
+    plists = [p for d in ('System/Library/LaunchDaemons', 'System/Library/LaunchAgents') for p in (root / d).glob('*imagent*')]
+    print('   imagent: running %s; in the simulator %s' % (running, [p.name for p in plists]))
+    for p in plists:
+        d = plistlib.loads(p.read_bytes())
+        print('   |', d.get('Label'), d.get('ProgramArguments') or d.get('Program'), list(d.get('MachServices', {})))
+    return bool(plists or running)
+
+
 def shot(name):
     png = OUT / (name + '.png')
     simctl('io', UDID, 'screenshot', png, ok=False)
@@ -229,6 +246,7 @@ def test_start():
 
 def test_mudra():
     start = len(log('Mudra'))
+    pulse()
     push(SHOP, 'ShopDemo', '482913 is your ShopDemo verification code. Do not share it with anyone.')
     check('a code in a real notification is found', new('Mudra', 'a code of 6 characters from ' + SHOP, start))
     check('the pill is shown', new('Mudra', 'pill shown', start))
@@ -237,10 +255,17 @@ def test_mudra():
     said = tell('Mudra', 'tap', 'wait 0.5', 'clipboard')
     check('a tap copies it', 'clipboard is "482913"' in said, said)
     shot('2-copied')
-    ok = until(lambda: re.search('keyboard bar: (iOS has it|no answer|not possible)', log('Mudra')[start:]), 14)
-    print('   ', [l[24:] for l in log('Mudra')[start:].splitlines() if 'keyboard bar' in l or 'handing' in l])
-    if not check('iOS takes the code for the keyboard', ok and 'keyboard bar: iOS has it' in log('Mudra')[start:]):
-        system('process == "imagent" OR eventMessage CONTAINS[c] "OTC" OR eventMessage CONTAINS "IMDaemon" OR eventMessage CONTAINS "imagent"')
+    until(lambda: re.search('keyboard bar: (iOS has it|no answer|not possible|sending threw)', log('Mudra')[start:]), 20)
+    print('   ', [l[24:] for l in log('Mudra')[start:].splitlines() if 'keyboard bar' in l])
+    wait = pulse()
+    check('SpringBoard does not wait for it (longest pause %d ms)' % wait, wait < 4000)
+    taken = 'keyboard bar: iOS has it' in log('Mudra')[start:]
+    if not taken:
+        system('(process == "imagent" OR subsystem == "com.apple.Messages" OR eventMessage CONTAINS "imagent") AND process != "log"')
+    if taken or messages_service():
+        check('iOS takes the code for the keyboard', taken)
+    else:
+        print('SKIP  iOS takes the code for the keyboard: this simulator has no Messages service, only the phone can tell')
     launch(SHOP, '--code')
     time.sleep(5)
     shot('3-keyboard')
@@ -297,8 +322,9 @@ def test_dwarpal():
     check('an unknown number rings while it is open', 'made-up call: rings' in said and 'the gate is open (FoodDemo)' in said, said)
     said = tell('Dwarpal', 'close', 'call +919876543210 unknown', 'call 09876543210 unknown', 'call +911140000000 known')
     print(said)
-    contacts = 'contacts: ' in said
-    if contacts:
+    said_so = re.findall(r'contacts: .*', log('Dwarpal'))
+    print('   ', said_so)
+    if [l for l in said_so if 'can be read' not in l]:
         check('contacts cannot be read here: the call rings', 'made-up call: rings' in said)
     else:
         calls = re.findall(r'made-up call: (\w+)', said)
@@ -345,8 +371,11 @@ def test_setu():
         subprocess.run(['xcrun', 'simctl', 'pbcopy', UDID], input='copied on the phone €', text=True)
         got = comes()
         check('what is copied on the phone arrives, and nothing before it', got == (TEXT, 'copied on the phone €'.encode()), got)
+        pulse()
         push(SHOP, 'ShopDemo', '604217 is your ShopDemo code')
-        got = comes(12)
+        got = comes(30)
+        wait = pulse()
+        check('SpringBoard does not wait for anything (longest pause %d ms)' % wait, wait < 4000)
         check('a code goes from the notification to the PC', got[0] == CODE and json.loads(got[1]) == {'code': '604217', 'from': 'ShopDemo'}, got)
         tell('Mudra', 'tap', 'wait 0.5', 'clipboard')
         got = comes(3)
