@@ -1,0 +1,5 @@
+out/
+packages/
+test-logs/
+__pycache__/
+*.exe

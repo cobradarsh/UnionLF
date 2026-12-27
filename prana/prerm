@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stopping the service lets the battery charge again; `release` makes sure of it.
+launchctl unload /Library/LaunchDaemons/com.adarsh.prana.plist 2>/dev/null
+/usr/libexec/pranad release
+exit 0

@@ -1,0 +1,55 @@
+# Checks, tests and packs the six packages in this branch. The simulator jobs run the SpringBoard parts in iOS 16.4's SpringBoard.
+name: Build
+on:
+  push:
+    branches: [sapta]
+    paths-ignore: ['**/README.md']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the iOS 16.5 SDK
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdk"
+          curl -fsSL https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz | tar xJf - -C "$RUNNER_TEMP/sdk"
+      - name: Compile without writing anything
+        run: bash tools/build.sh "$RUNNER_TEMP/sdk/iPhoneOS16.5.sdk" /tmp/none syntax
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get ldid and the iOS 16.5 SDK
+        run: |
+          mkdir -p "$HOME/bin" "$RUNNER_TEMP/sdk"
+          curl -fsSL -o "$HOME/bin/ldid" "https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_$(uname -m)" &
+          curl -fsSL https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz | tar xJf - -C "$RUNNER_TEMP/sdk" &
+          wait
+          chmod +x "$HOME/bin/ldid"; echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Tests on the Mac
+        run: bash tools/test_mac.sh
+      - name: Build
+        run: bash tools/build.sh "$RUNNER_TEMP/sdk/iPhoneOS16.5.sdk" out
+      - name: Pack
+        run: for d in */control; do python3 tools/pack.py "$(dirname "$d")" out packages; done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: packages-${{ matrix.runner }}
+          path: |
+            packages/*.deb
+            test-logs/*
+          if-no-files-found: warn

@@ -1,0 +1,15 @@
+[
+ {"group": "At the limit the phone runs from the charger and the battery rests, with the switch that iOS's own Optimized Battery Charging uses. iOS may take up to two minutes to act on it, so 81 % is normal. After a restart of the phone Prana starts by itself."},
+ {"switch": "Prana", "key": "enabled", "default": true},
+ {"status": "Now", "key": "state"},
+ {"status": "Battery", "key": "level"},
+ {"status": "Temperature", "key": "temp"},
+ {"head": "Limit", "group": "It charges again when the battery has fallen this far below the limit."},
+ {"list": "Rest at", "key": "limit", "default": 80, "values": {"60 %": 60, "65 %": 65, "70 %": 70, "75 %": 75, "80 %": 80, "85 %": 85, "90 %": 90, "95 %": 95, "No limit": 100}},
+ {"list": "Charge again after", "key": "gap", "default": 5, "values": {"3 %": 3, "5 %": 5, "10 %": 10, "15 %": 15, "20 %": 20}},
+ {"head": "Heat", "group": "Charging goes on once the battery is 2 °C cooler."},
+ {"switch": "Pause when warm", "key": "heat", "default": true},
+ {"list": "Warm means", "key": "hot", "default": 38, "values": {"35 °C": 35, "36 °C": 36, "37 °C": 37, "38 °C": 38, "39 °C": 39, "40 °C": 40, "41 °C": 41, "42 °C": 42}},
+ {"group": "For a long day. The limit is back when you unplug. The pause for heat stays on."},
+ {"button": "Charge to 100 % this once", "post": "full"}
+]

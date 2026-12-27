@@ -1,0 +1,12 @@
+Package: com.adarsh.prana
+Name: Prana
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Section: Tweaks
+Maintainer: Adarsh
+Author: Adarsh
+Depends: firmware (>= 16.0), preferenceloader
+Description: Lets the battery rest at 80 percent, or when it gets too warm.
+ The phone then runs from the charger. It uses the same switch as iOS's own
+ Optimized Battery Charging. "Charge to 100 % this once" for a long day is in
+ Settings. A small program of its own: it changes nothing in SpringBoard.
