@@ -40,10 +40,10 @@ MudraCode *MudraFindCode(NSString *text) {
         weak = Rx(kWeak);
         shop = Rx(kShop);
         // 4 to 8 digits in a row, or two groups of three or four ("482 913", "1234-5678"), not inside a longer number or word
-        groups = Rx(@"(?<![\\p{L}\\p{Nd}.,/:+*#₹$€£-])(?:[gG]-)?(\\p{Nd}{3}[ -]\\p{Nd}{3}|\\p{Nd}{4}[ -]\\p{Nd}{4}|\\p{Nd}{4,8})(?![\\p{L}\\p{Nd}]|[.,:/]\\p{Nd}|-\\p{Nd}|[ ]?%)");
+        groups = Rx(@"(?<![\\p{L}\\p{Nd}.,/+*#₹$€£-])(?<!\\p{Nd}:)(?:[gG]-)?(\\p{Nd}{3}[ -]\\p{Nd}{3}|\\p{Nd}{4}[ -]\\p{Nd}{4}|\\p{Nd}{4,8})(?![\\p{L}\\p{Nd}]|[.,:/]\\p{Nd}|-\\p{Nd}|[ ]?%)");
         mixed = [NSRegularExpression regularExpressionWithPattern:@"(?<![A-Za-z0-9.,/:#@-])((?=[A-Z0-9-]*[0-9])(?=[A-Z0-9-]*[A-Z])[A-Z0-9]{3,8}(?:-[A-Z0-9]{3,6})?)(?![A-Za-z0-9/@]|\\.[a-z0-9])" options:0 error:nil];
-        notBefore = Rx(@"(?:rs\\.?|inr|usd|₹|\\$|€|£|amount(?: of)?|txn(?: of)?|a/c(?: no\\.?)?|acct?(?:ount)?(?: no\\.?| number)?|card(?: no\\.?| number)?|ending(?: with| in)?|ends? (?:with|in)|x{2,}|\\*{1,}|"
-                       @"order(?: id| no\\.?| number)?|ref(?:erence)?(?: id| no\\.?| number)?|invoice(?: no\\.?)?|pnr|ticket(?: no\\.?)?|id|call|dial|tel|phone|sms|to|toll[ -]?free|flight|train|vehicle(?: no\\.?)?|flat|house|room|pin ?code|postal code|zip(?: code)?|since|year|in|©)[ :#.-]*$");
+        notBefore = Rx(@"(?:[₹$€£©*]|(?<![\\p{L}\\p{Nd}])(?:rs\\.?|inr|usd|amount(?: of)?|txn(?: of)?|a/c(?: no\\.?)?|acct?(?:ount)?(?: no\\.?| number)?|card(?: no\\.?| number)?|ending(?: with| in)?|ends? (?:with|in)|x{2,}|"
+                       @"order(?: id| no\\.?| number)?|ref(?:erence)?(?: id| no\\.?| number)?|invoice(?: no\\.?)?|pnr|ticket(?: no\\.?)?|id|call|dial|tel|phone|sms|to|toll[ -]?free|flight|train|vehicle(?: no\\.?)?|flat|house|room|pin ?code|postal code|zip(?: code)?|since|year|in))[ :#.-]*$");
         notAfter = Rx(@"^ ?(?:/-|rs\\b|inr\\b|points?\\b|km\\b|kms\\b|kg\\b|mins?\\b|minutes?\\b|hours?\\b|hrs?\\b|days?\\b|people\\b|new\\b|unread\\b|messages?\\b|photos?\\b|likes?\\b|views?\\b|steps\\b|am\\b|pm\\b|calories|kcal)");
         introduces = Rx(@"(?:(?:otp|code|pin|passcode|password|ओटीपी|कोड)(?: (?:is|are|no\\.?|number|for [^.:\\n]{1,60}? is))?|\\bis|\\buse|\\benter|\\bshare|\\bsubmit|\\btype)[ :=\\-–—\"'(\\[<*]*$");
         follows = Rx(@"^[ .,\"')\\]>*]*(?:is (?:your|the|an?)\\b|to (?:verify|log|sign|confirm|complete|reset|auth|continue|access)|as (?:your|the|an?)\\b|\\bfor (?:login|verification|your))");
@@ -113,11 +113,14 @@ MudraCode *MudraFindCode(NSString *text) {
     return best;
 }
 
-NSString *MudraMask(NSString *text) {
-    MudraCode *c = MudraFindCode(text);
-    if (!c) return text;
+NSString *MudraHide(NSString *text, MudraCode *c) {
+    if (!c || text.length == 0) return text;
     NSString *dots = [@"" stringByPaddingToLength:c.code.length withString:@"•" startingAtIndex:0];
-    NSString *out = text;
-    for (NSString *form in c.shown.length == c.code.length ? @[ c.shown ] : @[ c.shown, c.code ]) out = [out stringByReplacingOccurrencesOfString:form withString:dots];
-    return out;
+    // the code itself, however it is grouped: 482913, 482 913, 482-913
+    NSMutableArray *signs = [NSMutableArray array];
+    for (NSUInteger i = 0; i < c.code.length; i++) [signs addObject:[NSRegularExpression escapedPatternForString:[c.code substringWithRange:NSMakeRange(i, 1)]]];
+    NSString *out = [text stringByReplacingOccurrencesOfString:c.shown withString:dots];
+    return [Rx([signs componentsJoinedByString:@"[ -]?"]) stringByReplacingMatchesInString:out options:0 range:NSMakeRange(0, out.length) withTemplate:dots];
 }
+
+NSString *MudraMask(NSString *text) { return MudraHide(text, MudraFindCode(text)); }

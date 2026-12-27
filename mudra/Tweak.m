@@ -105,18 +105,11 @@ static void SmritiTake(MudraNote *n) {
     SmritiEntry *e = [SmritiEntry new];
     e.when = n.when;
     e.app = n.app;
-    e.title = n.title;
-    e.subtitle = n.subtitle;
     // a code stands in one of the three, sometimes the word for it in another
     MudraCode *c = MudraFindCode([@[ n.title, n.subtitle, n.body ] componentsJoinedByString:@"\n"]);
-    NSString *(^hide)(NSString *) = ^NSString *(NSString *s) {
-        if (!c) return s;
-        for (NSString *form in @[ c.shown, c.code ]) s = [s stringByReplacingOccurrencesOfString:form withString:[@"" stringByPaddingToLength:c.code.length withString:@"•" startingAtIndex:0]];
-        return s;
-    };
-    e.title = hide(n.title);
-    e.subtitle = hide(n.subtitle);
-    e.body = hide(n.body);
+    e.title = MudraHide(n.title, c);
+    e.subtitle = MudraHide(n.subtitle, c);
+    e.body = MudraHide(n.body, c);
     if (!gEntries) gEntries = [NSMutableArray array];
     [gEntries addObject:e];
     if (gEntries.count >= 40) { SmritiFlush(nil); return; }

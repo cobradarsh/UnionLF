@@ -11,7 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 MudraCode *_Nullable MudraFindCode(NSString *text);            // MudraFind.m
-NSString *MudraMask(NSString *text);                           // the same text with its code as dots
+NSString *MudraHide(NSString *text, MudraCode *_Nullable code);  // the text with this code as dots
+NSString *MudraMask(NSString *text);                           // ... with its own code as dots
 
 BOOL MudraGiveToIOS(MudraCode *code, NSString *from, void (^_Nullable accepted)(BOOL ok));   // MudraIOS.m: the bar above the keyboard
 

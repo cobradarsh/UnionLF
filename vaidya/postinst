@@ -1,0 +1,5 @@
+#!/bin/sh
+[ "$1" = configure ] || [ "$1" = triggered ] || exit 0
+launchctl unload /Library/LaunchDaemons/com.adarsh.vaidya.plist 2>/dev/null
+launchctl load /Library/LaunchDaemons/com.adarsh.vaidya.plist
+exit 0

@@ -1,0 +1,13 @@
+[
+ {"group": "Vaidya waits outside SpringBoard. When SpringBoard crashes or runs out of memory several times in a row right after it started, Vaidya turns off the tweak that changed last and tells you which one. Resprings that you make yourself do not count."},
+ {"switch": "Vaidya", "key": "enabled", "default": true},
+ {"status": "Now", "key": "state"},
+ {"status": "Changed last", "key": "newest"},
+ {"status": "Last trouble", "key": "trouble", "none": "None"},
+ {"head": "When", "group": "A start is bad if SpringBoard lives less than two minutes. If no tweak changed in that time, or turning it off did not help, Vaidya goes to safe mode."},
+ {"list": "Act after", "key": "most", "default": 3, "values": {"2 bad starts": 2, "3 bad starts": 3, "4 bad starts": 4, "5 bad starts": 5}},
+ {"list": "Suspect changes of the last", "key": "days", "default": 3, "values": {"1 day": 1, "3 days": 3, "7 days": 7}},
+ {"group": "Nothing is deleted: a tweak that was turned off keeps its files and settings."},
+ {"status": "Turned off", "key": "off", "none": "Nothing"},
+ {"button": "Turn back on", "post": "on", "ask": "Everything that Vaidya turned off is turned on again, and the phone resprings."}
+]

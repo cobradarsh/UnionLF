@@ -9,7 +9,7 @@ The Settings page is made from <name>/settings/page.json, a list of rows:
   {"group": "small text below", "head": "title above"}
   {"switch": "Label", "key": "enabled", "default": true}
   {"list": "Label", "key": "limit", "default": 80, "values": {"80 %": 80, ...}}
-  {"status": "Label", "key": "state"}                    what the tweak wrote with KitStatus
+  {"status": "Label", "key": "state", "none": "–"}       what the tweak wrote with KitStatus
   {"button": "Label", "post": "full", "ask": "Sure?"}    posts com.adarsh.<name>/full, after a yes if there is `ask`
   {"page": "Label", "class": "..."}                      another page of the same bundle
 """
@@ -60,7 +60,10 @@ def row(name, r):
         return dict(out, cell='PSLinkListCell', label=r['list'], detail='PSListItemsController',
                     validTitles=list(r['values']), validValues=list(r['values'].values()))
     if 'status' in r:
-        return dict(cell='PSTitleValueCell', label=r['status'], get='kitStatus:', kitStatus=r['key'], id='status-' + r['key'])
+        out = dict(cell='PSTitleValueCell', label=r['status'], get='kitStatus:', kitStatus=r['key'], id='status-' + r['key'])
+        if 'none' in r:
+            out['kitNone'] = r['none']
+        return out
     if 'button' in r:
         out = dict(cell='PSButtonCell', label=r['button'], action='kitPress:', kitPost=r['post'])
         if 'ask' in r:

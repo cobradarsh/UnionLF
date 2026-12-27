@@ -1,0 +1,289 @@
+/*  main.m — vaidyad, the program behind Vaidya. launchd keeps it running as root, outside SpringBoard, so a tweak that
+    takes SpringBoard down does not take it along. It waits for SpringBoard to end (a kernel event, no polling) and looks
+    at how it ended. After three quick bad starts it turns off the tweak that changed last; if that does not help, or
+    nothing changed lately, it asks ElleKit for safe mode.
+
+      vaidyad                 the service
+      vaidyad list            the tweaks that load into SpringBoard, the newest change first (nothing is changed)
+      vaidyad off <library>   turn one off by hand, and on <library> on again; takes effect at the next respring     */
+
+#import "../kit/Kit.h"
+#import "VaidyaLogic.h"
+#import "VaidyaPick.h"
+#import <signal.h>
+#import <sys/event.h>
+#import <sys/stat.h>
+#import <sys/sysctl.h>
+#import <sys/wait.h>
+#import <unistd.h>
+
+typedef struct __CFUserNotification *CFUserNotificationRef;
+extern CFUserNotificationRef CFUserNotificationCreate(CFAllocatorRef allocator, CFTimeInterval timeout, CFOptionFlags flags, SInt32 *error, CFDictionaryRef dictionary);
+extern SInt32 CFUserNotificationReceiveResponse(CFUserNotificationRef alert, CFTimeInterval timeout, CFOptionFlags *response);
+extern const CFStringRef kCFUserNotificationAlertHeaderKey, kCFUserNotificationAlertMessageKey, kCFUserNotificationDefaultButtonTitleKey, kCFUserNotificationAlternateButtonTitleKey;
+
+static VaidyaState gState;
+static VaidyaPick *gPick;
+static int gQueue = -1;
+static pid_t gPid;                                             // the SpringBoard that is running
+static double gStarted;
+static BOOL gSafe;
+
+static NSString *VaidyaTestValue(const char *name) {
+    const char *v = KitTestDir() ? getenv(name) : NULL;
+    return v ? @(v) : nil;
+}
+static NSString *VaidyaBoard(void) { return VaidyaTestValue("SAPTA_PROCESS") ?: @"SpringBoard"; }
+static NSString *VaidyaRoot(void) { return KitTestDir() ? [KitTestDir() stringByAppendingPathComponent:@"root"] : KitRoot(); }
+static NSString *VaidyaSafeFile(void) { return [VaidyaRoot() stringByAppendingString:@"/var/mobile/.eksafemode"]; }
+static NSString *VaidyaReports(void) { return KitTestDir() ? [VaidyaRoot() stringByAppendingString:@"/reports"] : @"/var/mobile/Library/Logs/CrashReporter"; }
+static BOOL VaidyaThere(NSString *path) { return access(path.fileSystemRepresentation, F_OK) == 0; }
+
+#pragma mark - what is kept over a restart
+
+static void VaidyaSave(void) { KitWriteFile(KitDataFile(@"loop"), [NSData dataWithBytes:&gState length:sizeof gState], 0600); }
+
+static void VaidyaLoad(void) {
+    NSData *d = [NSData dataWithContentsOfFile:KitDataFile(@"loop")];
+    if (d.length == sizeof gState) memcpy(&gState, d.bytes, sizeof gState);
+    if (gState.bad < 0 || gState.bad > VAIDYA_MOST || gState.stage < 0 || gState.stage > 2) memset(&gState, 0, sizeof gState);
+}
+
+static NSString *VaidyaDay(double when) {
+    static NSDateFormatter *df;
+    if (!df) { df = [NSDateFormatter new]; df.locale = [NSLocale localeWithLocaleIdentifier:@"en_GB"]; df.dateFormat = @"d MMM, HH:mm"; }
+    return [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:when]];
+}
+
+static void VaidyaShow(void) {
+    KitStatus(@"state", KitBool(@"enabled", YES) ? @"Watching" : @"Off");
+    NSArray<NSString *> *off = [gPick turnedOff];
+    KitStatus(@"off", off.count ? [off componentsJoinedByString:@", "] : @"Nothing");
+}
+
+#pragma mark - SpringBoard
+
+static pid_t VaidyaFind(double *started) {
+    int mib[3] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL };
+    size_t size = 0;
+    if (sysctl(mib, 3, NULL, &size, NULL, 0) != 0) return 0;
+    size += size / 4;
+    struct kinfo_proc *list = malloc(size);
+    pid_t found = 0;
+    if (list && sysctl(mib, 3, list, &size, NULL, 0) == 0) {
+        const char *want = VaidyaBoard().UTF8String;
+        for (size_t i = 0; i < size / sizeof *list; i++) {
+            if (strncmp(list[i].kp_proc.p_comm, want, MAXCOMLEN) != 0 || list[i].kp_proc.p_stat == SZOMB) continue;
+            double t = (double)list[i].kp_proc.p_starttime.tv_sec + list[i].kp_proc.p_starttime.tv_usec / 1e6;
+            if (!found || t > *started) { found = list[i].kp_proc.p_pid; *started = t; }
+        }
+    }
+    free(list);
+    return found;
+}
+
+static void VaidyaRespring(NSString *why) {
+    KitLog(@"respring: %@", why);
+    KitLogFlush();
+    if (gPid > 0) kill(gPid, SIGTERM);
+}
+
+static void VaidyaAlert(NSString *header, NSString *text, NSString *other, dispatch_block_t otherChosen) {
+    if (KitTestDir()) { KitLog(@"alert: %@: %@ [%@]", header, text, other); return; }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableDictionary *d = [@{ (__bridge id)kCFUserNotificationAlertHeaderKey: header, (__bridge id)kCFUserNotificationAlertMessageKey: text,
+                                     (__bridge id)kCFUserNotificationDefaultButtonTitleKey: other ? @"Keep it off" : @"OK" } mutableCopy];
+        if (other) d[(__bridge id)kCFUserNotificationAlternateButtonTitleKey] = other;
+        SInt32 error = 0;
+        CFUserNotificationRef alert = CFUserNotificationCreate(NULL, 0, 0, &error, (__bridge CFDictionaryRef)d);
+        if (!alert) { KitLog(@"the alert could not be shown (%d)", (int)error); return; }
+        CFOptionFlags answer = 0;
+        SInt32 got = CFUserNotificationReceiveResponse(alert, 0, &answer);
+        CFRelease(alert);
+        KitLog(@"alert answered: %d, %lu", (int)got, (unsigned long)answer);
+        if (got == 0 && (answer & 3) == 1 && otherChosen) dispatch_async(dispatch_get_main_queue(), otherChosen);
+    });
+}
+
+// Once SpringBoard has been up for a while: an alert in one that goes down again would be lost.
+static void VaidyaWhenUp(double seconds, dispatch_block_t block) {
+    if (gPid > 0 && KitNow() - gStarted >= seconds) { block(); return; }
+    KitAfter(1, ^{ VaidyaWhenUp(seconds, block); });
+}
+
+#pragma mark - what is done about a loop
+
+static void VaidyaGoSafe(NSString *because) {
+    gState.stage = 2;
+    VaidyaSave();
+    KitWriteFile(VaidyaSafeFile(), nil, 0644);
+    KitStatus(@"trouble", [NSString stringWithFormat:@"%@: safe mode", VaidyaDay(KitNow())]);
+    KitLog(@"safe mode: %@", because);
+    VaidyaRespring(@"safe mode");
+    VaidyaWhenUp(12, ^{ VaidyaAlert(@"All tweaks are off", [NSString stringWithFormat:@"SpringBoard kept stopping. %@ Remove the tweak you suspect, then respring.", because], nil, nil); });
+}
+
+static void VaidyaBreak(void) {
+    double now = KitNow(), days = KitNumber(@"days", 3);
+    VaidyaTweak *last = nil;
+    for (VaidyaTweak *t in [gPick tweaks]) if (now - t.changed <= days * 86400) { last = t; break; }
+    if (!last) { VaidyaGoSafe([NSString stringWithFormat:@"No tweak was changed in the last %.0f days, so it is not clear which one it is.", days]); return; }
+    if (![gPick turnOff:last]) { VaidyaGoSafe([NSString stringWithFormat:@"%@ changed last but could not be turned off.", last.name]); return; }
+    KitLog(@"turned off %@ (%@), changed %@: %@", last.name, last.package.length ? last.package : @"loose file", VaidyaDay(last.changed), [last.libraries componentsJoinedByString:@", "]);
+    KitStatus(@"trouble", [NSString stringWithFormat:@"%@: %@", VaidyaDay(now), last.name]);
+    VaidyaSave();
+    VaidyaShow();
+    unlink(VaidyaSafeFile().fileSystemRepresentation);          // the other tweaks may load
+    VaidyaRespring(@"without it");
+    VaidyaWhenUp(12, ^{
+        VaidyaAlert([NSString stringWithFormat:@"%@ is off", last.name],
+                    [NSString stringWithFormat:@"SpringBoard stopped several times in a row right after it started. Vaidya turned off the tweak that changed last (%@). Its settings are kept. You can turn it on again in Settings.", VaidyaDay(last.changed)],
+                    @"Turn it back on", ^{
+            [gPick turnOn:last.libraries];
+            VaidyaShow();
+            VaidyaRespring([last.name stringByAppendingString:@" is wanted back"]);
+        });
+    });
+}
+
+#pragma mark - how it ended
+
+static BOOL VaidyaFresh(NSString *path, double since) {
+    struct stat st;
+    return stat(path.fileSystemRepresentation, &st) == 0 && (double)MAX(st.st_mtimespec.tv_sec, st.st_birthtimespec.tv_sec) >= since - 1;
+}
+
+// A report about this run: a crash or a hang, or a memory report that names SpringBoard as the one that was killed.
+static NSString *VaidyaReport(double since) {
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:VaidyaReports() error:nil]) {
+        NSString *path = [VaidyaReports() stringByAppendingPathComponent:name];
+        if ([name hasPrefix:@"SpringBoard-"] && VaidyaFresh(path, since)) return @"a crash report";
+        if (![name hasPrefix:@"JetsamEvent-"] || !VaidyaFresh(path, since)) continue;
+        @autoreleasepool {
+            NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+            NSRange line = [text rangeOfString:@"\n"];
+            if (line.location == NSNotFound) continue;
+            NSDictionary *d = [NSJSONSerialization JSONObjectWithData:[[text substringFromIndex:line.location] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+            NSArray *all = [d isKindOfClass:NSDictionary.class] ? d[@"processes"] : nil;
+            for (NSDictionary *p in [all isKindOfClass:NSArray.class] ? all : @[]) {
+                if ([p isKindOfClass:NSDictionary.class] && [p[@"name"] isEqual:@"SpringBoard"] && p[@"reason"]) return [NSString stringWithFormat:@"a memory report (%@)", p[@"reason"]];
+            }
+        }
+    }
+    return nil;
+}
+
+static void VaidyaJudge(VaidyaRun run, NSString *how) {
+    KitLog(@"SpringBoard lived %.0f s%@: %@", run.ended - run.started, run.safe ? @" in safe mode" : @"", how);
+    if (!KitBool(@"enabled", YES)) return;
+    VaidyaOrder order = vaidya_ended(&gState, run, (int)KitNumber(@"most", 3));
+    if (gState.bad) KitLog(@"bad starts in a row: %d", gState.bad);
+    VaidyaSave();
+    if (order == VaidyaTurnOff) VaidyaBreak();
+    else if (order == VaidyaSafeMode) VaidyaGoSafe(@"Turning off the tweak that changed last did not help.");
+}
+
+static void VaidyaEnded(uint32_t data) {
+    VaidyaRun run = { gStarted, KitNow(), VaidyaEndUnknown, gSafe };
+    int status = (int)(data & 0xffff), sig = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+    BOOL memory = (data & NOTE_EXIT_MEMORY) != 0;
+    switch (sig) {
+        case SIGILL: case SIGTRAP: case SIGABRT: case SIGFPE: case SIGBUS: case SIGSEGV: case SIGSYS:
+            run.end = VaidyaEndCrash;
+            VaidyaJudge(run, [NSString stringWithFormat:@"it crashed (signal %d)", sig]);
+            return;
+        case SIGKILL: {
+            if (memory) { run.end = VaidyaEndCrash; VaidyaJudge(run, @"it was killed for its memory"); return; }
+            if (KitTestMode()) { run.end = VaidyaEndCrash; VaidyaJudge(run, @"it was killed (counts because of the test marker)"); return; }
+            // the watchdog kills like that too, but leaves a report; someone who resprings by hand does not
+            KitAfter(5, ^{
+                NSString *report = VaidyaReport(run.started);
+                VaidyaRun r = run;
+                r.end = report ? VaidyaEndCrash : VaidyaEndUnknown;
+                VaidyaJudge(r, report ? [@"it was killed, there is " stringByAppendingString:report] : @"it was stopped, no report");
+            });
+            return;
+        }
+        default: VaidyaJudge(run, sig ? [NSString stringWithFormat:@"it was stopped (signal %d)", sig] : [NSString stringWithFormat:@"it ended (%d)", WEXITSTATUS(status)]);
+    }
+}
+
+static void VaidyaWatch(int looks) {
+    double started = 0;
+    pid_t pid = VaidyaFind(&started);
+    if (pid <= 0 || pid == gPid) { KitAfter(looks < 200 ? 0.3 : 3, ^{ VaidyaWatch(looks + 1); }); return; }
+    struct kevent ev;
+    EV_SET(&ev, (uintptr_t)pid, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT | NOTE_EXITSTATUS | NOTE_EXIT_DETAIL, 0, NULL);
+    gPid = pid;
+    gStarted = started;
+    gSafe = VaidyaThere(VaidyaSafeFile());
+    if (kevent(gQueue, &ev, 1, NULL, 0, NULL) != 0) {
+        if (errno != ESRCH) { KitLog(@"cannot watch SpringBoard: %s", strerror(errno)); KitStatus(@"state", @"Cannot watch"); }
+        KitAfter(errno == ESRCH ? 0.3 : 30, ^{ gPid = 0; VaidyaWatch(0); });
+        return;
+    }
+    KitLog(@"SpringBoard is %d%@", pid, gSafe ? @" (safe mode)" : @"");
+    KitAfter(MAX(0, VAIDYA_QUICK - (KitNow() - started)) + 1, ^{
+        if (gPid != pid || !vaidya_lives(&gState, gStarted, KitNow(), gSafe)) return;
+        KitLog(@"it is up for good");
+        VaidyaSave();
+    });
+}
+
+static void VaidyaServe(void) {
+    KitLog(@"Vaidya %@ (pid %d)", KIT_NSVERSION, getpid());
+    VaidyaLoad();
+    gQueue = kqueue();
+    dispatch_source_t events = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)gQueue, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(events, ^{
+        struct kevent ev;
+        struct timespec now = { 0, 0 };
+        while (kevent(gQueue, NULL, 0, &ev, 1, &now) == 1) {
+            if (ev.filter != EVFILT_PROC || (pid_t)ev.ident != gPid || !(ev.fflags & NOTE_EXIT)) continue;
+            uint32_t data = (uint32_t)ev.data | (ev.fflags & NOTE_EXIT_DETAIL_MASK);
+            VaidyaEnded(data);
+            VaidyaWatch(0);                                    // the next one
+        }
+        (void)events;
+    });
+    dispatch_resume(events);
+    KitListen(KIT_NOTE("prefs"), ^{ KitAfter(0.7, ^{ KitPrefsReload(); VaidyaShow(); }); });
+    KitListen(KIT_NOTE("look"), ^{
+        VaidyaShow();
+        VaidyaTweak *t = [gPick tweaks].firstObject;
+        KitStatus(@"newest", t ? [NSString stringWithFormat:@"%@ (%@)", t.name, VaidyaDay(t.changed)] : nil);
+    });
+    KitListen(KIT_NOTE("on"), ^{
+        NSArray *off = [gPick turnedOff];
+        if (!off.count || ![gPick turnOn:off]) return;
+        KitLog(@"turned on again: %@", [off componentsJoinedByString:@", "]);
+        VaidyaShow();
+        KitStatusFlush();
+        VaidyaRespring(@"turned on in Settings");
+    });
+    VaidyaShow();
+    VaidyaWatch(0);
+    CFRunLoopRun();
+}
+
+int main(int argc, char *argv[]) {
+    @autoreleasepool {
+        gPick = [[VaidyaPick alloc] initWithRoot:VaidyaRoot()];
+        NSString *what = argc > 1 ? @(argv[1]) : @"serve";
+        if ([what isEqualToString:@"serve"]) { VaidyaServe(); return 0; }
+        if ([what isEqualToString:@"list"]) {
+            for (VaidyaTweak *t in [gPick tweaks]) printf("%s  %-28s %-40s %s\n", VaidyaDay(t.changed).UTF8String, t.name.UTF8String, t.package.length ? t.package.UTF8String : "(loose file)", [t.libraries componentsJoinedByString:@" "].UTF8String);
+            for (NSString *lib in [gPick turnedOff]) printf("off: %s\n", lib.UTF8String);
+            return 0;
+        }
+        if (argc == 3 && ([what isEqualToString:@"off"] || [what isEqualToString:@"on"])) {
+            VaidyaTweak *t = [VaidyaTweak new];
+            t.libraries = @[ @(argv[2]) ];
+            BOOL ok = [what isEqualToString:@"off"] ? [gPick turnOff:t] : [gPick turnOn:t.libraries];
+            printf(ok ? "done, takes effect at the next respring\n" : "nothing changed\n");
+            return ok ? 0 : 1;
+        }
+        fprintf(stderr, "vaidyad [list | off <library> | on <library>]\n");
+        return 2;
+    }
+}
