@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$1" in
+remove) killall -9 appstored 2>/dev/null ;;
+purge) rm -rf /var/mobile/Library/Argala ;;
+esac
+exit 0

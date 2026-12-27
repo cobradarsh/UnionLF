@@ -27,6 +27,10 @@
 @interface KIT_CLASS(SettingsController) : PSListController
 @end
 
+// A package that keeps something elsewhere brings its own versions of these two.
+__attribute__((weak)) void KitSettingChanged(__unused NSString *key, __unused id value) {}
+__attribute__((weak)) NSDictionary *KitStatusLive(void) { return nil; }
+
 @implementation KIT_CLASS(SettingsController) {
     int _token;
     NSDictionary *_status;
@@ -61,11 +65,12 @@
     if (!key) return;
     CFPreferencesSetAppValue(key, (__bridge CFPropertyListRef)value, domain);
     CFPreferencesAppSynchronize(domain);
+    KitSettingChanged((__bridge NSString *)key, value);
     notify_post(KIT_NOTE("prefs"));
 }
 
 - (void)kitRefresh {
-    _status = [NSDictionary dictionaryWithContentsOfFile:KitDataFile(@"status.plist")];
+    _status = KitStatusLive() ?: [NSDictionary dictionaryWithContentsOfFile:KitDataFile(@"status.plist")];
     for (PSSpecifier *s in [self specifiers]) if ([s propertyForKey:@"kitStatus"]) [self reloadSpecifier:s animated:NO];
 }
 

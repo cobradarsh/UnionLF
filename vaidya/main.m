@@ -10,17 +10,13 @@
 #import "../kit/Kit.h"
 #import "VaidyaLogic.h"
 #import "VaidyaPick.h"
+#import <dlfcn.h>
 #import <signal.h>
 #import <sys/event.h>
 #import <sys/stat.h>
 #import <sys/sysctl.h>
 #import <sys/wait.h>
 #import <unistd.h>
-
-typedef struct __CFUserNotification *CFUserNotificationRef;
-extern CFUserNotificationRef CFUserNotificationCreate(CFAllocatorRef allocator, CFTimeInterval timeout, CFOptionFlags flags, SInt32 *error, CFDictionaryRef dictionary);
-extern SInt32 CFUserNotificationReceiveResponse(CFUserNotificationRef alert, CFTimeInterval timeout, CFOptionFlags *response);
-extern const CFStringRef kCFUserNotificationAlertHeaderKey, kCFUserNotificationAlertMessageKey, kCFUserNotificationDefaultButtonTitleKey, kCFUserNotificationAlternateButtonTitleKey;
 
 static VaidyaState gState;
 static VaidyaPick *gPick;
@@ -88,17 +84,20 @@ static void VaidyaRespring(NSString *why) {
     if (gPid > 0) kill(gPid, SIGTERM);
 }
 
+// The kind of alert that system services show. iOS has the functions, but its SDK marks them as not for apps: looked up by name.
 static void VaidyaAlert(NSString *header, NSString *text, NSString *other, dispatch_block_t otherChosen) {
     if (KitTestDir()) { KitLog(@"alert: %@: %@ [%@]", header, text, other); return; }
+    CFTypeRef (*create)(CFAllocatorRef, CFTimeInterval, CFOptionFlags, SInt32 *, CFDictionaryRef) = (CFTypeRef (*)(CFAllocatorRef, CFTimeInterval, CFOptionFlags, SInt32 *, CFDictionaryRef))dlsym(RTLD_DEFAULT, "CFUserNotificationCreate");
+    SInt32 (*answerOf)(CFTypeRef, CFTimeInterval, CFOptionFlags *) = (SInt32 (*)(CFTypeRef, CFTimeInterval, CFOptionFlags *))dlsym(RTLD_DEFAULT, "CFUserNotificationReceiveResponse");
+    if (!create || !answerOf) { KitLog(@"no alerts here"); return; }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSMutableDictionary *d = [@{ (__bridge id)kCFUserNotificationAlertHeaderKey: header, (__bridge id)kCFUserNotificationAlertMessageKey: text,
-                                     (__bridge id)kCFUserNotificationDefaultButtonTitleKey: other ? @"Keep it off" : @"OK" } mutableCopy];
-        if (other) d[(__bridge id)kCFUserNotificationAlternateButtonTitleKey] = other;
+        NSMutableDictionary *d = [@{ @"AlertHeader": header, @"AlertMessage": text, @"DefaultButtonTitle": other ? @"Keep it off" : @"OK" } mutableCopy];
+        if (other) d[@"AlternateButtonTitle"] = other;
         SInt32 error = 0;
-        CFUserNotificationRef alert = CFUserNotificationCreate(NULL, 0, 0, &error, (__bridge CFDictionaryRef)d);
+        CFTypeRef alert = create(NULL, 0, 0, &error, (__bridge CFDictionaryRef)d);
         if (!alert) { KitLog(@"the alert could not be shown (%d)", (int)error); return; }
         CFOptionFlags answer = 0;
-        SInt32 got = CFUserNotificationReceiveResponse(alert, 0, &answer);
+        SInt32 got = answerOf(alert, 0, &answer);
         CFRelease(alert);
         KitLog(@"alert answered: %d, %lu", (int)got, (unsigned long)answer);
         if (got == 0 && (answer & 3) == 1 && otherChosen) dispatch_async(dispatch_get_main_queue(), otherChosen);
@@ -261,6 +260,7 @@ static void VaidyaServe(void) {
         KitStatusFlush();
         VaidyaRespring(@"turned on in Settings");
     });
+    KitListen(KIT_NOTE("alert"), ^{ if (KitTestMode()) VaidyaAlert(@"Test Tweak is off", @"This is a test of Vaidya's alert. Nothing was turned off.", @"Turn it back on", ^{ KitLog(@"test alert: wanted back"); }); });
     VaidyaShow();
     VaidyaWatch(0);
     CFRunLoopRun();

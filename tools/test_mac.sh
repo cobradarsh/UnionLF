@@ -19,6 +19,12 @@ fi
 if [ -f vaidya/control ]; then
     run "Vaidya: loops" bash tests/test_vaidya.sh "$T"
 fi
+if [ -f argala/control ]; then
+    clang "${WARN[@]}" "${OBJC[@]}" -dynamiclib -DKIT_NAME=Argala -DKIT_ID=argala -o "$T/Argala.dylib" argala/Tweak.m argala/ArgalaLocks.m kit/Kit.m
+    clang "${WARN[@]}" "${OBJC[@]}" -DKIT_NAME=Argala -DKIT_ID=argala -o "$T/argala" tests/test_argala.m argala/ArgalaLocks.m kit/Kit.m
+    mkdir -p "$T/a"
+    run "Argala: what Update All may update" env SAPTA_DIR="$T/a" "$T/argala" "$T/Argala.dylib"
+fi
 if [ -f dwarpal/control ]; then
     clang "${WARN[@]}" "${OBJC[@]}" -DKIT_NAME=Dwarpal -DKIT_ID=dwarpal -o "$T/dwarpal" tests/test_dwarpal.m dwarpal/DwarpalGate.m kit/Kit.m
     run "Dwarpal: who may ring" env SAPTA_DIR="$T/d" "$T/dwarpal"

@@ -21,7 +21,7 @@ make_root() {                                              # three packages and 
         IFS=: read -r lib pkg bundle ago <<< "$p"
         echo x > "$TI/$lib.dylib"; filter "$bundle" > "$TI/$lib.plist"
         printf '/.\n/Library/MobileSubstrate/DynamicLibraries\n/Library/MobileSubstrate/DynamicLibraries/%s.dylib\n' "$lib" > "$R/var/lib/dpkg/info/$pkg.list"
-        touch -t "$(date -v-"${ago}"S +%Y%m%d%H%M.%S)" "$R/var/lib/dpkg/info/$pkg.list"
+        touch -t "$(date -v-"${ago}"S +%Y%m%d%H%M.%S)" "$R/var/lib/dpkg/info/$pkg.list" "$TI/$lib.dylib" "$TI/$lib.plist"
         printf 'Package: %s\nName: %s Tweak\nVersion: 1\n\n' "$pkg" "$lib" >> "$R/var/lib/dpkg/status"
     done
 }
@@ -67,7 +67,7 @@ sudo cat "$SAPTA_DIR/Vaidya.log" | tee "test-logs/vaidya-safe.log"
 export SAPTA_DIR=$T/hand SAPTA_PROCESS=FakeBoard
 make_root; touch "$SAPTA_DIR/go"
 sudo --preserve-env=SAPTA_DIR,SAPTA_PROCESS "$T/vaidyad" & sleep 1
-board live
+board live 2>/dev/null
 for _ in 1 2 3 4 5; do sleep 1.2; pkill -9 -x FakeBoard; done
 sleep 7
 check "five resprings by hand: nothing is turned off" "[ -e '$TI/Bad.dylib' ] && [ ! -e '$R/var/mobile/.eksafemode' ]"

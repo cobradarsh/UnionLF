@@ -1,0 +1,14 @@
+[
+ {"group": "A number that is not in your contacts and that you had no calls with does not ring. The call screen still shows it, and it is in Recents as usual. WhatsApp and FaceTime calls are left alone."},
+ {"switch": "Dwarpal", "key": "enabled", "default": true},
+ {"status": "Gate", "key": "state"},
+ {"status": "Last silenced", "key": "last", "none": "None"},
+ {"head": "When they may ring", "group": "Notifications about a running order or ride open the gate, adverts of the same apps do not. When a parcel is out for delivery it stays open until 21:00."},
+ {"switch": "After a delivery or cab notification", "key": "deliveries", "default": true},
+ {"list": "For", "key": "minutes", "default": 60, "values": {"30 minutes": 30, "1 hour": 60, "90 minutes": 90, "2 hours": 120, "3 hours": 180}},
+ {"switch": "On the second call in 3 minutes", "key": "twice", "default": true},
+ {"switch": "When the number is hidden", "key": "hidden", "default": false},
+ {"group": "For a call you are waiting for."},
+ {"button": "Open for an hour", "post": "open"},
+ {"button": "Close now", "post": "close"}
+]

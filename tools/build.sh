@@ -19,7 +19,7 @@ cc() {                                                    # cc <archs> <output> 
         while [ $# -gt 0 ]; do
             case "$1" in
                 *.m|*.c) files+=("$1") ;;
-                -framework|-install_name) shift ;;
+                -framework|-weak_framework|-install_name) shift ;;
                 -dynamiclib|-l*) ;;
                 *) rest+=("$1") ;;
             esac
@@ -80,7 +80,7 @@ fi
 
 if have dwarpal; then
     library Dwarpal $(kit Dwarpal dwarpal) kit/Kit.m kit/KitPill.m kit/KitNotes.m dwarpal/Tweak.m dwarpal/DwarpalGate.m \
-        -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics
+        -framework Foundation -weak_framework Contacts -framework UIKit -framework QuartzCore -framework CoreGraphics
     sign Dwarpal.dylib
     page Dwarpal dwarpal; sign DwarpalSettings
 fi

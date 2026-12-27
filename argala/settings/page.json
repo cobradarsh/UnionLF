@@ -1,0 +1,7 @@
+[
+ {"group": "Locked apps are left out when you press Update All in the App Store and when it updates apps by itself. The Update button of a single app works as before."},
+ {"switch": "Argala", "key": "enabled", "default": true},
+ {"page": "Locked Apps", "class": "ArgalaAppsController"},
+ {"status": "Locked", "key": "locked"},
+ {"status": "App Store service", "key": "service"}
+]

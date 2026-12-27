@@ -1,0 +1,5 @@
+#!/bin/sh
+[ "$1" = configure ] || [ "$1" = triggered ] || exit 0
+mkdir -p /var/mobile/Library/Argala && chown mobile:mobile /var/mobile/Library/Argala && chmod 755 /var/mobile/Library/Argala
+killall -9 appstored 2>/dev/null      # it starts again by itself, with Argala
+exit 0
