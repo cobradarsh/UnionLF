@@ -1,0 +1,83 @@
+/*  Helper.m — goes into the simulator's SpringBoard next to the tweaks, for tools/sim_test.py. It is in no package.
+
+      allow <bundle id>     that app may notify, with banners
+      lock | unlock         the Lock Screen
+      cover on|off          Notification Centre
+      home                  the Home Screen
+      has <Class> <selector>   is it there, and with which types                                                    */
+
+#import "../kit/Kit.h"
+#import <UIKit/UIKit.h>
+#import <dlfcn.h>
+
+@protocol HelperGateway <NSObject>                             // BulletinBoard's settings
+- (instancetype)initWithQueue:(dispatch_queue_t)queue;
+- (void)getSectionInfoForSectionID:(NSString *)sectionID withCompletion:(void (^)(id info))completion;
+- (void)setSectionInfo:(id)info forSectionID:(NSString *)sectionID;
+@end
+
+static void HelperSet(id target, NSString *sel, long long value) {
+    SEL s = NSSelectorFromString(sel);
+    if (KitShape(target, s, "v", 1)) ((void (*)(id, SEL, long long))objc_msgSend)(target, s, value);
+}
+
+static void HelperAllow(NSString *bid) {
+    static id<HelperGateway> gate;
+    if (!gate) gate = [(id<HelperGateway>)[NSClassFromString(@"BBSettingsGateway") alloc] initWithQueue:dispatch_get_main_queue()];
+    [gate getSectionInfoForSectionID:bid withCompletion:^(id info) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!info) { KitLog(@"allow %@: it has not asked yet", bid); return; }
+            HelperSet(info, @"setAuthorizationStatus:", 2);
+            HelperSet(info, @"setAllowsNotifications:", YES);
+            HelperSet(info, @"setAlertType:", 1);
+            HelperSet(info, @"setLockScreenSetting:", 2);
+            HelperSet(info, @"setNotificationCenterSetting:", 2);
+            [gate setSectionInfo:info forSectionID:bid];
+            KitLog(@"allowed %@: %lld", bid, KitIntMsg(info, @"authorizationStatus", -1));
+        });
+    }];
+}
+
+static void HelperLock(BOOL on) {
+    id m = KitMsg(NSClassFromString(@"SBLockScreenManager"), @"sharedInstance");
+    SEL lock = NSSelectorFromString(@"lockUIFromSource:withOptions:"), open = NSSelectorFromString(@"unlockUIFromSource:withOptions:");
+    if (on && KitShape(m, lock, "vB", 2)) ((void (*)(id, SEL, int, id))objc_msgSend)(m, lock, 1, nil);
+    else if (!on && KitShape(m, open, "vB", 2)) ((void (*)(id, SEL, int, id))objc_msgSend)(m, open, 17, @{ @"SBUIUnlockOptionsTurnOnScreenFirstKey": @YES, @"SBUIUnlockOptionsStartFadeInAnimation": @NO });
+    else KitLog(@"no way to %@", on ? @"lock" : @"unlock");
+    KitAfter(1.5, ^{ KitLog(@"%@: %d", on ? @"lock" : @"unlock", KitLocked()); });
+}
+
+static double HelperCommand(NSArray<NSString *> *w) {
+    NSString *what = w[0], *a = w.count > 1 ? w[1] : @"", *b = w.count > 2 ? w[2] : @"";
+    if ([what isEqualToString:@"allow"]) { HelperAllow(a); return 1; }
+    if ([what isEqualToString:@"lock"] || [what isEqualToString:@"unlock"]) { HelperLock([what isEqualToString:@"lock"]); return 2.5; }
+    if ([what isEqualToString:@"cover"]) {
+        id m = KitMsg(NSClassFromString(@"SBCoverSheetPresentationManager"), @"sharedInstance");
+        SEL s = NSSelectorFromString(@"setCoverSheetPresented:animated:withCompletion:");
+        if (KitShape(m, s, "v", 3)) ((void (*)(id, SEL, BOOL, BOOL, id))objc_msgSend)(m, s, [a isEqualToString:@"on"], YES, nil);
+        return 1.5;
+    }
+    if ([what isEqualToString:@"home"]) {
+        SEL s = NSSelectorFromString(@"_simulateHomeButtonPressWithCompletion:");
+        if (KitShape(UIApplication.sharedApplication, s, "v", 1)) ((void (*)(id, SEL, id))objc_msgSend)(UIApplication.sharedApplication, s, nil);
+        return 1.5;
+    }
+    if ([what isEqualToString:@"has"]) {
+        Class c = NSClassFromString(a);
+        Method m = class_getInstanceMethod(c, NSSelectorFromString(b));
+        BOOL onClass = !m && (m = class_getClassMethod(c, NSSelectorFromString(b)));
+        KitLog(@"has %@ %@: %@%s", a, b, !c ? @"no such class" : !m ? @"no" : onClass ? @"on the class, " : @"yes, ", m ? method_getTypeEncoding(m) : "");
+        return 0.05;
+    }
+    KitLog(@"unknown command %@", what);
+    return 0;
+}
+
+__attribute__((constructor)) static void HelperInit(void) {
+    @autoreleasepool {
+        KitStart(^{
+            for (NSString *f in @[ @"BulletinBoard", @"TelephonyUtilities", @"IMCore", @"PersistentConnection" ]) dlopen([NSString stringWithFormat:@"/System/Library/PrivateFrameworks/%@.framework/%@", f, f].UTF8String, RTLD_LAZY);
+            KitCommands(^double(NSArray<NSString *> *words, __unused NSString *line) { return HelperCommand(words); });
+        });
+    }
+}

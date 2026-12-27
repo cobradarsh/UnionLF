@@ -53,3 +53,46 @@ jobs:
             packages/*.deb
             test-logs/*
           if-no-files-found: warn
+
+  # The PC's half of Setu, compiled with the compiler that every Windows has.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: powershell
+        run: .\setu\pc\build.ps1 out
+      - name: Test against a made-up phone
+        shell: powershell
+        run: |
+          python -m pip -q install cryptography
+          python tests\test_setu_pc.py out\Setu.exe "$env:RUNNER_TEMP\setu-test"
+
+  # SpringBoard, the Smriti app, Setu's service and the Settings pages in a simulated iPhone.
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get iOS 16.4
+        continue-on-error: true
+        timeout-minutes: 40
+        run: xcrun simctl list runtimes | grep "iOS 16\.4" || xcodebuild -downloadPlatform iOS -buildVersion 16.4 | tail -3
+      - name: Test
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
+          "$RUNNER_TEMP/venv/bin/python" tools/sim_test.py sim-out 16.4
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: simulator-${{ matrix.runner }}
+          path: |
+            sim-out/*.jpg
+            sim-out/*.txt
+            sim-out/*.ips
+          if-no-files-found: warn
