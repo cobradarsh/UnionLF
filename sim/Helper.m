@@ -9,6 +9,9 @@
 #import "../kit/Kit.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
+#import <fcntl.h>
+#import <sys/time.h>
+#import <unistd.h>
 
 @protocol HelperGateway <NSObject>                             // BulletinBoard's settings
 - (instancetype)initWithQueue:(dispatch_queue_t)queue;
@@ -84,6 +87,14 @@ static double HelperCommand(NSArray<NSString *> *w) {
     return 0;
 }
 
+// The test's watchman looks at how old this file is.
+static void HelperBeat(void) {
+    int fd = open([KitLogDir() stringByAppendingPathComponent:@"heartbeat"].fileSystemRepresentation, O_WRONLY | O_CREAT, 0644);
+    if (fd < 0) return;
+    futimes(fd, NULL);
+    close(fd);
+}
+
 // Knocks at the main thread ten times a second and notes the longest wait: a tweak that makes SpringBoard wait shows here.
 static void HelperKnock(void) {
     static dispatch_source_t timer;
@@ -91,7 +102,11 @@ static void HelperKnock(void) {
     dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 10, NSEC_PER_MSEC);
     dispatch_source_set_event_handler(timer, ^{
         double knocked = KitNow();
-        dispatch_async(dispatch_get_main_queue(), ^{ gLongest = MAX(gLongest, KitNow() - knocked); });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            static int knocks;
+            gLongest = MAX(gLongest, KitNow() - knocked);
+            if (knocks++ % 10 == 0) HelperBeat();
+        });
     });
     dispatch_resume(timer);
 }

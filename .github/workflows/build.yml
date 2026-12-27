@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   syntax:
+    if: ${{ !contains(github.event.head_commit.message, '[stand]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -24,6 +25,7 @@ jobs:
         run: bash tools/build.sh "$RUNNER_TEMP/sdk/iPhoneOS16.5.sdk" /tmp/none syntax
 
   build:
+    if: ${{ !contains(github.event.head_commit.message, '[stand]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -57,6 +59,7 @@ jobs:
 
   # The PC's half of Setu, compiled with the compiler that every Windows has.
   windows:
+    if: ${{ !contains(github.event.head_commit.message, '[stand]') }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -87,7 +90,7 @@ jobs:
       - name: Test
         run: |
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install cryptography
-          "$RUNNER_TEMP/venv/bin/python" tools/sim_test.py sim-out 16.4
+          "$RUNNER_TEMP/venv/bin/python" tools/sim_test.py sim-out 16.4 ${{ contains(github.event.head_commit.message, '[stand]') && '--stand' || '' }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
