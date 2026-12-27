@@ -42,15 +42,23 @@ static void HelperLock(BOOL on) {
     id m = KitMsg(NSClassFromString(@"SBLockScreenManager"), @"sharedInstance");
     SEL lock = NSSelectorFromString(@"lockUIFromSource:withOptions:"), open = NSSelectorFromString(@"unlockUIFromSource:withOptions:");
     if (on && KitShape(m, lock, "vB", 2)) ((void (*)(id, SEL, int, id))objc_msgSend)(m, lock, 1, nil);
-    else if (!on && KitShape(m, open, "vB", 2)) ((void (*)(id, SEL, int, id))objc_msgSend)(m, open, 17, @{ @"SBUIUnlockOptionsTurnOnScreenFirstKey": @YES, @"SBUIUnlockOptionsStartFadeInAnimation": @NO });
-    else KitLog(@"no way to %@", on ? @"lock" : @"unlock");
-    KitAfter(1.5, ^{ KitLog(@"%@: %d", on ? @"lock" : @"unlock", KitLocked()); });
+    else if (!on && KitShape(m, open, "vB", 2)) {                          // the screen on, then what a swipe up asks for
+        ((void (*)(id, SEL, int, id))objc_msgSend)(m, open, 17, @{ @"SBUIUnlockOptionsTurnOnScreenFirstKey": @YES, @"SBUIUnlockOptionsStartFadeInAnimation": @NO });
+        KitAfter(0.8, ^{ KitMsg(m, @"lockScreenViewControllerRequestsUnlock"); });
+        KitAfter(2, ^{
+            SEL finish = NSSelectorFromString(@"_finishUIUnlockFromSource:withOptions:");
+            if (!KitLocked() || !KitShape(m, finish, "vB", 2)) return;
+            KitLog(@"asking did not unlock, doing it");
+            ((void (*)(id, SEL, int, id))objc_msgSend)(m, finish, 24, nil);
+        });
+    } else KitLog(@"no way to %@", on ? @"lock" : @"unlock");
+    KitAfter(on ? 1.5 : 3.5, ^{ KitLog(@"%@: %d", on ? @"lock" : @"unlock", KitLocked()); });
 }
 
 static double HelperCommand(NSArray<NSString *> *w) {
     NSString *what = w[0], *a = w.count > 1 ? w[1] : @"", *b = w.count > 2 ? w[2] : @"";
     if ([what isEqualToString:@"allow"]) { HelperAllow(a); return 1; }
-    if ([what isEqualToString:@"lock"] || [what isEqualToString:@"unlock"]) { HelperLock([what isEqualToString:@"lock"]); return 2.5; }
+    if ([what isEqualToString:@"lock"] || [what isEqualToString:@"unlock"]) { HelperLock([what isEqualToString:@"lock"]); return [what isEqualToString:@"lock"] ? 2.5 : 4.5; }
     if ([what isEqualToString:@"cover"]) {
         id m = KitMsg(NSClassFromString(@"SBCoverSheetPresentationManager"), @"sharedInstance");
         SEL s = NSSelectorFromString(@"setCoverSheetPresented:animated:withCompletion:");

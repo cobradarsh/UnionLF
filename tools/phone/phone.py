@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Installs the packages on the phone and tests them there, one at a time (the phone is on the cable: ssh iphone-root).
+
+  phone.py before                  is everything there, did the phone panic lately, what does the battery do
+  phone.py install <name>          copies and installs a package, resprings if it needs that, looks for crashes
+  phone.py test <name>             the checks that need no eyes; what to look at yourself is printed at the end
+  phone.py remove <name>           takes a package off again
+  phone.py after                   test files away, the last look
+
+names: prana mudra vaidya argala dwarpal setu. The packages are looked for in deb_out/sapta next to this project.
+Nothing here prints the phone's list of apps, the content of notifications or the clipboard.
+"""
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+DEBS = ROOT.parent / 'deb_out' / 'sapta'
+LOGS, REPORTS = '/rootfs/var/mobile/Library/Logs', '/rootfs/var/mobile/Library/Logs/CrashReporter'
+BOARD = ('mudra', 'dwarpal')                       # these live in SpringBoard
+sys.stdout.reconfigure(encoding='utf-8')
+failed = []
+
+
+def phone(command, data=None, seconds=60, ok=False, who='iphone-root'):
+    r = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', who, command], input=data, capture_output=True, timeout=seconds)
+    out = r.stdout.decode('utf-8', 'replace').strip()
+    if r.returncode and not ok:
+        sys.exit('the phone said no to: %s\n%s\n%s' % (command, out, r.stderr.decode('utf-8', 'replace').strip()))
+    return out
+
+
+def check(what, ok, more=''):
+    print(('PASS  ' if ok else 'FAIL  ') + what + ('' if ok or not more else '   (%s)' % (more,)), flush=True)
+    if not ok:
+        failed.append(what)
+    return ok
+
+
+def until(test, seconds=20, step=0.7):
+    end = time.time() + seconds
+    while True:
+        v = test()
+        if v or time.time() > end:
+            return v
+        time.sleep(step)
+
+
+def helpers():
+    """the two test programs in /tmp"""
+    for f in ('tell', 'LoopTest.dylib'):
+        phone('cat > /tmp/%s && chmod 755 /tmp/%s' % (f, f), (DEBS / 'phone' / f).read_bytes())
+
+
+def tell(*a, who='iphone-root'):
+    return phone('/tmp/tell ' + ' '.join("'%s'" % x.replace("'", "'\\''") for x in map(str, a)), who=who)
+
+
+def board():
+    """SpringBoard's process id, and for how long it has been running"""
+    pid, up = tell('pid', 'SpringBoard').split()
+    return int(pid), int(up)
+
+
+def log(name, start=0):
+    text = phone('cat %s/%s.log 2>/dev/null' % (LOGS, name.capitalize()), ok=True)
+    return text[start:]
+
+
+def wait_log(name, word, start, seconds=20):
+    return until(lambda: word in log(name, start), seconds)
+
+
+def crashes(minutes=3):
+    """crash reports of these minutes about SpringBoard or one of these programs"""
+    out = phone("find %s -maxdepth 1 -type f -mmin -%d 2>/dev/null | sed 's#.*/##'" % (REPORTS, minutes), ok=True)
+    return [f for f in out.splitlines() if re.match(r'SpringBoard|panic|pranad|vaidyad|setud|appstored|Smriti|ExcResource_SpringBoard', f)]
+
+
+def respring():
+    old, _ = board()
+    phone('sbreload', ok=True, seconds=90)
+    new = until(lambda: (lambda b: b if b[0] and b[0] != old else None)(board()), 60)
+    check('SpringBoard is new', new, old)
+    return new
+
+
+def commands(name, *lines, seconds=40):
+    start, word = len(log(name)), 'm%d' % int(time.time() * 10 % 1e8)
+    f = '%s/%s_cmd' % (LOGS, name)
+    phone('cat > %s.tmp && chown mobile:mobile %s.tmp && mv %s.tmp %s.txt' % (f, f, f, f), ('\n'.join(lines + ('mark ' + word,)) + '\n').encode())
+    if not wait_log(name, 'mark: ' + word, start, seconds):
+        check('%s carries out: %s' % (name, ', '.join(lines)), False)
+    return log(name, start)
+
+
+def pref(domain, key, value):
+    tell('pref', 'com.adarsh.' + domain, key, value, who='iphone')
+    tell('post', 'com.adarsh.%s/prefs' % domain)
+
+
+# ---------------------------------------------------------------- steps
+def before():
+    print(phone('uname -m; date; sysctl -n kern.boottime | sed "s/.*} //"; df -h /rootfs/var | tail -1 | awk \'{print $4 " free"}\''))
+    helpers()
+    pid, up = board()
+    print('SpringBoard %d has been up for %.1f h' % (pid, up / 3600))
+    print('panics:', phone("ls -t %s | grep -i '^panic-full' | head -4 | tr '\\n' ' '" % REPORTS, ok=True) or 'none')
+    have = phone("dpkg-query -W -f='${Package} ${Version}\\n' 2>/dev/null | grep -E '^com\\.adarsh\\.(prana|mudra|vaidya|argala|dwarpal|setu) '", ok=True)
+    print('already there:', have or 'none of the six')
+    for f in ('preferenceloader', 'ellekit'):
+        print(phone("dpkg-query -W -f='${Package} ${Version}' %s" % f, ok=True) or f + ' not found under that name')
+
+
+def install(name):
+    helpers()
+    deb = sorted(DEBS.glob('com.adarsh.%s_*.deb' % name))[-1]
+    if name in BOARD:
+        phone('touch {0}/{1}_test && chown mobile:mobile {0}/{1}_test'.format(LOGS, name))
+    phone('cat > /tmp/%s.deb' % name, deb.read_bytes())
+    print(phone('dpkg -i /tmp/%s.deb 2>&1; rc=$?; rm -f /tmp/%s.deb; exit $rc' % (name, name), seconds=120))
+    check('installed: ' + deb.name, 'install ok installed' in phone('dpkg -s com.adarsh.%s | grep Status' % name))
+    odd = phone('dpkg --verify com.adarsh.%s' % name, ok=True)
+    check('its files are whole', not odd, odd)
+    if name in BOARD:
+        start = len(log(name))
+        respring()
+        check('it started in SpringBoard', wait_log(name, 'notifications: watching', start, 45), log(name, start)[-500:])
+    else:
+        time.sleep(4)
+    check('no crash', not crashes(2), crashes(2))
+    print(log(name)[-700:])
+
+
+def test_prana():
+    read = lambda: phone('/usr/libexec/pranad read')
+    print(read())
+    level = int(re.search(r'level (\d+)', read()).group(1))
+    check('the service runs', int(tell('pid', 'pranad').split()[0]))
+    if 'plugged 1' not in read():
+        print('not plugged in: nothing to test')
+        return
+    if level < 97:
+        pref('prana', 'limit', '100')                       # the service keeps out of it
+        time.sleep(3)
+        print(phone('/usr/libexec/pranad try 150', seconds=200))
+        limit = max(60, level - 5)
+        start = len(log('prana'))
+        pref('prana', 'limit', limit)
+        check('a limit below %d %%: it pauses' % level, wait_log('prana', 'limit reached, rest', start, 20), log('prana', start))
+        rest = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) < 60, 150, 8)
+        check('and the battery rests', rest, read())
+        start = len(log('prana'))
+        pref('prana', 'limit', '100')
+        check('no limit: it charges again', wait_log('prana', 'charge', start, 20), log('prana', start))
+        until(lambda: 'charging 1' in read(), 60, 5)
+    print(read())
+    pref('prana', 'limit', 'null')
+    time.sleep(3)
+    print(phone('cat /var/mobile/Library/Prana/status.plist | grep -A1 key', ok=True))
+    print(log('prana')[-900:])
+    print('LOOK: Settings > Prana shows the state, the level and the temperature.')
+
+
+def test_mudra():
+    said = commands('mudra', 'locked', 'note com.apple.mobilemail | Bank | 482913 is your OTP for login', 'wait 1.5')
+    if 'locked: 1' in said:
+        print('the phone is locked: unlock it and run this again')
+        return
+    check('a code is found and shown', 'a code of 6 characters' in said and 'pill shown' in said, said)
+    said = commands('mudra', 'tap', 'wait 1')
+    check('a tap copies it', 'copied' in said and tell('copied', '482913') == 'yes', said)
+    ok = wait_log('mudra', 'keyboard bar: ', 0, 12)
+    print([l[24:] for l in log('mudra').splitlines() if 'keyboard bar' in l][-1:] if ok else 'no word about the keyboard')
+    commands('mudra', 'note com.apple.mobilemail | Shop | Your order no. 482913 has shipped', 'flush', 'wait 1')
+    kept = phone('cat /var/mobile/Library/Mudra/status.plist', ok=True)
+    check('the history has entries', re.search(r'<key>kept</key>\s*<string>[1-9]', kept), kept[-300:])
+    check('Smriti is on the Home Screen', 'smriti' in phone('uicache -l 2>/dev/null | grep -i smriti', ok=True).lower())
+    print('LOOK: the pill under the top of the screen; Smriti opens and lists both; a login code by SMS, mail or WhatsApp shows up above the keyboard.')
+
+
+def test_vaidya():
+    print(phone("/usr/libexec/vaidyad list | head -3 | sed -E 's/^(.{44}).*/\\1/'"))
+    check('the service runs', int(tell('pid', 'vaidyad').split()[0]))
+    check('it watches SpringBoard', 'SpringBoard is %d' % board()[0] in log('vaidya'), log('vaidya')[-300:])
+    print('now the made-up loop: the phone resprings up to five times, about a minute')
+    lib = '/usr/lib/TweakInject/LoopTest'
+    if phone('ls -d /usr/lib/TweakInject 2>/dev/null', ok=True) == '':
+        lib = '/Library/MobileSubstrate/DynamicLibraries/LoopTest'
+    phone('touch %s/vaidya_test && chown mobile:mobile %s/vaidya_test && launchctl unload /Library/LaunchDaemons/com.adarsh.vaidya.plist; launchctl load /Library/LaunchDaemons/com.adarsh.vaidya.plist' % (LOGS, LOGS), ok=True)
+    time.sleep(3)
+    start = len(log('vaidya'))
+    try:
+        phone("cat > %s.plist" % lib, b'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Filter</key><dict><key>Bundles</key><array><string>com.apple.springboard</string></array></dict></dict></plist>\n')
+        phone('cp /tmp/LoopTest.dylib %s.dylib && chmod 755 %s.dylib && printf 4 > %s/looptest_left && chown mobile:mobile %s/looptest_left' % (lib, lib, LOGS, LOGS))
+        phone('sbreload', ok=True, seconds=90)
+        ok = until(lambda: 'turned off LoopTest' in log('vaidya', start), 120, 3)
+        print(log('vaidya', start))
+        check('it turned off the tweak that changed last', ok)
+        left = phone('cat %s/looptest_left' % LOGS, ok=True)
+        check('after three bad starts, not later', left == '1', left)
+        pid = until(lambda: (lambda b: b[0] if b[1] > 20 else 0)(board()), 60, 3)
+        check('SpringBoard stays up', pid)
+        print('LOOK: an alert "LoopTest is off" is on the phone. Press "Keep it off" (it waits 90 seconds).', flush=True)
+        check('the alert was answered', wait_log('vaidya', 'alert answered: 0, ', start, 90), log('vaidya', start)[-200:])
+    finally:
+        phone('rm -f %s.dylib %s.plist %s.dylib.vaidya %s.plist.vaidya %s/looptest_left %s/vaidya_test' % (lib, lib, lib, lib, LOGS, LOGS), ok=True)
+        # its memory of the test goes too, or Settings would name LoopTest as the last trouble
+        phone('launchctl unload /Library/LaunchDaemons/com.adarsh.vaidya.plist; rm -f /var/mobile/Library/Vaidya/loop /var/mobile/Library/Vaidya/status.plist; launchctl load /Library/LaunchDaemons/com.adarsh.vaidya.plist', ok=True)
+    print('left behind:', phone('ls %s* 2>/dev/null' % lib, ok=True) or 'nothing')
+
+
+def test_argala():
+    state = lambda: int(tell('state', 'com.adarsh.argala/service') or '0', 16)
+    if not until(lambda: int(tell('pid', 'appstored').split()[0]), 5):
+        print('LOOK: the App Store service sleeps, open the App Store once', flush=True)
+        until(lambda: int(tell('pid', 'appstored').split()[0]), 90, 3)
+    check('Argala is in the App Store service', until(lambda: state() >> 63, 30, 2), hex(state()))
+    folder = '/var/mobile/Library/Argala'
+
+    def dry():                                      # as if Update All was pressed, on a stand-in: nothing is updated
+        tell('post', 'com.adarsh.argala/look')
+        time.sleep(3)
+        return state() >> 32 & 0x7fffffff, state() & 0xffffffff
+    was = dry()
+    print('Update All may update %d apps, not %d' % was)
+    file = folder + '/lock-net.whatsapp.WhatsApp'
+    if phone('ls %s 2>/dev/null' % file, ok=True):
+        print('WhatsApp is locked already')
+        return
+    phone('touch %s && chown mobile:mobile %s' % (file, file))
+    now = dry()
+    phone('rm -f ' + file)
+    check('with WhatsApp locked: one more that it may not', now == (was[0] - 1, was[1] + 1), (was, now))
+    check('unlocked again: as before', dry() == was)
+    print('LOOK: Settings > Argala > Locked Apps lists the apps; lock one that has an update waiting and look at the App Store.')
+
+
+def test_dwarpal():
+    said = commands('dwarpal', 'close', 'call +911140000001 unknown', 'call +911140000002 known', 'call +911140000001 unknown')
+    print(said)
+    check('unknown: silent; known: rings; twice in three minutes: rings', re.findall(r'made-up call: (\w+)', said) == ['silent', 'rings', 'rings'] and 'contacts: ' not in said)
+    said = commands('dwarpal', 'note bundl.swiggy | Swiggy | Your order is on its way. Ravi will reach you in 12 minutes', 'call +911140000003 unknown', 'state', 'close')
+    check('a delivery opens the gate', 'made-up call: rings' in said and 'open until' in said, said)
+    print('LOOK: ask someone whose number is not in the contacts to call: the screen lights up without a sound.')
+
+
+def test_setu():
+    check('the service runs', int(tell('pid', 'setud').split()[0]))
+    print(log('setu')[-600:])
+    if 'connected' not in log('setu')[-400:]:
+        print('the PC is not connected: run setu/pc/setup.ps1 in your own terminal')
+        return
+    clip = lambda: subprocess.run(['powershell', '-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw'], capture_output=True).stdout.decode('utf-8', 'replace').strip()
+    a, b = 'Setu test %d ✓' % time.time(), 'PC test %d नमस्ते' % time.time()
+    tell('copy', a, who='iphone')
+    check('phone to PC', until(lambda: clip() == a, 8))
+    subprocess.run(['powershell', '-NoProfile', '-Command', "Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s')))" % __import__('base64').b64encode(b.encode()).decode()])
+    check('PC to phone', until(lambda: tell('copied', b, who='iphone') == 'yes', 8))
+    print(log('setu')[-500:])
+    print('LOOK: take a screenshot on the phone: a message comes up on the PC, the picture is in Pictures\\Setu.')
+
+
+def remove(name):
+    print(phone('dpkg -r com.adarsh.%s 2>&1' % name, seconds=120))
+    if name in BOARD:
+        respring()
+
+
+def after():
+    for name in BOARD:
+        if phone('ls %s/%s_test 2>/dev/null' % (LOGS, name), ok=True):
+            phone('printf end > {0}/{1}_cmd.tmp && chown mobile:mobile {0}/{1}_cmd.tmp && mv {0}/{1}_cmd.tmp {0}/{1}_cmd.txt; rm -f {0}/{1}_test'.format(LOGS, name))
+    time.sleep(3)
+    pid, up = board()
+    print('SpringBoard %d, up for %d min' % (pid, up / 60))
+    for name in ('pranad', 'vaidyad', 'setud'):
+        print(name, tell('pid', name))
+    print('crash reports of the last hour:', crashes(60) or 'none')
+    phone('rm -f /tmp/tell /tmp/LoopTest.dylib %s/*_cmd.txt %s/*_cmd.tmp' % (LOGS, LOGS), ok=True)
+    print('test files left:', phone('ls /tmp/tell /tmp/LoopTest.dylib %s/*_test %s/looptest_left 2>/dev/null' % (LOGS, LOGS), ok=True) or 'none')
+
+
+if __name__ == '__main__':
+    what = sys.argv[1:]
+    if what in (['before'], ['after']):
+        globals()[what[0]]()
+    elif len(what) == 2 and what[0] in ('install', 'remove', 'test') and what[1] in ('prana', 'mudra', 'vaidya', 'argala', 'dwarpal', 'setu'):
+        (globals()['test_' + what[1]] if what[0] == 'test' else lambda: globals()[what[0]](what[1]))()
+    else:
+        sys.exit(__doc__)
+    if failed:
+        sys.exit('%d not as expected: %s' % (len(failed), '; '.join(failed)))

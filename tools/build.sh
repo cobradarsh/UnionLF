@@ -92,6 +92,13 @@ if have setu; then
     page Setu setu; sign SetuSettings
 fi
 
+# for the tests on the phone, in no package
+[ "$MODE" = syntax ] || mkdir -p "$OUT/phone"
+program phone/tell tools/phone/tell.m -framework Foundation -framework UIKit
+sign phone/tell setu/entitlements.plist
+cc "arm64 arm64e" phone/LoopTest.dylib -dynamiclib -install_name /Library/MobileSubstrate/DynamicLibraries/LoopTest.dylib tools/phone/LoopTest.m -framework Foundation
+sign phone/LoopTest.dylib
+
 if [ "$MODE" != syntax ]; then
     shopt -s nullglob
     for f in "$OUT"/*.dylib "$OUT"/*Settings; do python3 tools/verify_dylib.py "$f"; done

@@ -34,6 +34,7 @@ static BOOL MudraOpenLine(void) {
     void (^changed)(id) = ^(id codes) {                        // iOS says which codes are valid now
         NSArray *list = [codes isKindOfClass:NSArray.class] ? codes : codes ? @[ codes ] : @[];
         dispatch_async(dispatch_get_main_queue(), ^{
+            KitLog(@"keyboard bar: %lu valid codes in iOS", (unsigned long)list.count);
             for (id one in list) {
                 NSString *guid = [one isKindOfClass:NSDictionary.class] ? one[@"guid"] : KitStr(one, @"guid");
                 if ([guid isKindOfClass:NSString.class]) MudraAnswer(guid, YES);
@@ -49,6 +50,7 @@ static void MudraSend(NSDictionary *what, int triesLeft) {
     id ctl = MudraController();
     SEL s = NSSelectorFromString(@"simulateOneTimeCodeArriving:");
     if (!KitBoolMsg(ctl, @"isConnected", NO) && triesLeft > 0) { KitAfter(0.25, ^{ MudraSend(what, triesLeft - 1); }); return; }
+    if (!KitBoolMsg(ctl, @"isConnected", NO)) KitLog(@"keyboard bar: no connection yet, sending all the same");
     id to = KitMsg(ctl, @"remoteDaemon") ?: ctl;
     if (![to methodSignatureForSelector:s]) { KitLog(@"iOS has no way in for codes"); MudraAnswer(what[@"guid"], NO); return; }
     @try { ((void (*)(id, SEL, id))objc_msgSend)(to, s, what); }

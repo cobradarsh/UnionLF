@@ -1,15 +1,18 @@
-# Sapta
-
-Seven small quality-of-life features for a jailbroken iPhone on iOS 16 (RootHide, arm64e), in six packages.
+# Six small tweaks for iOS 16 (RootHide)
 
 | Package | What it does | Where it runs |
-| --- | --- | --- |
-| [Prana](prana) | Rests the battery at 80 %, or when it gets warm | a service, no hooks |
-| [Mudra](mudra) | One-time codes from any app's notification: in the keyboard bar, or one tap to copy | SpringBoard |
-| Smriti (in Mudra) | A searchable notification history with a size limit | SpringBoard and an app |
-| [Vaidya](vaidya) | After three quick resprings turns off only the tweak that changed last | a service, no hooks |
-| [Argala](argala) | Keeps chosen apps out of Update All and automatic updates | the App Store's service |
-| [Dwarpal](dwarpal) | Silences unknown numbers, except after a delivery or cab notification | SpringBoard |
-| [Setu](setu) | Clipboard, screenshots and codes between the phone and a Windows PC | a service and a PC program |
+|---|---|---|
+| **Prana** | charging guard: rests the battery at 80 %, pauses when it is warm | own service, hooks nothing |
+| **Mudra** | one-time codes from any app's notification: a pill to copy, and above the keyboard. With **Smriti**, a searchable notification history | SpringBoard, one hook; Smriti is an app |
+| **Vaidya** | ends a respring loop: turns off the tweak that changed last | own service, hooks nothing |
+| **Argala** | update lock: chosen apps are left out of Update All | the App Store's service, one hook |
+| **Dwarpal** | unknown numbers stay silent, except around a delivery or a cab | SpringBoard, one hook |
+| **Setu** | clipboard, screenshots and codes between the phone and a Windows PC | own service, hooks nothing; a small program on the PC |
 
-`kit/` is what they share, `tools/build.sh` compiles them with Xcode's compiler, `tools/pack.py` makes the packages, `tests/` runs on GitHub.
+`kit/` is what they share: files, log, settings, safe calls to private classes, the pill, the notification reader, the Settings page. Each package has a README of its own.
+
+- `tools/build.sh` compiles everything with Xcode's clang, `tools/pack.py` packs the `.deb` files without Theos.
+- `tools/test_mac.sh`: decisions, code finding, the loop breaker against a made-up SpringBoard, Setu's service against a Python peer.
+- `tools/sim_test.py`: the SpringBoard parts, Smriti, Setu's clipboard and all Settings pages in an iOS 16.4 simulator.
+- `tests/test_setu_pc.py`: the Windows program against a made-up phone.
+- `tools/phone/phone.py`: installs and tests them on the phone, one at a time.

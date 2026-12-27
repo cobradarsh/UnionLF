@@ -286,6 +286,7 @@ static void KitCommandsTick(double (^handler)(NSArray<NSString *> *, NSString *)
     NSString *text = access(file.fileSystemRepresentation, F_OK) == 0 ? [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil] : nil;
     if (!text) { KitAfter(0.5, ^{ KitCommandsTick(handler); }); return; }
     unlink(file.fileSystemRepresentation);
+    if ([text hasPrefix:@"end"]) { KitLog(@"test commands off"); return; }     // no more looking until the next start
     KitRunLines([[text componentsSeparatedByString:@"\n"] mutableCopy], handler, ^{ KitCommandsTick(handler); });
 }
 

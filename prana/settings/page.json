@@ -1,5 +1,5 @@
 [
- {"group": "At the limit the phone runs from the charger and the battery rests, with the switch that iOS's own Optimized Battery Charging uses. iOS may take up to two minutes to act on it, so 81 % is normal. After a restart of the phone Prana starts by itself."},
+ {"group": "At the limit the phone runs from the charger and the battery rests, with the switch that iOS's own Optimized Battery Charging uses. iOS may take up to two minutes to act on it, so 81 % is normal. After a restart of the phone it works again once the jailbreak is on."},
  {"switch": "Prana", "key": "enabled", "default": true},
  {"status": "Now", "key": "state"},
  {"status": "Battery", "key": "level"},

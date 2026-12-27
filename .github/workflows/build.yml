@@ -51,6 +51,7 @@ jobs:
           name: packages-${{ matrix.runner }}
           path: |
             packages/*.deb
+            out/phone/*
             test-logs/*
           if-no-files-found: warn
 

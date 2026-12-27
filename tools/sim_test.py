@@ -182,6 +182,13 @@ def new(name, word, start, seconds=12):
     return until(lambda: word in log(name)[start:], seconds)
 
 
+def system(what, seconds=40, most=60):
+    """what iOS itself logged about it, for a check that failed"""
+    said = simctl('spawn', UDID, 'log', 'show', '--last', '%ds' % seconds, '--info', '--debug', '--style', 'compact', '--predicate', what, ok=False).splitlines()
+    print('   iOS logged %d lines about it' % len(said))
+    print('\n'.join('   | ' + l[:260] for l in said[-most:]), flush=True)
+
+
 def shot(name):
     png = OUT / (name + '.png')
     simctl('io', UDID, 'screenshot', png, ok=False)
@@ -230,9 +237,10 @@ def test_mudra():
     said = tell('Mudra', 'tap', 'wait 0.5', 'clipboard')
     check('a tap copies it', 'clipboard is "482913"' in said, said)
     shot('2-copied')
-    ok = new('Mudra', 'keyboard bar: ', start, 12)
+    ok = until(lambda: re.search('keyboard bar: (iOS has it|no answer|not possible)', log('Mudra')[start:]), 14)
     print('   ', [l[24:] for l in log('Mudra')[start:].splitlines() if 'keyboard bar' in l or 'handing' in l])
-    check('iOS takes the code for the keyboard', ok and 'keyboard bar: iOS has it' in log('Mudra')[start:])
+    if not check('iOS takes the code for the keyboard', ok and 'keyboard bar: iOS has it' in log('Mudra')[start:]):
+        system('process == "imagent" OR eventMessage CONTAINS[c] "OTC" OR eventMessage CONTAINS "IMDaemon" OR eventMessage CONTAINS "imagent"')
     launch(SHOP, '--code')
     time.sleep(5)
     shot('3-keyboard')
@@ -357,7 +365,7 @@ def test_setu():
         line.send(PING)
         check('a picture from the PC, and the line still works', comes() == (PONG, b''))
         print(log('Setu'))
-        check('picture written to the clipboard', 'picture from the PC' in log('Setu'))
+        check('picture written to the clipboard', new('Setu', 'picture from the PC', 0, 8))
     finally:
         daemon.terminate()
         out.close()
