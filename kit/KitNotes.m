@@ -7,9 +7,49 @@
 
 #import "Kit.h"
 #import <UIKit/UIKit.h>
+#import <unistd.h>
 
 @implementation KIT_CLASS(Note)
 @end
+
+#pragma mark - starting
+
+static void KitBegin(dispatch_block_t begin) {
+    static BOOL begun;
+    if (begun) return;
+    begun = YES;
+    KitLog(@"%@ %@ (pid %d)", KIT_NSNAME, KIT_NSVERSION, getpid());
+    @try { begin(); } @catch (NSException *e) { KitLog(@"start threw %@", e.reason); }
+    KitAfter(25, ^{ KitBootGood(); });
+}
+
+void KitStart(dispatch_block_t begin) {
+    if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
+    if (!KitBootStart()) {
+        KitLog(@"standing by: the last three starts did not last. Change a setting to start again.");
+        KitListen(KIT_NOTE("prefs"), ^{ KitBootGood(); KitPrefsReload(); KitBegin(begin); });
+        return;
+    }
+    // SpringBoard says this once the Home Screen is there; 20 s is for the case that it was said already
+    KitListen("com.apple.springboard.finishedstartup", ^{ KitAfter(1.5, ^{ KitBegin(begin); }); });
+    KitAfter(20, ^{ KitBegin(begin); });
+}
+
+BOOL KitLocked(void) { return KitBoolMsg(KitMsg(NSClassFromString(@"SBLockScreenManager"), @"sharedInstance"), @"isUILocked", NO); }
+
+void KitWhenUnlocked(dispatch_block_t block) {
+    static BOOL was;
+    was = KitLocked();
+    KitListen("com.apple.springboard.lockstate", ^{
+        KitAfter(0.5, ^{
+            BOOL now = KitLocked();
+            if (was && !now) block();
+            was = now;
+        });
+    });
+}
+
+#pragma mark - notifications
 
 static void (^gEach)(KIT_CLASS(Note) *);
 static NSMutableOrderedSet<NSString *> *gSeen;                 // main queue

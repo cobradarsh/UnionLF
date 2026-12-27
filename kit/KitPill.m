@@ -33,6 +33,8 @@
 @property (nonatomic, copy, nullable) dispatch_block_t tap;
 @end
 
+double KitPillDrop;
+
 static KIT_CLASS(PillWindow) *gWindow;
 static KIT_CLASS(PillHand) *gHand;
 static UIView *gPill;
@@ -144,7 +146,7 @@ void KitPill(NSString *symbol, NSString *title, NSString *detail, double seconds
         CGFloat g = 34, maxText = screenW - 40 - 14 - g - 10 - 22;
         CGFloat textW = MIN(maxText, MAX([top sizeThatFits:CGSizeMake(maxText, 20)].width, [bottom sizeThatFits:CGSizeMake(maxText, 18)].width));
         CGFloat w = 14 + g + 10 + ceil(textW) + 22, h = 54;
-        pill.frame = CGRectMake(round((screenW - w) / 2), KitTopInset(scene) + 6, w, h);
+        pill.frame = CGRectMake(round((screenW - w) / 2), KitTopInset(scene) + 6 + KitPillDrop, w, h);
         glyph.frame = CGRectMake(14, (h - g) / 2, g, g);
         top.frame = CGRectMake(14 + g + 10, detail.length ? 9 : (h - 19) / 2, ceil(textW), 19);
         bottom.frame = CGRectMake(14 + g + 10, 28, ceil(textW), 17);

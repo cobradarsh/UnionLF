@@ -1,0 +1,38 @@
+/*  Mudra.h — finding a one-time code in a notification, giving it to iOS, and the history (Smriti).                */
+#import "../kit/Kit.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MudraCode : NSObject
+@property (nonatomic, copy) NSString *code;                    // as it is typed: digits (and capitals) only
+@property (nonatomic, copy) NSString *shown;                   // as it was written: "482 913"
+@property (nonatomic) NSRange range;                           // where it stands in the text that was searched
+@property (nonatomic, copy, nullable) NSString *domain;        // "@example.com #123456" names the site it is for
+@end
+
+MudraCode *_Nullable MudraFindCode(NSString *text);            // MudraFind.m
+NSString *MudraMask(NSString *text);                           // the same text with its code as dots
+
+BOOL MudraGiveToIOS(MudraCode *code, NSString *from, void (^_Nullable accepted)(BOOL ok));   // MudraIOS.m: the bar above the keyboard
+
+#pragma mark - Smriti: MudraStore.m
+
+@interface SmritiEntry : NSObject
+@property (nonatomic) long long row;
+@property (nonatomic) double when;
+@property (nonatomic, copy) NSString *app, *title, *subtitle, *body;
+@end
+
+@interface SmritiStore : NSObject
+- (nullable instancetype)initForWriting:(BOOL)write;           // <data>/history.db
+- (BOOL)add:(NSArray<SmritiEntry *> *)entries most:(NSInteger)most days:(NSInteger)days;     // one transaction, then the limits
+- (NSArray<SmritiEntry *> *)search:(nullable NSString *)words app:(nullable NSString *)app before:(long long)row limit:(NSInteger)limit;
+- (NSArray<NSArray *> *)apps;                                  // [bundle id, how many], the most first
+- (NSInteger)count;
+- (BOOL)removeRows:(NSArray<NSNumber *> *)rows;
+- (BOOL)removeApp:(NSString *)app;
+- (BOOL)removeAll;
+- (void)close;
+@end
+
+NS_ASSUME_NONNULL_END

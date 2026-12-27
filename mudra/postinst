@@ -1,0 +1,4 @@
+#!/bin/sh
+[ "$1" = configure ] || [ "$1" = triggered ] || exit 0
+uicache -p /Applications/Smriti.app
+exit 0

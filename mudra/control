@@ -1,0 +1,13 @@
+Package: com.adarsh.mudra
+Name: Mudra
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Section: Tweaks
+Maintainer: Adarsh
+Author: Adarsh
+Depends: firmware (>= 16.0), ellekit, preferenceloader
+Description: One-time codes from any app's notification, ready to paste.
+ A code from WhatsApp, Gmail or any other app appears in the bar above the
+ keyboard, as iOS does it for Messages, and in a small pill: one tap copies it.
+ With Smriti, a searchable history of your notifications with a size limit.
+ Everything stays on the phone.

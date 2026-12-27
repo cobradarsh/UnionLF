@@ -93,6 +93,7 @@ if have setu; then
 fi
 
 if [ "$MODE" != syntax ]; then
+    shopt -s nullglob
     for f in "$OUT"/*.dylib "$OUT"/*Settings; do python3 tools/verify_dylib.py "$f"; done
 fi
 echo "done"

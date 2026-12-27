@@ -1,0 +1,17 @@
+[
+ {"group": "Codes are found on the phone. They are never saved or logged."},
+ {"switch": "Mudra", "key": "enabled", "default": true},
+ {"status": "Now", "key": "state"},
+ {"status": "Last code", "key": "last"},
+ {"head": "Codes", "group": "The pill comes when the phone is unlocked and goes after nine seconds. What it copies stays on this phone and leaves the clipboard after three minutes."},
+ {"switch": "Find codes", "key": "codes", "default": true},
+ {"switch": "Offer them above the keyboard", "key": "keyboard", "default": true},
+ {"switch": "Show the pill", "key": "pill", "default": true},
+ {"switch": "Copy without a tap", "key": "copy", "default": false},
+ {"button": "Try it", "post": "try"},
+ {"head": "Smriti, the history", "group": "Codes are saved as dots, and apps hidden by SporeX are left out. The oldest go when one of the limits is reached. Open the Smriti app to search."},
+ {"switch": "Keep a history", "key": "history", "default": true},
+ {"list": "At most", "key": "most", "default": 5000, "values": {"1,000 notifications": 1000, "2,000 notifications": 2000, "5,000 notifications": 5000, "10,000 notifications": 10000}},
+ {"list": "For", "key": "days", "default": 30, "values": {"7 days": 7, "14 days": 14, "30 days": 30, "60 days": 60, "90 days": 90}},
+ {"status": "Saved now", "key": "kept"}
+]

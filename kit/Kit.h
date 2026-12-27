@@ -95,6 +95,7 @@ BOOL KitHook(NSString *className, NSString *selName, IMP replacement, IMP _Nulla
 #pragma mark - KitPill.m (SpringBoard only)
 
 // A pill under the Dynamic Island: OLED black, gold edge. `tap` nil: it lets touches through.
+extern double KitPillDrop;                                     // so many points lower than usual (under a banner)
 void KitPill(NSString *symbol, NSString *title, NSString *_Nullable detail, double seconds, dispatch_block_t _Nullable tap);
 void KitPillAway(void);
 BOOL KitPillTap(void);                                         // what a finger on it does (tests); NO when there is none
@@ -107,6 +108,13 @@ BOOL KitPillTap(void);                                         // what a finger 
 @property (nonatomic, copy) NSString *title, *subtitle, *body;
 @property (nonatomic) double when;
 @end
+
+// For the library's constructor. In SpringBoard only: once it is fully up, and unless the last three starts went wrong,
+// `begin` runs on the main queue. After three bad starts it stands by until a setting is changed.
+void KitStart(dispatch_block_t begin);
+
+BOOL KitLocked(void);                                          // the Lock Screen is up
+void KitWhenUnlocked(dispatch_block_t block);                  // called every time the phone has been unlocked
 
 // Calls `each` on the main queue for every new notification. The ones that iOS hands out again after a respring and
 // the ones seen before are left out. Notifications that another tweak holds back do not come here.
