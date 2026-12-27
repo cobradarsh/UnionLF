@@ -1,0 +1,13 @@
+Package: com.adarsh.setu
+Name: Setu
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Section: Tweaks
+Maintainer: Adarsh
+Author: Adarsh
+Depends: firmware (>= 16.0), preferenceloader
+Description: Joins the phone and a Windows PC.
+ What you copy on one can be pasted on the other, screenshots appear on the PC,
+ and so do one-time codes that Mudra finds. Over the cable or on the same Wi-Fi,
+ encrypted with a key that only the cable hands over. Nothing goes through the
+ internet. Needs the Setu program on the PC.

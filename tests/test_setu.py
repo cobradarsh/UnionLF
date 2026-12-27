@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""The phone's service (built for the Mac, with files as its clipboard) against the PC's side in Python.
+
+  test_setu.py <setud> <folder>
+"""
+import json
+import os
+import plistlib
+import socket
+import struct
+import subprocess
+import sys
+import time
+import zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from setu_peer import CODE, HELLO, IMAGE, PING, PONG, SHOT, TEXT, Line, question
+
+setud, home = Path(sys.argv[1]), Path(sys.argv[2])
+dcim = home / 'dcim'
+(dcim / '100APPLE').mkdir(parents=True)
+(home / 'Mudra').mkdir()
+env = dict(os.environ, SAPTA_DIR=str(home), SAPTA_DCIM=str(dcim))
+PORT, failed = 47815, 0
+
+
+def check(what, ok):
+    global failed
+    print(('PASS  ' if ok else 'FAIL  ') + what)
+    failed += not ok
+
+
+def png(w, h, note=b''):
+    def part(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    row = b'\0' + bytes(w * 3)
+    return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + (part(b'tEXt', note) if note else b'') + part(b'IDAT', zlib.compress(row * h, 1)) + part(b'IEND', b'')
+
+
+def note(name):
+    subprocess.run(['notifyutil', '-p', name], check=True)
+
+
+def wait(path, seconds=5):
+    for _ in range(int(seconds * 20)):
+        if path.exists():
+            time.sleep(0.05)
+            data = path.read_bytes()
+            path.unlink()
+            return data
+        time.sleep(0.05)
+
+
+key = bytes.fromhex(subprocess.run([str(setud), 'key'], env=env, check=True, capture_output=True, text=True).stdout.strip())
+check('a key is made, only for its owner', len(key) == 32 and (home / 'Setu/key').stat().st_mode & 0o77 == 0)
+(dcim / '100APPLE/IMG_0001.PNG').write_bytes(png(1290, 2796))
+time.sleep(2.2)
+daemon = subprocess.Popen([str(setud)], env=env)
+time.sleep(1.5)
+try:
+    line = Line.call(('127.0.0.1', PORT), key)
+    line.send(HELLO, json.dumps({'name': 'Test PC'}).encode())
+    line.send(PING)
+    check('it greets and answers', line.receive() == (PONG, b''))
+
+    line.send(TEXT, 'नमस्ते from the PC ✓'.encode())
+    check('text from the PC is on the phone', wait(home / 'put.txt') == 'नमस्ते from the PC ✓'.encode())
+    big = os.urandom(3_000_000)
+    line.send(IMAGE, b'\x89PNG' + big)
+    check('a picture of 3 MB from the PC', wait(home / 'put.png') == b'\x89PNG' + big)
+    (home / 'copy.tmp').write_text('copied on the phone €')
+    (home / 'copy.tmp').rename(home / 'copy.txt')
+    check('text from the phone', line.receive() == (TEXT, 'copied on the phone €'.encode()))
+    (home / 'copy.tmp').write_bytes(b'\x89PNG' + big)
+    (home / 'copy.tmp').rename(home / 'copy.png')
+    check('a picture from the phone', line.receive() == (IMAGE, b'\x89PNG' + big))
+
+    shot = png(1290, 2796)
+    with open(dcim / '100APPLE/IMG_0002.PNG', 'wb') as f:       # written in two goes, like a slow disk
+        f.write(shot[:5000]); f.flush(); time.sleep(0.3); f.write(shot[5000:])
+    kind, data = line.receive(10)
+    n = struct.unpack('>H', data[:2])[0]
+    check('a new screenshot, whole', kind == SHOT and data[2 + n:] == shot and data[2:2 + n].startswith(b'iPhone ') and data[2:2 + n].endswith(b'.png'))
+    (dcim / '100APPLE/IMG_0003.PNG').write_bytes(png(400, 300))
+    (dcim / '100APPLE/IMG_0004.JPG').write_bytes(b'\xff\xd8 not a screenshot')
+    cut = png(900, 700, b'Comment\0Screenshot')
+    (dcim / '101APPLE').mkdir()
+    time.sleep(0.5)
+    (dcim / '101APPLE/IMG_0005.PNG').write_bytes(cut)
+    kind, data = line.receive(10)
+    n = struct.unpack('>H', data[:2])[0]
+    check('other pictures are left out, a new folder is noticed', kind == SHOT and data[2 + n:] == cut)
+
+    (home / 'Mudra/code.plist').write_bytes(plistlib.dumps({'code': '482913', 'from': 'WhatsApp', 'at': time.time()}, fmt=plistlib.FMT_BINARY))
+    note('com.adarsh.mudra/code')
+    kind, data = line.receive()
+    check('a code from Mudra', kind == CODE and json.loads(data) == {'code': '482913', 'from': 'WhatsApp'})
+    check('and its file is gone', not (home / 'Mudra/code.plist').exists())
+
+    for what, bad in (('a wrong key', os.urandom(32)), ('half a key', key[:31] + b'\0')):
+        try:
+            Line.call(('127.0.0.1', PORT), bad)
+            check(what + ' is refused', False)
+        except (AssertionError, ConnectionError):
+            check(what + ' is refused', True)
+    # someone without the key: gets no message, whatever is sent instead of the proof
+    s = socket.create_connection(('127.0.0.1', PORT), 5)
+    s.sendall(b'SETU1\n' + bytes(16))
+    Line.take(s, 54)
+    s.sendall(bytes(32))
+    s.settimeout(8)
+    check('no proof, no line', s.recv(10) == b'')
+    s.close()
+    line.send(PING)
+    check('the real one is not disturbed by them', line.receive() == (PONG, b''))
+
+    bent = bytearray(line.frame(TEXT, b'pay 100 to A'))
+    bent[10] ^= 1
+    line.sock.sendall(bytes(bent))
+    try:
+        gone = line.sock.recv(10) == b''
+    except ConnectionError:
+        gone = True
+    check('a changed message ends the line', gone and wait(home / 'put.txt', 1) is None)
+
+    second = Line.call(('127.0.0.1', PORT), key)
+    replay = second.frame(TEXT, b'once')
+    second.sock.sendall(replay)
+    check('a message arrives once', wait(home / 'put.txt') == b'once')
+    second.sock.sendall(replay)
+    try:
+        gone = second.sock.recv(10) == b''
+    except ConnectionError:
+        gone = True
+    check('the same bytes again end the line', gone and wait(home / 'put.txt', 1) is None)
+
+    time.sleep(0.5)
+    (home / 'copy.txt').write_text('copied while the PC was away')
+    time.sleep(0.5)
+    third = Line.call(('127.0.0.1', PORT), key)
+    check('what was copied in the meantime comes at once', third.receive() == (TEXT, b'copied while the PC was away'))
+    fourth = Line.call(('127.0.0.1', PORT), key)
+    fourth.send(PING)
+    check('a new connection takes over', fourth.receive() == (PONG, b''))
+    try:
+        gone = third.sock.recv(10) == b''
+    except ConnectionError:
+        gone = True
+    check('and the old one is closed', gone)
+
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    u.settimeout(1.5)
+    ask, want = question(key)
+    u.sendto(ask, ('127.0.0.1', PORT))
+    check('it answers the broadcast', u.recvfrom(200)[0] == want)
+    for bad in (question(os.urandom(32))[0], b'SETUQ', b'x' * 53):
+        u.sendto(bad, ('127.0.0.1', PORT))
+    try:
+        u.recvfrom(200)
+        check('but only the right one', False)
+    except socket.timeout:
+        check('but only the right one', True)
+
+    crowd = [socket.create_connection(('127.0.0.1', PORT), 5) for _ in range(12)]
+    fourth.send(PING)
+    check('twelve silent strangers do no harm', fourth.receive() == (PONG, b''))
+    for s in crowd:
+        s.close()
+
+    (home / 'com.adarsh.setu.plist').write_bytes(plistlib.dumps({'enabled': True, 'clipboard': False}))
+    note('com.adarsh.setu/prefs')
+    time.sleep(1.2)
+    fourth.send(TEXT, b'not wanted')
+    check('clipboard switched off in Settings', wait(home / 'put.txt', 1) is None)
+    (home / 'com.adarsh.setu.plist').write_bytes(plistlib.dumps({'enabled': False}))
+    note('com.adarsh.setu/prefs')
+    time.sleep(1.5)
+    try:
+        socket.create_connection(('127.0.0.1', PORT), 2).close()
+        check('switched off: the port is closed', False)
+    except OSError:
+        check('switched off: the port is closed', True)
+    check('the service is still alive', daemon.poll() is None)
+finally:
+    daemon.terminate()
+    daemon.wait(5)
+    time.sleep(0.2)
+    log = (home / 'Setu.log').read_text() if (home / 'Setu.log').exists() else ''
+    print(log)
+    check('no text and no code in the log', not any(w in log for w in ('482913', 'copied on', 'नमस्ते', 'once')))
+sys.exit(failed != 0)

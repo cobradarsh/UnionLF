@@ -1,0 +1,15 @@
+[
+ {"group": "Over the cable, or on the same Wi-Fi. Everything is encrypted with a key that the PC gets over the cable; nothing goes through the internet."},
+ {"switch": "Setu", "key": "enabled", "default": true},
+ {"status": "Now", "key": "state"},
+ {"status": "Last", "key": "last", "none": "Nothing yet"},
+ {"head": "Shared", "group": "What an app marks as \"this device only\", such as a password, is never sent. Codes need Mudra."},
+ {"switch": "Clipboard, both ways", "key": "clipboard", "default": true},
+ {"switch": "Copied pictures", "key": "images", "default": true},
+ {"switch": "Screenshots to the PC", "key": "shots", "default": true},
+ {"switch": "One-time codes to the PC", "key": "codes", "default": true},
+ {"head": "Connection", "group": "Off: only over the cable."},
+ {"switch": "Wi-Fi", "key": "wifi", "default": true},
+ {"group": "After this the PC is a stranger until it has been set up over the cable again."},
+ {"button": "Make a new key", "post": "newkey", "ask": "The PC will not be connected until you set it up over the cable again."}
+]

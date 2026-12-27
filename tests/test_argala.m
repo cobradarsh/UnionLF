@@ -11,22 +11,21 @@
 - (void)main { self.ran = YES; self.seen = self.orderedBundleIDs; }
 @end
 
-@interface LSApplicationProxy : NSObject
+// The Mac has LSApplicationWorkspace too: for this test it lists other apps.
+@interface MadeUpApp : NSObject
 @property (nonatomic, copy) NSString *applicationIdentifier;
 @end
-@implementation LSApplicationProxy
+@implementation MadeUpApp
 @end
 static NSArray *gApps;
-@interface LSApplicationWorkspace : NSObject
-@end
-@implementation LSApplicationWorkspace
-+ (id)defaultWorkspace { static id w; if (!w) w = [self new]; return w; }
-- (NSArray *)allInstalledApplications {
-    NSMutableArray *out = [NSMutableArray array];
-    for (NSString *bid in gApps) { LSApplicationProxy *p = [LSApplicationProxy new]; p.applicationIdentifier = bid; [out addObject:p]; }
-    return out;
+static void listOtherApps(void) {
+    Method m = class_getInstanceMethod(NSClassFromString(@"LSApplicationWorkspace"), NSSelectorFromString(@"allInstalledApplications"));
+    method_setImplementation(m, imp_implementationWithBlock(^NSArray *(__unused id self) {
+        NSMutableArray *out = [NSMutableArray array];
+        for (NSString *bid in gApps) { MadeUpApp *p = [MadeUpApp new]; p.applicationIdentifier = bid; [out addObject:p]; }
+        return out;
+    }));
 }
-@end
 
 static int failed, passed;
 static void check(NSString *what, BOOL ok) { if (ok) passed++; else { failed++; printf("FAIL  %s\n", what.UTF8String); } }
@@ -40,6 +39,7 @@ static NSArray *run(NSArray *asked) {
 
 int main(int argc, char *argv[]) {
     @autoreleasepool {
+        listOtherApps();
         gApps = @[ @"a.one", @"b.two", @"c.three" ];
         if (!dlopen(argv[1], RTLD_NOW)) { printf("FAIL  %s\n", dlerror()); return 1; }
         check(@"no lock, Update All: untouched", run(nil) == nil);
