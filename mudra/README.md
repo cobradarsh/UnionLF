@@ -8,4 +8,4 @@ One-time codes out of any app's notification, and a searchable notification hist
 - `MudraStore.m` is the history: one SQLite file in `Library/Mudra` inside the jailbreak folder, at most 5,000 entries or 30 days (Settings), written every three minutes at most. Codes are saved as dots.
 - `app/` is Smriti, the app that searches it.
 
-Nothing leaves the phone. The log has counts and bundle ids, never texts or codes.
+Nothing leaves the phone, except a new code to your own PC when Setu is installed. The log has counts and bundle ids, never texts or codes.

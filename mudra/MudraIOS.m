@@ -75,7 +75,10 @@ static void MudraSend(NSDictionary *what, int triesLeft) {
 void MudraGiveToIOS(MudraCode *code, NSString *from) {
     NSString *guid = [@"MUDRA-" stringByAppendingString:NSUUID.UUID.UUIDString];
     NSMutableDictionary *what = [@{ @"code": code.code, @"displayCode": code.shown, @"handle": from, @"guid": guid, @"timeStamp": [NSDate date] } mutableCopy];
-    if (code.domain) what[@"domain"] = code.domain;
+    if (code.domain) {                                         // with both of these the keyboard offers it for that site only
+        what[@"domain"] = code.domain;
+        what[@"machineReadableCode"] = code.code;
+    }
     dispatch_async(MudraQueue(), ^{
         if (!gWaiting) gWaiting = [NSMutableSet set];
         [gWaiting addObject:guid];
