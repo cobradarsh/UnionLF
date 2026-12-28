@@ -9,9 +9,8 @@
 #import "../kit/Kit.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
-#import <fcntl.h>
-#import <sys/time.h>
-#import <unistd.h>
+#import <mach/mach.h>
+#import <stdatomic.h>
 
 @protocol HelperGateway <NSObject>                             // BulletinBoard's settings
 - (instancetype)initWithQueue:(dispatch_queue_t)queue;
@@ -87,27 +86,104 @@ static double HelperCommand(NSArray<NSString *> *w) {
     return 0;
 }
 
-// The test's watchman looks at how old these files are: one is touched by the main thread, the other by a thread behind it.
-static void HelperBeat(NSString *name) {
-    int fd = open([KitLogDir() stringByAppendingPathComponent:name].fileSystemRepresentation, O_WRONLY | O_CREAT, 0644);
-    if (fd < 0) return;
-    futimes(fd, NULL);
-    close(fd);
+#pragma mark - what is the main thread doing?
+
+typedef struct { int count; uintptr_t pc[140]; } HelperStack;
+
+static thread_act_t gMain;
+static _Atomic double gAnswered;                               // when the main thread answered last
+
+static void HelperWalk(thread_act_t thread, HelperStack *s) {  // asks for no memory while the thread is stopped: it may hold that lock
+    s->count = 0;
+    if (thread_suspend(thread) != KERN_SUCCESS) return;
+    uintptr_t frame = 0, first = 0, second = 0;
+#if defined(__arm64__)
+    arm_thread_state64_t st;
+    mach_msg_type_number_t size = ARM_THREAD_STATE64_COUNT;
+    if (thread_get_state(thread, ARM_THREAD_STATE64, (thread_state_t)&st, &size) == KERN_SUCCESS) {
+        first = arm_thread_state64_get_pc(st); second = arm_thread_state64_get_lr(st); frame = arm_thread_state64_get_fp(st);
+    }
+#else
+    x86_thread_state64_t st;
+    mach_msg_type_number_t size = x86_THREAD_STATE64_COUNT;
+    if (thread_get_state(thread, x86_THREAD_STATE64, (thread_state_t)&st, &size) == KERN_SUCCESS) { first = st.__rip; frame = st.__rbp; }
+#endif
+    if (first) s->pc[s->count++] = first;
+    if (second) s->pc[s->count++] = second - 1;
+    while (s->count < 140 && frame && !(frame & 7)) {
+        uintptr_t two[2];
+        vm_size_t got = 0;
+        if (vm_read_overwrite(mach_task_self(), frame, sizeof two, (vm_address_t)two, &got) != KERN_SUCCESS || got != sizeof two || !two[1]) break;
+        s->pc[s->count++] = two[1] - 1;
+        if (two[0] <= frame) break;
+        frame = two[0];
+    }
+    thread_resume(thread);
+}
+
+static void HelperNote(NSDictionary *what) {                   // a line in stacks.txt
+    NSData *d = [NSJSONSerialization dataWithJSONObject:what options:0 error:nil];
+    FILE *f = fopen([KitLogDir() stringByAppendingPathComponent:@"stacks.txt"].fileSystemRepresentation, "a");
+    if (!f) return;
+    fwrite(d.bytes, 1, d.length, f);
+    fputc('\n', f);
+    fclose(f);
+}
+
+static NSArray *HelperFrames(const HelperStack *s, BOOL *tweak) {
+    NSMutableArray *all = [NSMutableArray array];
+    for (int i = 0; i < s->count; i++) {
+        Dl_info d = {0};
+        NSString *image = dladdr((void *)s->pc[i], &d) && d.dli_fname ? @(d.dli_fname).lastPathComponent : @"?";
+        if ([@[ @"Mudra.dylib", @"Dwarpal.dylib" ] containsObject:image]) *tweak = YES;
+        [all addObject:@[ image, [NSString stringWithFormat:@"%#lx", (unsigned long)s->pc[i]] ]];
+    }
+    return all;
+}
+
+// The main thread has not answered for so long: where is it, and is another thread in one of the tweaks just now?
+static void HelperLook(double waited) {
+    static HelperStack s;
+    double load[1] = { 0 };
+    getloadavg(load, 1);
+    HelperWalk(gMain, &s);
+    BOOL tweak = NO;
+    NSArray *frames = HelperFrames(&s, &tweak);
+    HelperNote(@{ @"pid": @(getpid()), @"at": @(KitNow()), @"waited": @(waited), @"load": @(load[0]), @"thread": @"main", @"tweak": @(tweak), @"frames": frames });
+    thread_act_array_t list;
+    mach_msg_type_number_t count = 0;
+    if (task_threads(mach_task_self(), &list, &count) != KERN_SUCCESS) return;
+    thread_act_t me = mach_thread_self();
+    for (mach_msg_type_number_t i = 0; i < count; i++) {
+        if (list[i] != me && list[i] != gMain) {
+            BOOL ours = NO;
+            HelperWalk(list[i], &s);
+            frames = HelperFrames(&s, &ours);
+            if (ours) HelperNote(@{ @"pid": @(getpid()), @"at": @(KitNow()), @"waited": @(waited), @"load": @(load[0]), @"thread": @"another", @"tweak": @YES, @"frames": frames });
+        }
+        mach_port_deallocate(mach_task_self(), list[i]);
+    }
+    mach_port_deallocate(mach_task_self(), me);
+    vm_deallocate(mach_task_self(), (vm_address_t)list, count * sizeof *list);
 }
 
 // Knocks at the main thread ten times a second and notes the longest wait: a tweak that makes SpringBoard wait shows here.
 static void HelperKnock(void) {
     static dispatch_source_t timer;
-    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+    gMain = mach_thread_self();                                // called on the main thread
+    gAnswered = KitNow();
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_queue_create("com.adarsh.helper.knock", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0)));
     dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 10, NSEC_PER_MSEC);
     dispatch_source_set_event_handler(timer, ^{
-        static int ticks;
-        if (ticks++ % 10 == 0) HelperBeat(@"heartbeat-behind");
-        double knocked = KitNow();
+        static double looked;
+        static int looks;
+        double knocked = KitNow(), waited = knocked - gAnswered;
+        if (waited > 2 && knocked - looked > 3 && looks < 40) { looked = knocked; looks++; HelperLook(waited); }
         dispatch_async(dispatch_get_main_queue(), ^{
-            static int knocks;
-            gLongest = MAX(gLongest, KitNow() - knocked);
-            if (knocks++ % 10 == 0) HelperBeat(@"heartbeat");
+            double now = KitNow(), silent = now - gAnswered;
+            gAnswered = now;
+            gLongest = MAX(gLongest, now - knocked);
+            if (silent > 2) HelperNote(@{ @"pid": @(getpid()), @"at": @(now), @"lasted": @(silent) });
         });
     });
     dispatch_resume(timer);

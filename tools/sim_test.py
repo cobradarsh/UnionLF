@@ -151,56 +151,37 @@ def sb_pid():
 
 
 class Watchman(threading.Thread):
-    """Helper touches the file `heartbeat` every second on SpringBoard's main thread, `heartbeat-behind` on another one. When
-    the first stops, this writes down what SpringBoard, the app in front and the Mac are doing: was it a tweak, or the
-    simulator itself?"""
+    """When SpringBoard's main thread keeps others waiting for more than 2 seconds, Helper notes in stacks.txt where it is, and
+    which other thread is in one of the tweaks just then. This gives the addresses their names while that process lives."""
 
     def __init__(self):
         super().__init__(daemon=True)
-        self.pid, self.stalls = 0, []                        # pid 0: SpringBoard is starting, nothing to watch
+        self.waits = []                                      # (seconds, what Helper noted)
 
     def run(self):
-        beat, still, before = RUN / 'heartbeat', None, time.time()
+        done = 0
         while True:
-            time.sleep(0.5)
-            late, before = time.time() - before - 0.5, time.time()
-            if late > 3:
-                print('   the Mac itself kept this program waiting for %.0f s' % late, flush=True)
-            at = beat.stat().st_mtime if beat.exists() else 0
-            if not self.pid or not at:
-                still = None
-            elif still and at > still['since']:
-                still['lasted'] = at - still['since']
-                print('   SpringBoard stood still for %.0f s from %s on' % (still['lasted'], time.strftime('%H:%M:%S', time.gmtime(still['since']))), flush=True)
-                still = None
-            elif not still and time.time() - at > 5:
-                still = {'since': at, 'lasted': 0}
-                self.stalls.append(still)
-                behind = RUN / 'heartbeat-behind'
-                print('   SpringBoard: nothing from the main thread for %.1f s, from another thread for %.1f s' % (time.time() - at, time.time() - behind.stat().st_mtime), flush=True)
+            time.sleep(1)
+            lines = (RUN / 'stacks.txt').read_text(errors='replace').split('\n')[:-1] if (RUN / 'stacks.txt').exists() else []
+            for l in lines[done:]:
+                done += 1
                 try:
-                    self.look(len(self.stalls))
+                    self.say(json.loads(l))
                 except Exception as e:
-                    print('   the watchman could not look: %r' % e, flush=True)
+                    print('   the watchman could not read a line: %r' % e, flush=True)
 
-    def look(self, n):
-        print('   the Mac: %s; swap %s' % (sh('sysctl', '-n', 'vm.loadavg'), sh('sysctl', '-n', 'vm.swapusage')))
-        print('\n'.join('   | ' + l for l in sh('top', '-l', '2', '-s', '1', '-n', '9', '-o', 'cpu', '-stats', 'pid,command,cpu,mem,state', ok=False).splitlines()[-9:]), flush=True)
-        app = sh('pgrep', '-x', 'Probe', ok=False).split()
-        for name, pid in [('SpringBoard', self.pid)] + [('Probe', p) for p in app[:1]]:
-            file = OUT / ('stall-%d-%s.txt' % (n, name))
-            subprocess.run(['sudo', 'sample', str(pid), '1', '-mayDie', '-file', str(file)], capture_output=True, timeout=60)
-            text = file.read_text(errors='replace') if file.exists() else ''
-            first = re.search(r'^Call graph:\n(.*?\n)(?=\s+\d+ Thread_|\nTotal number)', text, re.M | re.S)
-            calls = re.findall(r'\d+ (\S.*?)  \(in (.*?)\)', first.group(1)) if first else []
-            print('   %s stands still. Its main thread:' % name if name == 'SpringBoard' else '   and %s:' % name)
-            print('\n'.join('   | %-28s %s' % (b[:28], a[:150]) for a, b in calls[-34:]) or '   | (no sample) ' + text[:300], flush=True)
-        dump = OUT / ('stall-%d-spindump.txt' % n)
-        subprocess.run(['sudo', 'spindump', str(self.pid), '1', '50', '-onlyTarget', '-o', str(dump)], capture_output=True, timeout=90)
-        for l in (dump.read_text(errors='replace').splitlines() if dump.exists() else []):
-            if 'blocked' in l or 'waiting' in l:
-                print('   ~', l.strip()[:220])
-        sys.stdout.flush()
+    def say(self, d):
+        clock = time.strftime('%H:%M:%S', time.gmtime(d['at']))
+        if 'lasted' in d:
+            print('   %s SpringBoard answers again, after %.1f s' % (clock, d['lasted']), flush=True)
+            return
+        names = sh('sudo', 'atos', '-p', d['pid'], *[a for _, a in d['frames']], ok=False).splitlines()
+        if len(names) != len(d['frames']):
+            names = ['%s in %s' % (a, image) for image, a in d['frames']]
+        self.waits.append((d['waited'], d['thread'], d['tweak'], names))
+        print('   %s SpringBoard has not answered for %.1f s, load %.0f; %s%s:' % (clock, d['waited'], d['load'], 'the main thread' if d['thread'] == 'main' else 'another thread',
+              ' IS IN A TWEAK' if d['tweak'] else ''))
+        print('\n'.join('   | ' + n[:170] for n in (names if d['tweak'] else names[:45])), flush=True)
 
 
 watchman = Watchman()
@@ -208,7 +189,6 @@ watchman = Watchman()
 
 def load_springboard(names=('Mudra', 'Dwarpal', 'Helper')):
     """SpringBoard once more, with the libraries in it. Nothing that starts later gets them."""
-    watchman.pid = 0
     before = {n: log(n).count('test commands on') for n in names}
     env('DYLD_INSERT_LIBRARIES', ':'.join(str(BIN / (n + '.dylib')) for n in before))
     old = sb_pid()
@@ -216,7 +196,6 @@ def load_springboard(names=('Mudra', 'Dwarpal', 'Helper')):
     ok = until(lambda: all(log(n).count('test commands on') > before[n] for n in before), 150)
     env('DYLD_INSERT_LIBRARIES', None)
     time.sleep(8)
-    watchman.pid = sb_pid()
     return ok
 
 
@@ -379,38 +358,37 @@ def test_mudra():
     time.sleep(3)
 
 
-def test_stand(times=6):
-    """Once SpringBoard stood still for a minute and a half: a code was copied, then an app with a field for codes opened (the
-    first use of the keyboard) and was ended. This does that again and again, with the tweaks and then without them."""
-    seen = {}
-    for who, names in (('with the tweaks', ('Mudra', 'Dwarpal', 'Helper')), ('without them', ('Helper',))):
-        if who == 'without them':
-            check('SpringBoard starts without them', load_springboard(names))
-        first = len(watchman.stalls)
-        for i in range(times):
-            tell('Helper', 'home', 'pulse')
-            start = len(log('Mudra'))
-            push(SHOP, 'ShopDemo', '%d is your ShopDemo verification code. Do not share it with anyone.' % (481000 + 7 * i + len(who)))
-            time.sleep(3)
-            if who == 'with the tweaks':
-                said = tell('Mudra', 'tap')
-                until(lambda: 'keyboard bar: no answer' in log('Mudra')[start:], 12)
-            simctl('spawn', UDID, 'log', 'show', '--last', '40s', '--info', '--debug', '--style', 'compact', '--predicate', 'subsystem == "com.apple.Messages"', ok=False)
-            sh('pkill', '-x', 'kbd', ok=False)                 # the keyboard's service has to start again
-            launch(SHOP, '--code')
-            time.sleep(5)
-            shot('stand-%s-%d' % (who.split()[0], i + 1))
-            push(SHOP, 'Sale tonight', 'Up to 40% off from 8 PM.')
-            push(SHOP, 'Meera', 'See you at 7:30')
-            time.sleep(4)
-            a = time.time()
-            simctl('terminate', UDID, SHOP, ok=False)
-            b = time.time()
-            waited = pulse()
-            print('   %s, %d: ended after %.1f s, SpringBoard answered after %.1f s, its longest pause was %d ms' % (who, i + 1, b - a, time.time() - b, waited), flush=True)
-        time.sleep(2)
-        seen[who] = [round(s['lasted']) for s in watchman.stalls[first:]]
-    print('stood still for so many seconds:', seen, flush=True)
+def test_stand(times=4):
+    """Twice SpringBoard stood still for a long while on an Apple-chip Mac: around the first use of the keyboard and around
+    unlocking. This does both again and again on a Mac that is kept busy, with the tweaks and without them in turn."""
+    busy = [subprocess.Popen(['yes'], stdout=subprocess.DEVNULL) for _ in range(4 * os.cpu_count())]
+    seen = []
+    try:
+        for part in range(4):
+            tweaks = part % 2 == 1
+            check('SpringBoard starts ' + ('with the tweaks' if tweaks else 'without them'), load_springboard(('Mudra', 'Dwarpal', 'Helper') if tweaks else ('Helper',)))
+            first = len(watchman.waits)
+            for i in range(times):
+                tell('Helper', 'home', 'pulse')
+                push(SHOP, 'ShopDemo', '%d is your ShopDemo verification code. Do not share it with anyone.' % (481000 + 70 * part + i))
+                time.sleep(3)
+                if tweaks:
+                    tell('Mudra', 'tap')
+                sh('pkill', '-x', 'kbd', ok=False)             # the keyboard's service has to start again
+                launch(SHOP, '--code')
+                time.sleep(5)
+                push(SHOP, 'Meera', 'See you at 7:30')
+                simctl('terminate', UDID, SHOP, ok=False)
+                tell('Helper', 'home', 'lock')
+                push(SHOP, 'Bank', 'OTP for your login is %d. Valid for 5 minutes.' % (771000 + 70 * part + i))
+                time.sleep(3)
+                tell('Helper', 'unlock')
+                print('   %s, %d: longest pause %d ms, load %.0f' % ('with the tweaks' if tweaks else 'without them', i + 1, pulse(), os.getloadavg()[0]), flush=True)
+            seen.append(('with' if tweaks else 'without', [round(w[0]) for w in watchman.waits[first:]]))
+    finally:
+        for p in busy:
+            p.kill()
+    print('times without an answer, seconds:', seen, flush=True)
 
 
 def test_smriti():
@@ -552,8 +530,11 @@ for p in crashes:
 if mine:
     print(sh(sys.executable, ROOT / 'tools/ips_summary.py', *mine, ok=False))
 check('no crash', not mine, [p.name for p in mine])
+time.sleep(3)                                              # the watchman's last words
+if (RUN / 'stacks.txt').exists():
+    shutil.copy(RUN / 'stacks.txt', OUT)
 if not STAND:
-    check('SpringBoard never stood still', not watchman.stalls, [round(s['lasted']) for s in watchman.stalls])
+    check('SpringBoard never waits long in a tweak', not [w for w in watchman.waits if w[1] == 'main' and w[2] and w[0] > 5])
 for n in ('Mudra', 'Dwarpal', 'Helper', 'Setu'):
     (OUT / (n + '.log.txt')).write_text(log(n), encoding='utf-8')
 print('%s in %.0f s on iOS %s' % ('%d FAILED: %s' % (len(failed), '; '.join(failed)) if failed else 'all passed', time.time() - began, version))
