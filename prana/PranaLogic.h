@@ -25,11 +25,13 @@ typedef enum { PranaFree = 0, PranaAtLimit, PranaTooHot } PranaReason;
 typedef struct {
     PranaReason reason;         // why charging is paused, PranaFree: it is not
     bool full;                  // "charge to 100 % this once", until the plug is pulled
-    double since;               // when the pause began
-    double asked;               // when the battery was last told
+    double asked;               // when a pause began or ended, or when the pause was last asked for again
     int tries;                  // how often it was told without effect
     bool deaf;                  // this battery does not listen: nothing more is tried until the next plug
     bool plugged;
+    int limit;                  // the limit it rests at: a higher one counts at once
+    bool stuck;                 // plugged in and free to charge, but nothing goes in…
+    double again;               // …so it is told to charge once more from then on
 } PranaState;
 
 typedef enum {

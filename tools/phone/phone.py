@@ -164,6 +164,13 @@ def test_prana():
         time.sleep(3)
         if level < 97:
             print(phone('/usr/libexec/pranad try 150', seconds=200))
+            # a pause that nobody ends: the test program and then the service are killed while the battery rests
+            start = len(log('prana'))
+            phone("sh -c '/usr/libexec/pranad try 60 >/dev/null 2>&1 & p=$!; sleep 25; kill -9 $p'", seconds=60)
+            phone('kill -9 ' + tell('pid', 'pranad').split()[0])
+            check('killed in the middle of a pause: the next start lets it charge again', wait_log('prana', 'told the battery to charge', start, 40), log('prana', start))
+            going = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) > 60, 200, 8)
+            check('and it does', going, read())
             level = int(re.search(r'level (\d+)', read()).group(1))
         else:
             print('the battery is nearly full, so the switch is only tested together with the limit')
@@ -235,7 +242,7 @@ def test_vaidya():
     finally:
         phone('rm -f %s.dylib %s.plist %s.dylib.vaidya %s.plist.vaidya %s/looptest_left %s/vaidya_test' % (lib, lib, lib, lib, LOGS, LOGS), ok=True)
         # its memory of the test goes too, or Settings would name LoopTest as the last trouble
-        phone('launchctl unload /Library/LaunchDaemons/com.adarsh.vaidya.plist; rm -f /var/mobile/Library/Vaidya/loop /var/mobile/Library/Vaidya/status.plist; launchctl load /Library/LaunchDaemons/com.adarsh.vaidya.plist', ok=True)
+        phone('launchctl unload /Library/LaunchDaemons/com.adarsh.vaidya.plist; cd /var/mobile/Library/Vaidya && rm -f loop suspect.plist status.plist; launchctl load /Library/LaunchDaemons/com.adarsh.vaidya.plist', ok=True)
     print('left behind:', phone('ls %s* 2>/dev/null' % lib, ok=True) or 'nothing')
     if aside():
         print('one more respring, so that these start again:', ', '.join(aside()))
@@ -273,11 +280,22 @@ def test_dwarpal():
     wait_log('dwarpal', 'contacts: ', 0, 25)                     # asked 15 seconds after a respring
     read = re.findall(r'contacts: .*', log('dwarpal'))
     check('it can read the contacts', read and 'can be read' in read[-1], read)
-    said = commands('dwarpal', 'close', 'call +911140000001 unknown', 'call +911140000002 known', 'call +911140000001 unknown')
-    print(said)
-    check('unknown: silent; known: rings; twice in three minutes: rings', re.findall(r'made-up call: (\w+)', said) == ['silent', 'rings', 'rings'])
-    said = commands('dwarpal', 'note bundl.swiggy | Swiggy | Your order is on its way. Ravi will reach you in 12 minutes', 'call +911140000003 unknown', 'state', 'close')
-    check('a delivery opens the gate', 'made-up call: rings' in said and 'open until' in said, said)
+    was = re.search(r', for (\S.*)', commands('dwarpal', 'state'))
+    try:
+        said = commands('dwarpal', 'close', 'call +911140000001 unknown', 'call +911140000002 known', 'call +911140000001 unknown', 'call hidden unknown')
+        print(said)
+        check('unknown: silent; known: rings; twice in three minutes: rings; hidden: silent', re.findall(r'made-up call: (\w+)', said) == ['silent', 'rings', 'rings', 'silent'])
+        said = commands('dwarpal', 'talk +911140000004', 'call +911140000004 unknown')
+        check('one that was talked to before: rings', 'made-up call: rings' in said and 'you talked to this number' in said, said)
+        said = commands('dwarpal', 'note bundl.swiggy | Swiggy | Your order is on its way. Ravi will reach you in 12 minutes', 'call +911140000003 unknown', 'state', 'close')
+        check('a delivery opens the gate', 'made-up call: rings' in said and 'open until' in said, said)
+        said = commands('dwarpal', 'call 112 dialled', 'call +911140000005 unknown')           # made up: nothing is dialled
+        check('after a call for help everything rings', 'made-up call: rings' in said and 'open for a day' in said, said)
+    finally:
+        commands('dwarpal', 'forget +911140000004', 'close')
+        if was:
+            tell('post', 'com.adarsh.dwarpal/open')
+            print('it was open before, for %s: open again for an hour' % was.group(1))
     print('LOOK: ask someone whose number is not in the contacts to call: the screen lights up without a sound.')
 
 
@@ -285,7 +303,7 @@ def test_setu():
     check('the service runs', int(tell('pid', 'setud').split()[0]))
     print(log('setu')[-600:])
     if 'connected' not in log('setu')[-400:]:
-        print('the PC is not connected: run setu/pc/setup.ps1 in your own terminal')
+        print('the PC is not connected. In your own terminal: powershell -NoProfile -ExecutionPolicy Bypass -File "%s"' % (ROOT / 'setu/pc/setup.ps1'))
         return
     clip = lambda: subprocess.run(['powershell', '-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw'], capture_output=True).stdout.decode('utf-8', 'replace').strip()
     a, b = 'Setu test %d ✓' % time.time(), 'PC test %d नमस्ते' % time.time()
@@ -293,7 +311,10 @@ def test_setu():
     check('phone to PC', until(lambda: clip() == a, 8))
     subprocess.run(['powershell', '-NoProfile', '-Command', "Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s')))" % __import__('base64').b64encode(b.encode()).decode()])
     check('PC to phone', until(lambda: tell('copied', b, who='iphone') == 'yes', 8))
-    print(log('setu')[-500:])
+    if phone('ls %s/mudra_test 2>/dev/null' % LOGS, ok=True):
+        commands('mudra', 'note com.adarsh.mudra.test | Bank | 739152 is your OTP for login', 'wait 1')
+        check('a code that Mudra finds is in the clipboard of the PC', until(lambda: clip() == '739152', 8))
+    print(log('setu')[-700:])
     print('LOOK: take a screenshot on the phone: a message comes up on the PC, the picture is in Pictures\\Setu.')
 
 

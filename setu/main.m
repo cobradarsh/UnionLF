@@ -4,6 +4,10 @@
     the key, which only the cable hands over, a connection ends after the greeting. While no PC is connected it does
     nothing but wait.
 
+    What is copied here stays in memory for ten minutes, or until the PC has said that it got it. So a copy that was sent
+    while the PC was just going away, or before it came, reaches it as soon as it is back. The PC does the same with what
+    is copied there. Both say with their hello how long ago something was copied: only the newer one is sent.
+
       setud           the service
       setud key       prints the key (for setu/pc/setup.ps1, over SSH on the cable)                                 */
 
@@ -21,11 +25,13 @@
 static NSData *gKey;
 static NSMutableArray<SetuLine *> *gLines;                     // main queue
 static dispatch_source_t gDoor, gFinder;
-static int gGuests;                                            // connections that have not greeted yet
+static int gGuests[2];                                         // connections that have not greeted yet: over Wi-Fi, over the cable
 
-// The last thing that was copied while no PC was there. It is sent if one comes soon.
+// The last thing that was copied, until the PC has it.
 static SetuItem *gHeld;
 static double gHeldAt;
+static uint32_t gHeldNumber;                                   // goes along with the ping after it and comes back
+static double gCopiedAt;                                       // when something was copied here last, also what is not for the PC
 
 #pragma mark - the key
 
@@ -62,23 +68,40 @@ static void SetuShow(void) {
 
 static void SetuLast(NSString *what) { KitStatus(@"last", [NSString stringWithFormat:@"%@, %@", what, KitClock(KitNow())]); }
 
-static void SetuSendAll(SetuKind kind, NSData *data, NSString *what) {
-    for (SetuLine *line in gLines) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ if ([line send:kind data:data]) KitLog(@"%@ to the PC, %lu bytes", what, (unsigned long)data.length); });
-    if (gLines.count) SetuLast([what stringByAppendingString:@" to the PC"]);
+static void SetuSend(SetuKind kind, NSArray<NSData *> *parts, NSData *ping, NSString *what) {
+    SetuLine *line = gLines.firstObject;
+    if (!line) return;
+    dispatch_async(line.sender, ^{
+        if (![line send:kind parts:parts]) return;
+        KitLog(@"%@ to the PC, %lu bytes", what, (unsigned long)parts.lastObject.length);
+        if (ping) [line send:SetuPing parts:@[ ping ]];
+    });
+    SetuLast([what stringByAppendingString:@" to the PC"]);
 }
 
-static void SetuSendItem(SetuItem *item) {
-    if (item.text) SetuSendAll(SetuText, [item.text dataUsingEncoding:NSUTF8StringEncoding], @"text");
-    else if (item.image && KitBool(@"images", YES)) SetuSendAll(SetuImage, item.image, @"picture");
+static void SetuSendHeld(void) {
+    if (KitNow() - gHeldAt > 600) gHeld = nil;                 // the timer below stands still while the phone sleeps
+    if (!gHeld || !gLines.firstObject.ready) return;
+    NSData *number = [NSData dataWithBytes:&gHeldNumber length:sizeof gHeldNumber];
+    if (gHeld.text) SetuSend(SetuText, @[ [gHeld.text dataUsingEncoding:NSUTF8StringEncoding allowLossyConversion:YES] ], number, @"text");
+    else SetuSend(SetuImage, @[ gHeld.image ], number, @"picture");
 }
 
 static void SetuCopied(SetuItem *item) {
-    if (!KitBool(@"enabled", YES) || !KitBool(@"clipboard", YES)) return;
+    gHeld = nil;                                               // this one is newer
+    gCopiedAt = KitNow();
     if (item.text.length > 2000000 || item.image.length > 30000000) { KitLog(@"clipboard: too big, not sent"); return; }
-    if (gLines.count) { SetuSendItem(item); return; }
+    if (!item) return;
     gHeld = item;
-    gHeldAt = KitNow();
-    KitAfter(601, ^{ if (gHeld == item) gHeld = nil; });       // ten minutes, in memory only
+    gHeldAt = gCopiedAt;
+    gHeldNumber++;
+    KitAfter(600, ^{ if (gHeld == item) gHeld = nil; });
+    SetuSendHeld();
+}
+
+static SetuWish SetuWanted(void) {                             // asked before anything is read
+    if (!KitBool(@"enabled", YES) || !KitBool(@"clipboard", YES)) return SetuWishNothing;
+    return KitBool(@"images", YES) ? SetuWishAll : SetuWishText;
 }
 
 static void SetuShotTaken(NSString *file) {
@@ -89,10 +112,7 @@ static void SetuShotTaken(NSString *file) {
     if (!df) { df = [NSDateFormatter new]; df.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]; df.dateFormat = @"yyyy-MM-dd HH.mm.ss"; }
     NSData *name = [[NSString stringWithFormat:@"iPhone %@.png", [df stringFromDate:[NSDate date]]] dataUsingEncoding:NSUTF8StringEncoding];
     uint8_t len[2] = { (uint8_t)(name.length >> 8), (uint8_t)name.length };
-    NSMutableData *all = [NSMutableData dataWithBytes:len length:2];
-    [all appendData:name];
-    [all appendData:d];
-    SetuSendAll(SetuShot, all, @"screenshot");
+    SetuSend(SetuShot, @[ [NSData dataWithBytes:len length:2], name, d ], nil, @"screenshot");
 }
 
 static void SetuCodeFound(void) {                              // Mudra left one in a file that only this user can read
@@ -102,7 +122,7 @@ static void SetuCodeFound(void) {                              // Mudra left one
     unlink(file.fileSystemRepresentation);
     if (!KitBool(@"enabled", YES) || !KitBool(@"codes", YES) || gLines.count == 0 || KitNow() - [d[@"at"] doubleValue] > 30) return;
     NSData *json = [NSJSONSerialization dataWithJSONObject:@{ @"code": [d[@"code"] description] ?: @"", @"from": [d[@"from"] description] ?: @"" } options:0 error:nil];
-    if (json) SetuSendAll(SetuCode, json, @"code");
+    if (json) SetuSend(SetuCode, @[ json ], nil, @"code");
 }
 
 #pragma mark - what comes in
@@ -110,9 +130,28 @@ static void SetuCodeFound(void) {                              // Mudra left one
 static void SetuCame(SetuLine *line, SetuKind kind, NSData *data) {
     if (kind == SetuHello) {
         NSDictionary *d = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        NSString *name = [d isKindOfClass:NSDictionary.class] ? d[@"name"] : nil;
+        if (![d isKindOfClass:NSDictionary.class]) d = nil;
+        NSString *name = d[@"name"];
+        NSNumber *copied = d[@"copied"];
         if ([name isKindOfClass:NSString.class] && name.length && name.length < 64) line.name = name;
         SetuShow();
+        if (line.ready) return;
+        line.ready = YES;
+        NSData *hello = [NSJSONSerialization dataWithJSONObject:gCopiedAt > 0 ? @{ @"copied": @(KitNow() - gCopiedAt) } : @{} options:0 error:nil];
+        dispatch_async(line.sender, ^{ [line send:SetuHello parts:@[ hello ]]; });
+        if (gHeld && [copied isKindOfClass:NSNumber.class] && copied.doubleValue < KitNow() - gHeldAt) {
+            gHeld = nil;
+            KitLog(@"something newer was copied on the PC: ours is not sent");
+        }
+        SetuSendHeld();
+        return;
+    }
+    if (kind == SetuPing) {                                    // what came before it is in the clipboard by now
+        dispatch_async(line.sender, ^{ [line send:SetuPong parts:@[ data ]]; });
+        return;
+    }
+    if (kind == SetuPong) {
+        if (data.length == sizeof gHeldNumber && memcmp(data.bytes, &gHeldNumber, sizeof gHeldNumber) == 0) gHeld = nil;      // the PC has it
         return;
     }
     if ((kind != SetuText && kind != SetuImage) || !KitBool(@"clipboard", YES)) return;
@@ -126,19 +165,17 @@ static void SetuCame(SetuLine *line, SetuKind kind, NSData *data) {
     SetuLast(item.text ? @"text from the PC" : @"picture from the PC");
 }
 
-static void SetuServe(int sock) {                              // a thread per connection, ends with it
-    SetuLine *line = [[SetuLine alloc] initWithSocket:sock];
+static void SetuServe(SetuLine *line) {                        // a thread per connection, ends with it
     BOOL ok = [line greetWithKey:gKey];
     dispatch_sync(dispatch_get_main_queue(), ^{
-        gGuests--;
+        gGuests[line.cable ? 1 : 0]--;
         if (!ok) { KitLog(@"a connection without the right key was refused"); return; }
+        line.greeted = YES;
         for (SetuLine *old in [gLines copy]) [old hangUp];     // one PC: the new connection replaces the old one
         [gLines removeAllObjects];
         [gLines addObject:line];
-        KitLog(@"connected");
+        KitLog(@"connected%@", line.cable ? @"" : @" over Wi-Fi");
         SetuShow();
-        if (gHeld && KitNow() - gHeldAt < 600) SetuSendItem(gHeld);
-        gHeld = nil;
     });
     if (!ok) { [line hangUp]; return; }
     for (;;) {
@@ -146,8 +183,7 @@ static void SetuServe(int sock) {                              // a thread per c
             SetuKind kind = 0;
             NSData *data = [line receive:&kind];
             if (!data) break;
-            if (kind == SetuPing) [line send:SetuPong data:nil];
-            else dispatch_async(dispatch_get_main_queue(), ^{ SetuCame(line, kind, data); });
+            dispatch_async(dispatch_get_main_queue(), ^{ SetuCame(line, kind, data); });
         }
     }
     [line hangUp];
@@ -193,19 +229,27 @@ static void SetuOpenDoor(void) {
         return;
     }
     BOOL wifi = KitBool(@"wifi", YES);
+    if (!wifi) for (SetuLine *line in gLines) if (!line.cable) [line hangUp];
     // the old sockets are closed a moment later
     KitAfter(0.3, ^{
         int s = SetuListen(SOCK_STREAM, wifi);
         if (s < 0) { KitStatus(@"state", @"The port is taken"); KitAfter(30, ^{ if (!gDoor) SetuOpenDoor(); }); return; }
         gDoor = SetuSource(s, ^{
-            int c = accept(s, NULL, NULL);
+            struct sockaddr_in from = { 0 };
+            socklen_t size = sizeof from;
+            int c = accept(s, (struct sockaddr *)&from, &size);
             if (c < 0) return;
-            if (gGuests >= 4) { close(c); return; }            // strangers do not pile up
+            BOOL cable = from.sin_addr.s_addr == htonl(INADDR_LOOPBACK);
+            int *guests = &gGuests[cable ? 1 : 0];
+            if (*guests >= 4) { close(c); return; }            // strangers do not pile up, and never keep the cable busy
             int on = 1;
             fcntl(c, F_SETFL, 0);
             setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-            gGuests++;
-            NSThread *t = [[NSThread alloc] initWithBlock:^{ SetuServe(c); }];
+            ++*guests;
+            SetuLine *line = [[SetuLine alloc] initWithSocket:c cable:cable];
+            __weak SetuLine *guest = line;
+            KitAfter(10, ^{ if (!guest.greeted) [guest hangUp]; });            // one that sends a byte now and then
+            NSThread *t = [[NSThread alloc] initWithBlock:^{ SetuServe(line); }];
             t.name = @"line";
             [t start];
         });
@@ -235,9 +279,10 @@ int main(int argc, char *argv[]) {
         }
         signal(SIGPIPE, SIG_IGN);
         KitLog(@"Setu %@ (pid %d)", KIT_NSVERSION, getpid());
+        KitMemoryLimit(200);                                   // a picture of 12 megapixels is 48 MB in memory
         if (!gKey) SetuNewKey();
         gLines = [NSMutableArray array];
-        SetuPasteStart(^(SetuItem *item) { SetuCopied(item); });
+        SetuPasteStart(^{ return SetuWanted(); }, ^(SetuItem *item) { SetuCopied(item); });
         SetuShotsStart(^(NSString *file) { SetuShotTaken(file); });
         KitListen("com.adarsh.mudra/code", ^{ SetuCodeFound(); });
         __block NSString *was = SetuDoorSettings();

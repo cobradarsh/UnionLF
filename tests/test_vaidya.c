@@ -20,8 +20,13 @@ int main(void) {
         VaidyaState st = { 0 };
         VaidyaOrder a = run(&st, 17, crash, false), b = run(&st, 41, crash, false), c = run(&st, 59, crash, false);
         CHECK("the third quick one is a loop", a == VaidyaNothing && b == VaidyaNothing && c == VaidyaTurnOff);
-        CHECK("it stops then", vaidya_lives(&st, t, t + 121, false) && st.bad == 0 && st.stage == 0);
+        CHECK("it stops then", !vaidya_lives(&st, t, t + VAIDYA_QUICK - 1, false) && vaidya_lives(&st, t, t + VAIDYA_QUICK + 1, false) && st.bad == 0 && st.stage == 0);
         CHECK("said once", !vaidya_lives(&st, t, t + 300, false));
+    }
+    {   // it hangs: killed about a minute after it stopped answering
+        VaidyaState st = { 0 };
+        run(&st, 65, crash, false); run(&st, 80, crash, false);
+        CHECK("a loop of hangs is one too", run(&st, 150, crash, false) == VaidyaTurnOff);
     }
     {   // the wrong one was turned off
         VaidyaState st = { 0 };

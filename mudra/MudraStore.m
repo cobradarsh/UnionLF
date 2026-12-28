@@ -10,14 +10,20 @@
 @implementation SmritiEntry
 @end
 
+static NSString *SmritiFile(NSString *end) { return [KitDataFile(@"history.db") stringByAppendingString:end]; }
+
 @implementation SmritiStore {
     sqlite3 *_db;
-    BOOL _write;
+    BOOL _write, _damaged;                                     // _damaged: SQLite says so, it is not only busy or the disk full
 }
+
+- (void)failed:(int)code { if ((code & 0xff) == SQLITE_CORRUPT || (code & 0xff) == SQLITE_NOTADB) _damaged = YES; }
 
 - (BOOL)run:(NSString *)sql {
     char *error = NULL;
-    if (sqlite3_exec(_db, sql.UTF8String, NULL, NULL, &error) == SQLITE_OK) return YES;
+    int rc = sqlite3_exec(_db, sql.UTF8String, NULL, NULL, &error);
+    if (rc == SQLITE_OK) return YES;
+    [self failed:rc];
     KitLog(@"history: %s", error ?: "?");
     sqlite3_free(error);
     return NO;
@@ -25,7 +31,8 @@
 
 - (BOOL)openAt:(NSString *)path {
     int flags = (_write ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READWRITE) | SQLITE_OPEN_NOMUTEX;
-    if (sqlite3_open_v2(path.fileSystemRepresentation, &_db, flags, NULL) != SQLITE_OK) { [self close]; return NO; }
+    int rc = sqlite3_open_v2(path.fileSystemRepresentation, &_db, flags, NULL);
+    if (rc != SQLITE_OK) { [self failed:rc]; [self close]; return NO; }
     sqlite3_busy_timeout(_db, 2000);
     if (!_write) return [self number:@"SELECT count(*) FROM sqlite_master WHERE name = 'note'"] == 1;
     BOOL ok = [self run:@"PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 128; PRAGMA journal_size_limit = 1048576;"]
@@ -41,19 +48,19 @@
 - (instancetype)initForWriting:(BOOL)write {
     if (!(self = [super init])) return nil;
     _write = write;
-    NSString *path = KitDataFile(@"history.db");
-    if ([self openAt:path]) return self;
-    [self close];
-    if (!write) return nil;
-    KitLog(@"history: the file cannot be used and is put aside");
-    for (NSString *end in @[ @"", @"-wal", @"-shm" ]) {
-        NSString *from = [path stringByAppendingString:end];
-        if (end.length) unlink(from.fileSystemRepresentation);
-        else rename(from.fileSystemRepresentation, [path stringByAppendingString:@".broken"].fileSystemRepresentation);
-    }
-    if ([self openAt:path]) return self;
+    if ([self openAt:SmritiFile(@"")]) return self;
+    if (write && _damaged && [self beginAnew]) return self;
     [self close];
     return nil;
+}
+
+- (BOOL)beginAnew {
+    KitLog(@"history: the file is damaged and is put aside");
+    [self close];
+    _damaged = NO;
+    for (NSString *end in @[ @"-wal", @"-shm" ]) unlink(SmritiFile(end).fileSystemRepresentation);
+    rename(SmritiFile(@"").fileSystemRepresentation, SmritiFile(@".broken").fileSystemRepresentation);
+    return [self openAt:SmritiFile(@"")];
 }
 
 - (void)close {
@@ -63,23 +70,32 @@
 
 - (void)dealloc { [self close]; }
 
+// A text of an app can hold half a character, for which there is no UTF-8: a "?" stands for it then.
+static int SmritiBind(sqlite3_stmt *st, int at, NSString *s) {
+    const char *bytes = s.UTF8String;
+    if (bytes) return sqlite3_bind_text(st, at, bytes, -1, SQLITE_TRANSIENT);
+    NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding allowLossyConversion:YES];
+    return sqlite3_bind_text(st, at, d.length ? d.bytes : "", (int)d.length, SQLITE_TRANSIENT);
+}
+
 // Runs one statement; `each` is called for every row it gives.
 - (BOOL)ask:(NSString *)sql with:(NSArray *)values each:(void (^)(sqlite3_stmt *st))each {
     sqlite3_stmt *st = NULL;
     if (!_db || sqlite3_prepare_v2(_db, sql.UTF8String, -1, &st, NULL) != SQLITE_OK) {
+        if (_db) [self failed:sqlite3_errcode(_db)];
         KitLog(@"history: %s", _db ? sqlite3_errmsg(_db) : "closed");
         return NO;
     }
     int at = 0;
     for (id v in values) {
         at++;
-        if ([v isKindOfClass:NSString.class]) sqlite3_bind_text(st, at, [v UTF8String], -1, SQLITE_TRANSIENT);
+        if ([v isKindOfClass:NSString.class]) SmritiBind(st, at, v);
         else if (CFNumberIsFloatType((__bridge CFNumberRef)v)) sqlite3_bind_double(st, at, [v doubleValue]);
         else sqlite3_bind_int64(st, at, [v longLongValue]);
     }
     int rc;
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) if (each) each(st);
-    if (rc != SQLITE_DONE) KitLog(@"history: %s", sqlite3_errmsg(_db));
+    if (rc != SQLITE_DONE) { [self failed:rc]; KitLog(@"history: %s", sqlite3_errmsg(_db)); }
     sqlite3_finalize(st);
     return rc == SQLITE_DONE;
 }
@@ -93,15 +109,25 @@
 - (NSInteger)count { return (NSInteger)MAX(0, [self number:@"SELECT count(*) FROM note"]); }
 
 - (BOOL)add:(NSArray<SmritiEntry *> *)entries most:(NSInteger)most days:(NSInteger)days {
+    if ([self addAll:entries most:most days:days]) return YES;
+    return _damaged && _write && [self beginAnew] && [self addAll:entries most:most days:days];
+}
+
+- (BOOL)addAll:(NSArray<SmritiEntry *> *)entries most:(NSInteger)most days:(NSInteger)days {
     if (![self run:@"BEGIN IMMEDIATE"]) return NO;
-    BOOL ok = YES;
+    NSUInteger lost = 0;                                       // one that cannot be saved does not cost the others
     for (SmritiEntry *e in entries) {
-        ok = ok && [self ask:@"INSERT INTO note (at, app, title, sub, body) VALUES (?, ?, ?, ?, ?)"
-                        with:@[ @(e.when), e.app ?: @"", e.title ?: @"", e.subtitle ?: @"", e.body ?: @"" ] each:nil];
+        if ([self ask:@"INSERT INTO note (at, app, title, sub, body) VALUES (?, ?, ?, ?, ?)"
+                 with:@[ @(e.when), e.app ?: @"", e.title ?: @"", e.subtitle ?: @"", e.body ?: @"" ] each:nil]) continue;
+        lost++;
+        if (_damaged || sqlite3_get_autocommit(_db)) break;    // SQLite has given up the whole transaction
     }
+    BOOL ok = !_damaged && !sqlite3_get_autocommit(_db) && (lost == 0 || lost < entries.count);
+    if (lost) KitLog(@"history: %lu of %lu cannot be saved", (unsigned long)lost, (unsigned long)entries.count);
     ok = ok && [self ask:@"DELETE FROM note WHERE at < ?" with:@[ @(KitNow() - days * 86400.0) ] each:nil];
     ok = ok && [self ask:@"DELETE FROM note WHERE id <= (SELECT id FROM note ORDER BY id DESC LIMIT 1 OFFSET ?)" with:@[ @(MAX(1, most)) ] each:nil];
-    if (![self run:ok ? @"COMMIT" : @"ROLLBACK"]) return NO;
+    if (!ok && sqlite3_get_autocommit(_db)) return NO;         // rolled back already
+    if (![self run:ok ? @"COMMIT" : @"ROLLBACK"]) { if (ok && !sqlite3_get_autocommit(_db)) [self run:@"ROLLBACK"]; return NO; }
     if (ok && [self number:@"PRAGMA freelist_count"] > 64) [self run:@"PRAGMA incremental_vacuum(64)"];
     return ok;
 }
@@ -122,6 +148,7 @@ static NSString *const kColumns = @"SELECT note.id, note.at, note.app, note.titl
         [values addObject:[asked componentsJoinedByString:@" "]];
     }
     if (app.length) { [where addObject:@"note.app = ?"]; [values addObject:app]; }
+    for (NSString *h in _hidden) { [where addObject:@"note.app <> ?"]; [values addObject:h]; }
     if (row > 0) { [where addObject:@"note.id < ?"]; [values addObject:@(row)]; }
     if (where.count) [sql appendFormat:@" WHERE %@", [where componentsJoinedByString:@" AND "]];
     [sql appendFormat:@" ORDER BY note.id DESC LIMIT %ld", (long)MAX(1, limit)];
@@ -140,8 +167,9 @@ static NSString *const kColumns = @"SELECT note.id, note.at, note.app, note.titl
 - (NSArray<NSArray *> *)apps {
     NSMutableArray *out = [NSMutableArray array];
     [self ask:@"SELECT app, count(*) AS n FROM note GROUP BY app ORDER BY n DESC, app" with:@[] each:^(sqlite3_stmt *st) {
-        const char *app = (const char *)sqlite3_column_text(st, 0);
-        if (app) [out addObject:@[ @(app) ?: @"", @(sqlite3_column_int64(st, 1)) ]];
+        const char *t = (const char *)sqlite3_column_text(st, 0);
+        NSString *app = t ? @(t) : nil;
+        if (app && ![self->_hidden containsObject:app]) [out addObject:@[ app, @(sqlite3_column_int64(st, 1)) ]];
     }];
     return out;
 }
@@ -155,6 +183,7 @@ static NSString *const kColumns = @"SELECT note.id, note.at, note.app, note.titl
 - (BOOL)removeApp:(NSString *)app { return [self ask:@"DELETE FROM note WHERE app = ?" with:@[ app ] each:nil]; }
 
 - (BOOL)removeAll {
+    unlink(SmritiFile(@".broken").fileSystemRepresentation);
     // the word index keeps deleted words until it is rebuilt: rebuild it, and overwrite the pages
     return [self run:@"PRAGMA secure_delete = ON; DELETE FROM note; INSERT INTO words (words) VALUES ('rebuild'); PRAGMA secure_delete = OFF; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA incremental_vacuum;"];
 }

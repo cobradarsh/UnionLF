@@ -1,8 +1,10 @@
 /*  Tweak.m — Dwarpal: unknown numbers do not ring, except around a delivery or a cab.
 
     Loaded into SpringBoard only, and hooks nothing but the notification reader of the kit. iOS says itself when a call
-    comes in and whether it knows the caller (contacts, earlier calls). Silencing is what pressing the volume button
-    does: the sound and the vibration stop, the call screen stays, and the call is listed as usual.                   */
+    comes in and whether it knows the caller (contacts, numbers that were dialled on this phone); the callers the user
+    talked to are remembered here. Silencing is what pressing the volume button does: the sound and the vibration stop,
+    the call screen stays, and the call is listed as usual. After an emergency call everything rings for a day: the one
+    who calls back may have any number.                                                                               */
 
 #import "DwarpalGate.h"
 #import <Contacts/Contacts.h>
@@ -11,9 +13,11 @@
 
 static DwarpalGate *gGate;
 static NSMutableSet<NSString *> *gJudged;                      // calls that were looked at
+static NSMutableDictionary<NSString *, NSNumber *> *gTalking;  // calls that came in and were answered, since when
 static NSInteger gSilenced;
 
 static NSString *DwarpalFile(void) { return KitDataFile(@"gate.plist"); }
+static NSString *DwarpalTalkedFile(void) { return KitDataFile(@"talked.plist"); }
 
 static void DwarpalShow(void) {
     double now = KitNow();
@@ -26,6 +30,10 @@ static void DwarpalChanged(void) {                             // a respring mus
     DwarpalShow();
     double left = gGate.openUntil - KitNow();
     if (left > 0) KitAfter(left + 1, ^{ DwarpalShow(); });
+}
+
+static void DwarpalSaveTalked(void) {
+    KitWriteFile(DwarpalTalkedFile(), [NSPropertyListSerialization dataWithPropertyList:gGate.talked format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil], 0600);
 }
 
 static void DwarpalSettings(void) {
@@ -79,19 +87,52 @@ static void DwarpalDecide(id call, DwarpalCall *c) {
     KitLog(@"silenced: %@%@, %.0f ms", why, ok ? @"" : @", but iOS has no way to do it", (KitNow() - c.when) * 1000);
 }
 
-static void DwarpalLook(id call) {
-    if (!call || !DwarpalRinging(call)) return;
-    NSString *uuid = KitStr(call, @"callUUID");
-    if (uuid.length == 0 || [gJudged containsObject:uuid]) return;
-    if (gJudged.count > 100) [gJudged removeAllObjects];
-    [gJudged addObject:uuid];
+static NSString *DwarpalNumberOf(id call) { return KitStr(KitMsg(call, @"handle"), @"value"); }
+static BOOL DwarpalCellular(id call) { return KitBoolMsg(KitMsg(call, @"provider"), @"isTelephonyProvider", NO); }
+static BOOL DwarpalKnown(id call) { return KitBoolMsg(call, @"isKnownCaller", YES) || [KitMsg(call, @"contactIdentifiers") count] > 0; }
+
+// A call for help, or one for which iOS ends all the others (priority 2: an emergency service calls back).
+static BOOL DwarpalUrgent(id call) {
+    return KitBoolMsg(call, @"isEmergency", NO) || KitBoolMsg(call, @"isEmergencyCall", NO) || KitBoolMsg(call, @"isSOS", NO) || KitIntMsg(call, @"priority", 0) >= 2;
+}
+
+static void DwarpalDialled(id call) {
+    if (!DwarpalUrgent(call) && !DwarpalIsHelp(DwarpalNumberOf(call))) return;
+    double until = KitNow() + 86400;
+    if (until - gGate.openUntil < 600) return;                 // each call says several things
+    [gGate openFor:@"an emergency call" until:until];
+    KitLog(@"open for a day: a call for help was made");
+    DwarpalChanged();
+}
+
+static void DwarpalAnswered(id call, NSString *uuid, long long status) {
+    if (status == 1 && !gTalking[uuid]) gTalking[uuid] = @(KitNow());
+    if (status != 5 && status != 6) return;
+    NSNumber *since = gTalking[uuid];
+    [gTalking removeObjectForKey:uuid];
+    if (!since || KitNow() - since.doubleValue < 30 || !DwarpalCellular(call) || DwarpalKnown(call)) return;
+    [gGate talkedTo:DwarpalNumberOf(call) when:KitNow()];
+    DwarpalSaveTalked();
+    KitLog(@"talked to a caller for more than half a minute: may ring from now on (%lu such callers)", (unsigned long)gGate.talked.count);
+}
+
+static void DwarpalRang(id call, NSString *uuid, BOOL again) {
+    if (!again) {
+        if ([gJudged containsObject:uuid]) return;
+        if (gJudged.count > 100) [gJudged removeAllObjects];
+        [gJudged addObject:uuid];
+    }
     DwarpalCall *c = [DwarpalCall new];
     c.when = KitNow();
-    c.cellular = KitBoolMsg(KitMsg(call, @"provider"), @"isTelephonyProvider", NO);
-    c.emergency = KitBoolMsg(call, @"isEmergency", NO) || KitBoolMsg(call, @"isEmergencyCall", NO) || KitBoolMsg(call, @"isSOS", NO);
-    c.known = KitBoolMsg(call, @"isKnownCaller", YES) || [KitMsg(call, @"contactIdentifiers") count] > 0;
-    c.number = KitStr(KitMsg(call, @"handle"), @"value");
-    if (!gGate.enabled || !c.cellular || c.known) { DwarpalDecide(call, c); return; }
+    c.cellular = DwarpalCellular(call);
+    c.emergency = DwarpalUrgent(call);
+    c.known = DwarpalKnown(call);
+    c.number = DwarpalNumberOf(call);
+    if (!gGate.enabled || !c.cellular || c.known || c.emergency) { DwarpalDecide(call, c); return; }
+    if (c.number.length == 0 && !again) {                      // the number can come a moment after the call
+        KitAfter(0.6, ^{ if (DwarpalRinging(call)) DwarpalRang(call, uuid, YES); });
+        return;
+    }
     dispatch_async(DwarpalQueue(), ^{
         NSString *problem = nil;
         BOOL known = DwarpalInContacts(c.number, &problem);
@@ -103,6 +144,14 @@ static void DwarpalLook(id call) {
     });
 }
 
+static void DwarpalLook(id call) {
+    NSString *uuid = KitStr(call, @"callUUID");
+    if (uuid.length == 0) return;
+    if (!KitBoolMsg(call, @"isIncoming", NO)) DwarpalDialled(call);
+    else if (DwarpalRinging(call)) DwarpalRang(call, uuid, NO);
+    else DwarpalAnswered(call, uuid, KitIntMsg(call, @"status", 0));
+}
+
 static void DwarpalOpen(NSString *what, double minutes) {
     [gGate openFor:what until:KitNow() + minutes * 60];
     KitLog(@"open until %@", KitClock(gGate.openUntil));
@@ -112,27 +161,50 @@ static void DwarpalOpen(NSString *what, double minutes) {
 #pragma mark - tests
 
 @interface DwarpalMadeUp : NSObject                            // answers like a TUCall
-@property (nonatomic) BOOL isKnownCaller, isTelephonyProvider, muted;
+@property (nonatomic) BOOL isKnownCaller, isTelephonyProvider, isIncoming, muted;
+@property (nonatomic) int status;
 @property (nonatomic, copy) NSString *value, *callUUID;
 @end
 @implementation DwarpalMadeUp
-- (int)status { return 4; }
-- (BOOL)isIncoming { return YES; }
 - (id)provider { return self; }
 - (id)handle { return self; }
 - (void)suppressRingtone { _muted = YES; }
 @end
 
+// The way iOS says it, but only in the simulator: on the phone other tweaks listen too, and would take it for a real call.
+static void DwarpalSay(DwarpalMadeUp *c) {
+    if (KitTestDir()) [NSNotificationCenter.defaultCenter postNotificationName:@"TUCallCenterCallStatusChangedNotification" object:c];
+    else DwarpalLook(c);
+}
+
 static double DwarpalCommand(NSArray<NSString *> *words, NSString *line) {
-    if ([words[0] isEqualToString:@"call"] && words.count > 2) {               // call <number> known|unknown
+    if ([words[0] isEqualToString:@"call"] && words.count > 2) {               // call <number|hidden> known|unknown|dialled
         DwarpalMadeUp *c = [DwarpalMadeUp new];
-        c.value = words[1];
+        c.value = [words[1] isEqualToString:@"hidden"] ? nil : words[1];
         c.isTelephonyProvider = YES;
         c.isKnownCaller = [words[2] isEqualToString:@"known"];
+        c.isIncoming = ![words[2] isEqualToString:@"dialled"];
+        c.status = c.isIncoming ? 4 : 3;
         c.callUUID = NSUUID.UUID.UUIDString;
-        [NSNotificationCenter.defaultCenter postNotificationName:@"TUCallCenterCallStatusChangedNotification" object:c];
-        KitAfter(1, ^{ KitLog(@"made-up call: %@", c.muted ? @"silent" : @"rings"); });
-        return 1.2;
+        DwarpalSay(c);
+        if (!c.isIncoming) return 0.3;
+        KitAfter(1.5, ^{ KitLog(@"made-up call: %@", c.muted ? @"silent" : @"rings"); });
+        return 1.7;
+    } else if ([words[0] isEqualToString:@"talk"] && words.count > 1) {        // talk <number>: one that was answered 40 s ago ends
+        DwarpalMadeUp *c = [DwarpalMadeUp new];
+        c.value = words[1];
+        c.isTelephonyProvider = c.isIncoming = YES;
+        c.callUUID = NSUUID.UUID.UUIDString;
+        c.status = 1;
+        DwarpalSay(c);
+        gTalking[c.callUUID] = @(KitNow() - 40);
+        c.status = 6;
+        DwarpalSay(c);
+    } else if ([words[0] isEqualToString:@"forget"] && words.count > 1) {      // forget <number>: that one, not the real callers
+        NSMutableDictionary<NSString *, NSNumber *> *left = [gGate.talked mutableCopy];
+        for (NSString *digits in left.allKeys) if ([words[1] hasSuffix:digits]) [left removeObjectForKey:digits];
+        gGate.talked = left;
+        DwarpalSaveTalked();
     } else if ([words[0] isEqualToString:@"note"]) {           // note <bundle id> | title | text
         NSArray<NSString *> *p = [[line substringFromIndex:5] componentsSeparatedByString:@"|"];
         DwarpalNote *n = [DwarpalNote new];
@@ -155,8 +227,10 @@ __attribute__((constructor)) static void DwarpalInit(void) {
             dlopen("/System/Library/Frameworks/Contacts.framework/Contacts", RTLD_LAZY);
             gGate = [DwarpalGate new];
             gJudged = [NSMutableSet set];
+            gTalking = [NSMutableDictionary dictionary];
+            gGate.talked = [NSDictionary dictionaryWithContentsOfFile:DwarpalTalkedFile()] ?: @{};
             NSDictionary *was = [NSDictionary dictionaryWithContentsOfFile:DwarpalFile()];
-            if ([was[@"until"] doubleValue] > KitNow() && [was[@"until"] doubleValue] < KitNow() + 86400) [gGate openFor:[was[@"for"] description] until:[was[@"until"] doubleValue]];
+            if ([was[@"until"] doubleValue] > KitNow() && [was[@"until"] doubleValue] < KitNow() + 90000) [gGate openFor:[was[@"for"] description] until:[was[@"until"] doubleValue]];
             DwarpalSettings();
             [NSNotificationCenter.defaultCenter addObserverForName:@"TUCallCenterCallStatusChangedNotification" object:nil queue:nil usingBlock:^(NSNotification *n) {
                 id call = n.object;
@@ -166,9 +240,10 @@ __attribute__((constructor)) static void DwarpalInit(void) {
             BOOL reads = KitNotesStart(^(DwarpalNote *n) {
                 if (!gGate.enabled || !KitBool(@"deliveries", YES)) return;
                 NSString *text = [@[ n.title, n.subtitle, n.body ] componentsJoinedByString:@"\n"];
-                NSString *name = [KitHiddenApps() containsObject:n.app] ? @"a delivery" : KitAppName(n.app);
-                if (![gGate notification:n.app text:text name:name when:KitNow()]) return;
-                KitLog(@"open until %@ (a notification from %@)", KitClock(gGate.openUntil), n.app);
+                BOOL hidden = [KitHiddenApps() containsObject:n.app];
+                if (![gGate notification:n.app text:text name:hidden ? @"a delivery" : KitAppName(n.app) when:MIN(n.when, KitNow())]) return;
+                if (gGate.openUntil < KitNow()) return;        // it came hours late
+                KitLog(@"open until %@ (a notification from %@)", KitClock(gGate.openUntil), hidden ? @"a hidden app" : n.app);
                 DwarpalChanged();
             });
             KitLog(@"calls: watching; notifications: %@", reads ? @"watching" : @"not possible");

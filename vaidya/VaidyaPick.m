@@ -1,5 +1,6 @@
 /*  VaidyaPick.m — see VaidyaPick.h. Tweaks are the libraries in usr/lib/TweakInject with a filter next to them. A
-    library is turned off by giving both files the ending ".vaidya": the loader only takes *.dylib. Nothing is deleted.  */
+    library is turned off by giving both files the ending ".vaidya": the loader only takes *.dylib. dpkg does not know
+    these names, so off.plist remembers the package of each: once that is removed, its files go too.                   */
 
 #import "VaidyaPick.h"
 #import <sys/stat.h>
@@ -37,18 +38,19 @@ static BOOL IntoSpringBoard(NSDictionary *plist) {
         id list = filter[kind];
         for (id one in [list isKindOfClass:NSArray.class] ? list : list ? @[ list ] : @[]) {
             if (![one isKindOfClass:NSString.class]) continue;
+            if ([kind isEqualToString:@"Classes"]) return YES;  // SpringBoard has thousands of classes; from here it cannot be asked for them
             NSString *low = [one lowercaseString];
-            if ([low isEqualToString:@"com.apple.springboard"] || [low isEqualToString:@"springboard"] || [low isEqualToString:@"sbapplication"]) return YES;
-            // frameworks that SpringBoard uses as well: those tweaks load everywhere
-            if ([kind isEqualToString:@"Bundles"] && ([low isEqualToString:@"com.apple.uikit"] || [low isEqualToString:@"com.apple.foundation"] || [low isEqualToString:@"com.apple.uikitcore"]
-                || [low isEqualToString:@"com.apple.security"] || [low isEqualToString:@"com.apple.corefoundation"])) return YES;
+            if ([low isEqualToString:@"com.apple.springboard"] || [low isEqualToString:@"springboard"]) return YES;
+            // frameworks that SpringBoard uses as well
+            if ([kind isEqualToString:@"Bundles"] && [low hasPrefix:@"com.apple."] && [@[ @"uikit", @"uikitcore", @"foundation", @"corefoundation", @"security", @"frontboard",
+                @"frontboardservices", @"telephonyutilities", @"textinput", @"textinputui" ] containsObject:[low substringFromIndex:10]]) return YES;
         }
     }
     return NO;
 }
 
 // library -> package, and package -> when it was installed. dpkg writes <package>.list at every install.
-- (NSDictionary<NSString *, NSString *> *)owners:(NSMutableDictionary<NSString *, NSNumber *> *)installed {
+- (NSDictionary<NSString *, NSString *> *)owners:(nullable NSMutableDictionary<NSString *, NSNumber *> *)installed {
     NSMutableDictionary *owner = [NSMutableDictionary dictionary];
     NSString *info = [_root stringByAppendingPathComponent:@"var/lib/dpkg/info"];
     if (access(info.fileSystemRepresentation, R_OK) != 0) info = [_root stringByAppendingPathComponent:@"Library/dpkg/info"];
@@ -134,23 +136,56 @@ static BOOL IntoSpringBoard(NSDictionary *plist) {
     return NO;
 }
 
+- (NSMutableDictionary<NSString *, NSString *> *)aside {       // library -> its package, "" for a loose file
+    return [NSMutableDictionary dictionaryWithContentsOfFile:KitDataFile(@"off.plist")] ?: [NSMutableDictionary dictionary];
+}
+
+- (void)saveAside:(NSMutableDictionary<NSString *, NSString *> *)aside {
+    NSArray *off = [self turnedOff];
+    for (NSString *lib in aside.allKeys) if (![off containsObject:lib]) [aside removeObjectForKey:lib];
+    if (!aside.count) { unlink(KitDataFile(@"off.plist").fileSystemRepresentation); return; }
+    KitWriteFile(KitDataFile(@"off.plist"), [NSPropertyListSerialization dataWithPropertyList:aside format:NSPropertyListXMLFormat_v1_0 options:0 error:nil], 0600);
+}
+
 - (BOOL)turnOff:(VaidyaTweak *)tweak {
+    NSDictionary<NSString *, NSString *> *owner = [self owners:nil];
+    NSMutableDictionary<NSString *, NSString *> *aside = [self aside];
     BOOL any = NO;
     for (NSString *lib in tweak.libraries) for (NSString *end in @[ @".dylib", @".plist" ]) {
         NSString *file = [lib stringByAppendingString:end];
-        any |= [self move:file to:[file stringByAppendingString:OFF]];
+        if (![self move:file to:[file stringByAppendingString:OFF]]) continue;
+        any = YES;
+        aside[lib] = owner[lib] ?: @"";
     }
+    if (any) [self saveAside:aside];
     return any;
 }
 
+- (void)tidy {
+    NSMutableDictionary<NSString *, NSString *> *aside = [self aside];
+    NSArray<NSString *> *off = [self turnedOff];
+    if (!off.count) { if (aside.count) [self saveAside:aside]; return; }
+    NSDictionary<NSString *, NSString *> *owner = [self owners:nil];
+    BOOL any = NO;
+    for (NSString *lib in off) {
+        BOOL again = access([self file:[lib stringByAppendingString:@".dylib"]].fileSystemRepresentation, F_OK) == 0;
+        BOOL gone = aside[lib].length && owner.count && !owner[lib];
+        if (!again && !gone) continue;
+        KitLog(@"%@ was %@: what was put aside is deleted", lib, again ? @"installed again" : @"removed");
+        for (NSString *end in @[ @".dylib", @".plist" ]) unlink([self file:[[lib stringByAppendingString:end] stringByAppendingString:OFF]].fileSystemRepresentation);
+        any = YES;
+    }
+    if (any) [self saveAside:aside];
+}
+
 - (BOOL)turnOn:(NSArray<NSString *> *)libraries {
+    [self tidy];
     BOOL any = NO;
     for (NSString *lib in libraries) for (NSString *end in @[ @".plist", @".dylib" ]) {
-        NSString *file = [lib stringByAppendingString:end], *off = [file stringByAppendingString:OFF];
-        // installed again in the meantime: the new one stays, the old one goes
-        if (access([self file:file].fileSystemRepresentation, F_OK) == 0) { unlink([self file:off].fileSystemRepresentation); continue; }
-        any |= [self move:off to:file];
+        NSString *file = [lib stringByAppendingString:end];
+        any |= [self move:[file stringByAppendingString:OFF] to:file];
     }
+    if (any) [self saveAside:[self aside]];
     return any;
 }
 

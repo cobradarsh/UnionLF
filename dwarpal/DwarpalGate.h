@@ -19,7 +19,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)close;
 - (BOOL)notification:(NSString *)app text:(NSString *)text name:(NSString *)name when:(double)when;    // YES: it opened the gate (longer)
 - (BOOL)mayRing:(DwarpalCall *)call why:(NSString *_Nonnull *_Nonnull)why;
+
+// iOS knows the numbers in the contacts and the ones that were dialled on this phone. The callers the user talked to are
+// remembered here: the last ten digits and when that was, 300 at most, for 90 days.
+@property (nonatomic, copy) NSDictionary<NSString *, NSNumber *> *talked;
+- (void)talkedTo:(nullable NSString *)number when:(double)when;
 @end
+
+// A number that is dialled for help: 112, the police, an ambulance… (India, and what iOS takes for one everywhere)
+BOOL DwarpalIsHelp(NSString *_Nullable number);
 
 // 0: nothing to do with a delivery or a cab, 1: opens it for a while, 2: today (a parcel is out for delivery)
 int DwarpalKind(NSString *app, NSString *text);

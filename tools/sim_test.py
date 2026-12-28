@@ -76,7 +76,7 @@ def build():
     cc('Mudra.dylib', '-dynamiclib', *kit('Mudra', 'mudra'), 'kit/KitPill.m', 'kit/KitNotes.m', 'mudra/Tweak.m', 'mudra/MudraFind.m', 'mudra/MudraIOS.m', 'mudra/MudraStore.m', *ui, '-lsqlite3')
     cc('Dwarpal.dylib', '-dynamiclib', *kit('Dwarpal', 'dwarpal'), 'kit/KitPill.m', 'kit/KitNotes.m', 'dwarpal/Tweak.m', 'dwarpal/DwarpalGate.m', *ui, '-framework', 'Contacts')
     cc('Helper.dylib', '-dynamiclib', *kit('Helper', 'helper'), 'kit/KitNotes.m', 'sim/Helper.m', *ui)
-    cc('setud', *kit('Setu', 'setu'), 'setu/main.m', 'setu/SetuWire.m', 'setu/SetuPaste.m', 'setu/SetuShots.m', *ui, '-framework', 'Security',
+    cc('setud', *kit('Setu', 'setu'), 'setu/main.m', 'setu/SetuWire.m', 'setu/SetuPaste.m', 'setu/SetuShots.m', *ui, '-framework', 'Security', '-framework', 'ImageIO',
        '-Wl,-sectcreate,__TEXT,__entitlements,setu/entitlements.plist')
     for name in pack.WHAT:
         title = name.capitalize()
@@ -416,6 +416,9 @@ def test_dwarpal():
     else:
         calls = re.findall(r'made-up call: (\w+)', said)
         check('closed: silent, the second call and a known caller ring', calls == ['silent', 'rings', 'rings'], calls)
+    said = tell('Dwarpal', 'close', 'call hidden unknown', 'talk +911140000009', 'call +911140000009 unknown', 'forget +911140000009', 'call 112 dialled', 'call +911140000008 unknown', 'close')
+    calls = re.findall(r'made-up call: (\w+)', said)
+    check('a hidden number is silent, one you talked to rings, and after a call for help everything does', calls == ['silent', 'rings', 'rings'] and 'open for a day' in said, said)
     start = len(log('Dwarpal'))
     push(FOOD, 'FoodDemo', 'Hungry? Flat 60% off on your first order today, use code YUM')
     push(SHOP, 'ShopDemo', 'Your parcel is out for delivery and will arrive by 8 PM today')
@@ -425,7 +428,7 @@ def test_dwarpal():
     time.sleep(1.2)
     shot('7-gate')
     check('opened by hand from Settings', 'for by hand' in tell('Dwarpal', 'state'))
-    check('no numbers in the log', '98765' not in log('Dwarpal'))
+    check('no numbers in the log', not re.search(r'98765|11400000', log('Dwarpal')))
 
 
 def test_setu():
@@ -448,10 +451,16 @@ def test_setu():
 
         def comes(seconds=6):
             try:
-                return line.receive(seconds)
+                while True:
+                    kind, data = line.receive(seconds)
+                    if kind != PING:
+                        return kind, data
+                    line.send(PONG, data)                      # the phone asks whether it got here
             except (socket.timeout, ConnectionError) as x:
                 return type(x).__name__
         line.send(HELLO, b'{"name": "Mac"}')
+        got = comes()
+        check('it says hello too', got[0] == HELLO, got)
         line.send(TEXT, 'from the PC: नमस्ते ✓'.encode())
         got = until(lambda: simctl('pbpaste', UDID, ok=False) == 'from the PC: नमस्ते ✓', 8)
         check('text from the PC is in the clipboard of iOS', got, simctl('pbpaste', UDID, ok=False))

@@ -218,6 +218,16 @@ def png(wide, high):
     return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', wide, high, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(row[:1 + wide * 3] * high)) + part(b'IEND', b'')
 
 
+def lying_jpeg(folder, wide, high):
+    """a photo as an iPhone takes it upright: the picture lies on its side, and field 0x0112 says to turn it"""
+    file = folder / 'photo.jpg'
+    subprocess.run(['powershell', '-NoProfile', '-Command', "Add-Type -AssemblyName System.Drawing; $b = New-Object Drawing.Bitmap %d, %d; $b.Save('%s', [Drawing.Imaging.ImageFormat]::Jpeg)" % (wide, high, file)], check=True)
+    plain = file.read_bytes()
+    file.unlink()
+    note = b'Exif\0\0MM\0\x2a\0\0\0\x08' + struct.pack('>HHHIHHI', 1, 0x0112, 3, 1, 6, 0, 0)
+    return plain[:2] + b'\xff\xe1' + struct.pack('>H', len(note) + 2) + note + plain[2:]
+
+
 def dib(wide, high):
     return struct.pack('<IiiHHIIiiII', 40, wide, high, 1, 32, 0, wide * high * 4, 0, 0, 0, 0) + b'\x20\x40\x80\xff' * (wide * high)
 
@@ -246,12 +256,33 @@ def inside(exe, folder):
         kind, data = line.receive()
         check('it says its name', kind == HELLO and json.loads(data) == {'name': os.environ['COMPUTERNAME']})
 
-        def comes(seconds=4):
+        def comes(seconds=4, confirm=True):
             try:
-                return line.receive(seconds)
+                while True:
+                    kind, data = line.receive(seconds)
+                    if kind != PING:
+                        return kind, data
+                    if confirm:                                # it asks after each copy whether that got here
+                        line.send(PONG, data)
             except socket.timeout:
                 return None
-        check('nothing that was copied earlier is sent', comes(1.5) is None)
+
+        def back(n, seconds=20, **said):
+            """waits for connection number n; returns what the PC says first and answers like the phone"""
+            nonlocal line
+            if not until(lambda: len(phone.lines) >= n, seconds):
+                raise RuntimeError('it did not come back')
+            line = phone.lines[n - 1]
+            kind, data = line.receive()
+            assert kind == HELLO, kind
+            line.send(HELLO, json.dumps(said).encode())
+            return json.loads(data)
+        copy(text='before the hello')
+        check('nothing is sent before the phone said hello', comes(1.2) is None)
+        line.send(HELLO, b'{"copied": 0}')
+        check('something newer was copied on the phone: the PC keeps its own', comes(1.2) is None)
+        line.send(PING, b'abcd')
+        check('it answers a ping, with the same content', comes() == (PONG, b'abcd'))
         copy(text='from the PC: नमस्ते ✓')
         check('text to the phone', comes() == (TEXT, 'from the PC: नमस्ते ✓'.encode()))
         copy(text='hunter2', ExcludeClipboardContentFromMonitorProcessing=b'\1')
@@ -277,6 +308,8 @@ def inside(exe, folder):
         line.send(IMAGE, shot)
         check('a picture from the phone', until(lambda: paste('PNG') and paste('PNG')[:len(shot)] == shot) and u32.IsClipboardFormatAvailable(2) and u32.IsClipboardFormatAvailable(DIB))
         check('and it does not go back either', comes(1.2) is None)
+        line.send(IMAGE, lying_jpeg(folder, 64, 40))
+        check('a photo that lies on its side is turned upright', until(lambda: struct.unpack('<ii', (paste(DIB) or bytes(12))[4:12]) == (40, 64)))
 
         copy(text='mine')
         comes()
@@ -302,28 +335,48 @@ def inside(exe, folder):
 
         copy(text='x' * 900000)
         check('900,000 letters', comes() == (TEXT, b'x' * 900000))
+        comes(1)                                               # its question whether they got here
         line.close()
-        check('it comes back after a break', until(lambda: len(phone.lines) == 2, 15))
-        line = phone.lines[1]
-        check('with its name', comes()[0] == HELLO)
-        bent = bytearray(line.frame(TEXT, b'pay 100 to A'))
-        bent[10] ^= 1
+        said = back(2)
+        check('it comes back after a break, with its name', said['name'] == os.environ['COMPUTERNAME'])
+        check('and says how long ago something was copied', 0.5 < said['copied'] < 20)
+        check('what the phone confirmed does not come again', comes(1.2) is None)
+        copy(text='mine, not confirmed')
+        check('a text comes', comes(confirm=False) == (TEXT, b'mine, not confirmed'))
+        check('the phone goes away without an answer', line.receive()[0] == PING)
+        phone.there = False
+        line.close()
+        time.sleep(1.5)
+        phone.there = True
+        back(3, copied=3600)
+        check('so the text comes again', comes() == (TEXT, b'mine, not confirmed'))
+        check('and only once', comes(1.2) is None)
+        phone.there = False
+        line.close()
+        time.sleep(1.5)
+        copy(text='mine, while the phone was away')
+        time.sleep(1)
+        phone.there = True
+        said = back(4)
+        check('what was copied while the phone was away comes when it is back', comes() == (TEXT, b'mine, while the phone was away') and said['copied'] < 25)
         copy(text='mine again')
         comes()
+        bent = bytearray(line.frame(TEXT, b'pay 100 to A'))
+        bent[10] ^= 1
         line.sock.sendall(bytes(bent))
-        check('a changed message ends the line, and only that', until(lambda: len(phone.lines) == 3, 15) and paste() == 'mine again')
-        phone.lines[2].close()
+        check('a changed message ends the line, and only that', until(lambda: len(phone.lines) == 5, 15) and paste() == 'mine again')
+        phone.lines[4].close()
 
         phone.key = os.urandom(32)
         refused = phone.refused
-        check('a phone with another key gets nothing', until(lambda: phone.refused > refused, 15) and len(phone.lines) == 3)
+        check('a phone with another key gets nothing', until(lambda: phone.refused > refused, 15) and len(phone.lines) == 5)
         phone.key, phone.cable = key, False
         program.terminate(); program.wait(5)
         ini = (home / 'setu.ini').read_text().replace('wifi=0', 'wifi=1')
         (home / 'setu.ini').write_text(ini)
         program = subprocess.Popen([str(exe), '--folder', str(home)])
-        ok = until(lambda: len(phone.lines) == 4, 20)
-        check('without the cable it finds the phone on the network, past a liar', ok and phone.lines[3].how == 'wifi')
+        ok = until(lambda: len(phone.lines) == 6, 20)
+        check('without the cable it finds the phone on the network, past a liar', ok and phone.lines[5].how == 'wifi')
         again = subprocess.run([str(exe), '--folder', str(home)], timeout=10).returncode
         check('a second start ends at once', again == 0 and program.poll() is None)
         k32.OpenProcess.restype = w.HANDLE

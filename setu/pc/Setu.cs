@@ -13,6 +13,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -75,6 +76,7 @@ sealed class Link {
     readonly Action<Kind, byte[]> came;
     readonly Action changed;
     readonly AutoResetEvent wake = new AutoResetEvent(false);
+    long reason, asked;                                        // seconds: a reason to expect the phone; a look on Wi-Fi
     volatile Line line;
     volatile bool stop;
     public volatile string Problem = "";
@@ -86,16 +88,24 @@ sealed class Link {
     }
 
     public string How { get { Line l = line; return l == null ? null : l.How; } }
-    public void Wake() { wake.Set(); }
+    public bool Ready { get { Line l = line; return l != null && l.Ready; } }
     public void Drop() { Line l = line; if (l != null) l.Dispose(); wake.Set(); }
     public void Stop() { stop = true; Drop(); }
 
-    public void Send(Kind kind, byte[] data, string what) {
+    // Something happened that makes it likely that the phone is there: look at once, and often for two minutes.
+    public void Hurry() { Interlocked.Exchange(ref reason, Now()); Interlocked.Exchange(ref asked, 0); wake.Set(); }
+    static long Now() { return DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond; }
+
+    // `ping` goes after it and comes back when the phone has it.
+    public void Send(Kind kind, byte[] data, string what = null, byte[] ping = null) {
         Line l = line;
         if (l == null) return;
-        ThreadPool.QueueUserWorkItem(delegate {
-            try { l.Send(kind, data); if (what != null) Store.Log(what + " to the phone, " + data.Length + " bytes"); }
-            catch (Exception e) { if (!Usual(e)) throw; l.Dispose(); }
+        l.Later(delegate {
+            try {
+                l.Send(kind, data);
+                if (what != null) Store.Log(what + " to the phone, " + data.Length + " bytes");
+                if (ping != null) l.Send(Kind.Ping, ping);
+            } catch (Exception e) { if (!Usual(e)) Store.Log("sending: " + e); l.Dispose(); }
         });
     }
 
@@ -103,9 +113,9 @@ sealed class Link {
     void Tell(Action a) { try { ui.BeginInvoke(a); } catch (InvalidOperationException) { } }
 
     void Pings() {
-        while (!stop) {
+        for (int i = 1; !stop; i++) {
             Thread.Sleep(45000);
-            Send(Kind.Ping, new byte[0], null);
+            if (How == "cable" || i % 7 == 0) Send(Kind.Ping, new byte[0]);             // on Wi-Fi each one can wake the phone
         }
     }
 
@@ -133,31 +143,36 @@ sealed class Link {
     }
 
     void Run() {
-        int round = 0;
+        Hurry();
         while (!stop) {
             byte[] key = Store.Key();
             if (key == null) { Problem = "No key yet: run setup"; Tell(changed); wake.WaitOne(20000); continue; }
             bool battery = SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline;
+            // a look on Wi-Fi is a broadcast to everything there, so not often without a reason
+            bool wide = Now() - Interlocked.Read(ref asked) >= (Now() - Interlocked.Read(ref reason) < 120 ? 15 : battery ? 120 : 60);
+            if (wide) Interlocked.Exchange(ref asked, Now());
             Line l = null;
-            try { l = Look(key, round % (battery ? 4 : 3) == 0); } catch (Exception e) { Store.Log("looking: " + e.Message); }
-            round++;
-            if (l == null) { Tell(changed); wake.WaitOne(battery ? 15000 : 6000); continue; }
+            try { l = Look(key, wide); } catch (Exception e) { Store.Log("looking: " + e.Message); }
+            if (l == null) { Tell(changed); wake.WaitOne(Problem != "" ? 60000 : battery ? 15000 : 6000); continue; }
             Problem = "";
             line = l;
-            round = 0;
             Store.Log("connected (" + l.How + ")");
-            Send(Kind.Hello, Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "name", Environment.MachineName } })), null);
+            var hello = new Dictionary<string, object> { { "name", Environment.MachineName } };
+            if (Clip.Copied) hello["copied"] = Clip.Ago;
+            Send(Kind.Hello, Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(hello)));
             Tell(changed);
             try {
                 for (;;) {
                     Kind kind;
                     byte[] data = l.Receive(out kind);
-                    if (kind != Kind.Pong) Tell(delegate { came(kind, data); });
+                    if (kind == Kind.Hello) l.Ready = true;
+                    Tell(delegate { came(kind, data); });
                 }
             } catch (Exception e) { if (!Usual(e)) Store.Log("line: " + e); }
             line = null;
             l.Dispose();
             Store.Log("disconnected");
+            Interlocked.Exchange(ref reason, Now());
             Tell(changed);
             wake.WaitOne(1000);
         }
@@ -168,6 +183,15 @@ static class Clip {
     const string Mine = "Setu";                                // marks what this program put there
     static readonly string[] Private = { "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore" };
     static readonly string[] No = { "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard" };        // a password manager writes 0 here
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+    [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll")] static extern int CountClipboardFormats();
+    static long when;                                          // the user copied something here, whatever it was
+
+    public static bool Copied { get { return Interlocked.Read(ref when) != 0; } }
+    public static double Ago { get { return (DateTime.UtcNow.Ticks - Interlocked.Read(ref when)) / 1e7; } }     // seconds
+    public static void Now() { Interlocked.Exchange(ref when, DateTime.UtcNow.Ticks); }
+    public static bool TheirOwn() { return CountClipboardFormats() > 0 && !IsClipboardFormatAvailable(RegisterClipboardFormat(Mine)); }    // the user's, not ours
 
     static bool Hidden(IDataObject d) {
         foreach (string f in Private) if (d.GetDataPresent(f, false)) return true;
@@ -205,8 +229,20 @@ static class Clip {
 
     public static void Text(string text) { var d = new DataObject(); d.SetData(DataFormats.UnicodeText, true, text); Put(d, "text"); }
 
+    static readonly RotateFlipType[] Turns = { 0, 0, RotateFlipType.RotateNoneFlipX, RotateFlipType.Rotate180FlipNone, RotateFlipType.Rotate180FlipX,
+                                               RotateFlipType.Rotate90FlipX, RotateFlipType.Rotate90FlipNone, RotateFlipType.Rotate270FlipX, RotateFlipType.Rotate270FlipNone };
+
+    static void Upright(Image b) {                             // a photo taken upright lies on its side and says so in this field
+        const int Orientation = 0x0112;
+        if (Array.IndexOf(b.PropertyIdList, Orientation) < 0) return;
+        byte[] v = b.GetPropertyItem(Orientation).Value;
+        int o = v == null || v.Length < 2 ? 1 : BitConverter.ToUInt16(v, 0);
+        if (o > 1 && o < Turns.Length) b.RotateFlip(Turns[o]);
+    }
+
     public static void Picture(byte[] data) {
         using (var m = new MemoryStream(data)) using (var b = Image.FromStream(m)) {
+            Upright(b);
             var d = new DataObject();
             d.SetData(DataFormats.Bitmap, true, new Bitmap(b));
             if (data.Length > 4 && data[1] == 'P') d.SetData("PNG", false, new MemoryStream(data));
@@ -241,6 +277,11 @@ sealed class Tray : Form {
     string open;                                               // what a click on the message opens
     int codes;
 
+    // What was copied here last, until the phone has it. Not longer than ten minutes, and not if something newer is copied there.
+    byte[] held;
+    Kind heldKind;
+    int heldNumber;                                            // goes along with the ping after it and comes back
+
     public Tray() {
         ShowInTaskbar = false;
         FormBorderStyle = FormBorderStyle.None;
@@ -265,6 +306,7 @@ sealed class Tray : Form {
         icon.BalloonTipClicked += delegate { if (open != null && File.Exists(open)) Process.Start("explorer.exe", "/select,\"" + open + "\""); };
         SystemEvents.PowerModeChanged += Power;
         SystemEvents.SessionSwitch += Session;
+        NetworkChange.NetworkAddressChanged += Network;
     }
 
     protected override void SetVisibleCore(bool value) {       // never seen, but it has a window for the clipboard's messages
@@ -278,12 +320,14 @@ sealed class Tray : Form {
         base.SetVisibleCore(false);
     }
 
-    void Power(object sender, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) link.Drop(); }
-    void Session(object sender, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionUnlock) link.Wake(); }
+    void Power(object sender, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume && link != null) { link.Drop(); link.Hurry(); } }
+    void Session(object sender, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionUnlock && link != null) link.Hurry(); }
+    void Network(object sender, EventArgs e) { if (link != null) link.Hurry(); }
 
     protected override void OnFormClosed(FormClosedEventArgs e) {
         SystemEvents.PowerModeChanged -= Power;
         SystemEvents.SessionSwitch -= Session;
+        NetworkChange.NetworkAddressChanged -= Network;
         RemoveClipboardFormatListener(Handle);
         icon.Visible = false;
         link.Stop();
@@ -297,9 +341,13 @@ sealed class Tray : Form {
         base.WndProc(ref m);
     }
 
-    static void Switch(ContextMenuStrip menu, string label, string key, bool otherwise) {
+    void Switch(ContextMenuStrip menu, string label, string key, bool otherwise) {
         var i = new ToolStripMenuItem(label) { CheckOnClick = true, Checked = Store.On(key, otherwise) };
-        i.CheckedChanged += delegate { Store.Set(key, i.Checked ? "1" : "0"); };
+        i.CheckedChanged += delegate {
+            Store.Set(key, i.Checked ? "1" : "0");
+            if (key == "clipboard") held = null;
+            if (key == "wifi" && link.How != "cable") { link.Drop(); link.Hurry(); }
+        };
         menu.Items.Add(i);
     }
 
@@ -319,11 +367,33 @@ sealed class Tray : Form {
     }
 
     void Copied(bool byHand) {
-        if (link.How == null || (!byHand && !Store.On("clipboard", true))) return;
+        if (!byHand && !Clip.TheirOwn()) return;
+        Clip.Now();
+        held = null;                                           // this one is newer
+        if (!byHand && !Store.On("clipboard", true)) return;
         string text;
         byte[] image;
         if (!Clip.Read(out text, out image, byHand)) return;
-        if (text != null) link.Send(Kind.Text, Encoding.UTF8.GetBytes(text), "text"); else link.Send(Kind.Image, image, "picture");
+        held = text != null ? Encoding.UTF8.GetBytes(text) : image;
+        heldKind = text != null ? Kind.Text : Kind.Image;
+        heldNumber++;
+        if (link.How == null) link.Hurry();
+        SendHeld();
+    }
+
+    void SendHeld() {
+        if (Clip.Ago > 600) held = null;
+        if (held != null && link.Ready) link.Send(heldKind, held, heldKind == Kind.Text ? "text" : "picture", BitConverter.GetBytes(heldNumber));
+    }
+
+    void Hello(byte[] data) {                                  // the phone says how long ago something was copied there
+        var d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(data));
+        object copied;
+        if (held != null && d != null && d.TryGetValue("copied", out copied) && Convert.ToDouble(copied, CultureInfo.InvariantCulture) < Clip.Ago) {
+            held = null;
+            Store.Log("something newer was copied on the phone: ours is not sent");
+        }
+        SendHeld();
     }
 
     void Say(string title, string text, string opens) {
@@ -333,14 +403,19 @@ sealed class Tray : Form {
 
     void Came(Kind kind, byte[] data) {
         try {
-            if (kind == Kind.Text && Store.On("clipboard", true)) Clip.Text(Encoding.UTF8.GetString(data));
-            else if (kind == Kind.Image && Store.On("clipboard", true)) Clip.Picture(data);
+            if (kind == Kind.Hello) { Hello(data); return; }
+            if (kind == Kind.Ping) { link.Send(Kind.Pong, data); return; }              // what came before it is in the clipboard by now
+            if (kind == Kind.Pong) { if (data.Length == 4 && BitConverter.ToInt32(data, 0) == heldNumber) held = null; return; }
+            if ((kind == Kind.Text || kind == Kind.Image) && Store.On("clipboard", true)) {
+                held = null;                                   // the phone's is newer
+                if (kind == Kind.Text) Clip.Text(Encoding.UTF8.GetString(data)); else Clip.Picture(data);
+            }
             else if (kind == Kind.Shot && Store.On("shots", true)) Shot(data);
             else if (kind == Kind.Code && Store.On("codes", true)) Code(data);
             else return;
             Store.Log(kind.ToString().ToLowerInvariant() + " from the phone, " + data.Length + " bytes");
         } catch (Exception e) {
-            if (!(e is IOException || e is ArgumentException || e is UnauthorizedAccessException || e is ExternalException)) throw;
+            if (!(e is IOException || e is ArgumentException || e is UnauthorizedAccessException || e is ExternalException || e is InvalidOperationException || e is InvalidCastException || e is FormatException)) throw;
             Store.Log(kind + ": " + e.Message);
         }
     }

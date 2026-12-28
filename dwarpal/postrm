@@ -1,0 +1,3 @@
+#!/bin/sh
+case "$1" in remove|purge) rm -rf /var/mobile/Library/Dwarpal ;; esac      # the callers you talked to
+exit 0

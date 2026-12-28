@@ -3,7 +3,7 @@
  {"switch": "Setu", "key": "enabled", "default": true},
  {"status": "Now", "key": "state"},
  {"status": "Last", "key": "last", "none": "Nothing yet"},
- {"head": "Shared", "group": "What an app marks as \"this device only\", such as a password, is never sent. Codes need Mudra."},
+ {"head": "Shared", "group": "What an app marks as \"this device only\", or puts there for a short time only, such as a password, is never sent. Codes need Mudra."},
  {"switch": "Clipboard, both ways", "key": "clipboard", "default": true},
  {"switch": "Copied pictures", "key": "images", "default": true},
  {"switch": "Screenshots to the PC", "key": "shots", "default": true},

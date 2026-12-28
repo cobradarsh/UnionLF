@@ -2,7 +2,9 @@
 #pragma once
 #include <stdbool.h>
 
-#define VAIDYA_QUICK 120.0          // SpringBoard has to live this long for a start to count as good
+// SpringBoard has to live this long for a start to count as good. iOS ends one that hangs after a minute without an answer
+// (watchdogd: six rounds of ten seconds), so a hang that begins within the first two minutes still counts.
+#define VAIDYA_QUICK 180.0
 #define VAIDYA_WINDOW 3600.0        // bad starts further apart than this have nothing to do with each other
 #define VAIDYA_MOST 8
 

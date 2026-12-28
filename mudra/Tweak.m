@@ -49,7 +49,7 @@ static void MudraTellSetu(NSString *code, NSString *from) {
 }
 
 static void MudraTake(MudraNote *n) {
-    if (!KitBool(@"codes", YES)) return;
+    if (!KitBool(@"codes", YES) || KitNow() - n.when > 600) return;     // of a mail that took an hour it is no longer good
     NSString *text = [@[ n.title, n.subtitle, n.body ] componentsJoinedByString:@"\n"];
     MudraCode *found = MudraFindCode(text);
     if (!found) return;
@@ -70,14 +70,24 @@ static void MudraTake(MudraNote *n) {
 
 #pragma mark - Smriti
 
-static NSMutableArray<SmritiEntry *> *gEntries;
+static NSMutableArray<SmritiEntry *> *gEntries;                // not saved yet, 200 at most
 static BOOL gFlushArmed;
+static double gRest;                                           // it could not be saved: not again before then
 
 static dispatch_queue_t SmritiQueue(void) {
     static dispatch_queue_t q;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ q = dispatch_queue_create("com.adarsh.mudra.history", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0)); });
     return q;
+}
+
+static void SmritiLater(void);
+
+static void SmritiPutBack(NSArray<SmritiEntry *> *batch) {     // the disk is full, or the app is deleting everything just now
+    gRest = KitNow() + 170;
+    [gEntries insertObjects:batch atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, batch.count)]];
+    if (gEntries.count > 200) [gEntries removeObjectsInRange:NSMakeRange(0, gEntries.count - 200)];
+    SmritiLater();
 }
 
 static void SmritiFlush(dispatch_block_t done) {
@@ -89,8 +99,13 @@ static void SmritiFlush(dispatch_block_t done) {
         @autoreleasepool {
             if (batch.count) {
                 if (!store) store = [[SmritiStore alloc] initForWriting:YES];
-                if (![store add:batch most:MIN(20000, MAX(100, most)) days:MIN(365, MAX(1, days))]) KitLog(@"history: %lu not saved", (unsigned long)batch.count);
-                KitStatus(@"kept", [NSString stringWithFormat:@"%ld", (long)store.count]);
+                if ([store add:batch most:MIN(20000, MAX(100, most)) days:MIN(365, MAX(1, days))]) KitStatus(@"kept", [NSString stringWithFormat:@"%ld", (long)store.count]);
+                else {
+                    KitLog(@"history: %lu not saved yet", (unsigned long)batch.count);
+                    [store close];
+                    store = nil;                               // opened anew the next time
+                    dispatch_async(dispatch_get_main_queue(), ^{ SmritiPutBack(batch); });
+                }
             }
         }
         if (done) dispatch_async(dispatch_get_main_queue(), done);
@@ -100,7 +115,7 @@ static void SmritiFlush(dispatch_block_t done) {
 static void SmritiTake(MudraNote *n) {
     if (!KitBool(@"history", YES)) return;
     SmritiEntry *e = [SmritiEntry new];
-    e.when = n.when;
+    e.when = KitNow();                                         // when it came: a mail's own date can be hours before
     e.app = n.app;
     // a code stands in one of the three, sometimes the word for it in another
     MudraCode *c = MudraFindCode([@[ n.title, n.subtitle, n.body ] componentsJoinedByString:@"\n"]);
@@ -109,7 +124,11 @@ static void SmritiTake(MudraNote *n) {
     e.body = MudraHide(n.body, c);
     if (!gEntries) gEntries = [NSMutableArray array];
     [gEntries addObject:e];
-    if (gEntries.count >= 40) { SmritiFlush(nil); return; }
+    if (gEntries.count > 200) [gEntries removeObjectAtIndex:0];
+    if (gEntries.count >= 40 && KitNow() >= gRest) SmritiFlush(nil); else SmritiLater();
+}
+
+static void SmritiLater(void) {
     if (gFlushArmed) return;
     gFlushArmed = YES;
     KitAfter(180, ^{ gFlushArmed = NO; if (gEntries.count) SmritiFlush(nil); });

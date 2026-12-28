@@ -28,6 +28,20 @@ int main(void) {
         CHECK("a damaged file counts as none", KitBootStart() == KitBootNow);
         struct stat st;
         CHECK("Vaidya and SpringBoard may both change it", stat([KitLogDir() stringByAppendingPathComponent:@"Kit.boot"].fileSystemRepresentation, &st) == 0 && (st.st_mode & 0777) == 0644);
+
+        double up = 1798370000, now = up + 7200;               // SpringBoard has been up for two hours
+        CHECK("a notification of just now is new", KitNoteIsNew(now, up, now));
+        CHECK("so is a mail that took an hour", KitNoteIsNew(now - 3600, up, now));
+        CHECK("what iOS hands out again after a respring is not", !KitNoteIsNew(up - 600, up, up + 8) && !KitNoteIsNew(up - 60, up, up + 2));
+        CHECK("a message of the seconds in between is", KitNoteIsNew(up - 20, up, up + 9) && KitNoteIsNew(up + 1, up, up + 2));
+        NSMutableDictionary *seen = [NSMutableDictionary dictionary];
+        CHECK("each one once", !KitNoteSeen(seen, @"a", now) && KitNoteSeen(seen, @"a", now) && !KitNoteSeen(seen, @"b", now));
+        CHECK("the same words the next day are a new one", !KitNoteSeen(seen, @"a", now + 86400) && KitNoteSeen(seen, @"a", now + 86400));
+        for (int i = 0; i < 5000; i++) KitNoteSeen(seen, [NSString stringWithFormat:@"%d", i], now + i * 100);
+        CHECK("it does not grow for ever", seen.count <= 1500 && KitNoteSeen(seen, @"4999", now + 499900) && KitNoteSeen(seen, @"4500", now + 450000));
+
+        [@{ @"Enabled": @YES, @"HiddenApps": @[ @"com.example.hidden", @7 ] } writeToFile:[KitTestDir() stringByAppendingPathComponent:@"com.adarsh.sporex.plist"] atomically:YES];
+        CHECK("apps that SporeX hides", [KitHiddenApps() isEqualToSet:[NSSet setWithObject:@"com.example.hidden"]]);
         printf(failed ? "%d FAILED\n" : "all checks passed\n", failed);
     }
     return failed ? 1 : 0;

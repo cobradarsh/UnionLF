@@ -6,13 +6,14 @@
     battery rests. If the battery ignores that, IsCharging is tried as well; if it ignores both, Prana says so and
     leaves it alone.
 
-    On battery there is no timer at all. At the end (stopped, removed, SIGTERM) charging is always let go again, and a
-    restart of the phone clears the pause too.
+    On battery there is no timer at all. At the end (stopped, removed, SIGTERM) charging is always let go again. So that no
+    pause stays behind when it was killed, it also lets go when it starts, when a plug is put in, when it is switched off,
+    and again when nothing goes into a battery that is free to charge. A restart of the phone clears the pause too.
 
       pranad                    the service
       pranad release            charge normally (used when the package is removed)
       pranad read               what the battery says now
-      pranad try <seconds>      pause, show the current every 10 s, let go again                                    */
+      pranad try <seconds>      pause, show the current every 10 s, let go again (150 s at most, also when interrupted)  */
 
 #import "../kit/Kit.h"
 #import "PranaLogic.h"
@@ -32,7 +33,7 @@ extern kern_return_t IOPMAssertionCreateWithName(CFStringRef type, uint32_t leve
 extern kern_return_t IOPMAssertionRelease(uint32_t assertion);
 
 static PranaState gState;
-static BOOL gStronger;                                                   // the second way was used: undo it too
+static BOOL gStronger = YES;                                             // the second way may be in use (not known at the start): undo it too
 static uint32_t gAwake;
 static dispatch_source_t gTimer;
 static double gTimerSeconds;
@@ -80,10 +81,11 @@ static kern_return_t PranaTell(NSDictionary *what) {
 }
 
 static void PranaPauseCharging(BOOL pause, BOOL stronger) {
-    kern_return_t a = PranaTell(@{ @"PredictiveChargingInhibit": @(pause) }), b = 0;
-    if (stronger || gStronger) b = PranaTell(@{ @"IsCharging": @(!pause) });
-    gStronger = pause && stronger;
-    KitLog(@"told the battery to %@ (%#x%@)", pause ? @"rest" : @"charge", a, stronger ? [NSString stringWithFormat:@", second way %#x", b] : @"");
+    kern_return_t a = PranaTell(@{ @"PredictiveChargingInhibit": pause ? @YES : @NO }), b = 0;
+    BOOL both = stronger || (gStronger && !pause);
+    if (both) b = PranaTell(@{ @"IsCharging": pause ? @NO : @YES });
+    gStronger = pause && (stronger || gStronger);
+    KitLog(@"told the battery to %@ (%#x%@)", pause ? @"rest" : @"charge", a, both ? [NSString stringWithFormat:@", second way %#x", b] : @"");
 }
 
 #pragma mark - the service
@@ -113,7 +115,8 @@ static void PranaTimer(double seconds) {
     if (gTimer) { dispatch_source_cancel(gTimer); gTimer = nil; }
     if (seconds <= 0) return;
     gTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-    dispatch_source_set_timer(gTimer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), (uint64_t)(seconds * NSEC_PER_SEC), NSEC_PER_SEC * 5);
+    // by the clock on the wall: the other one stands still while the phone sleeps
+    dispatch_source_set_timer(gTimer, dispatch_walltime(NULL, (int64_t)(seconds * NSEC_PER_SEC)), (uint64_t)(seconds * NSEC_PER_SEC), NSEC_PER_SEC * 5);
     dispatch_source_set_event_handler(gTimer, ^{ PranaLook(); });
     dispatch_resume(gTimer);
 }
@@ -161,6 +164,7 @@ static void PranaEnd(int code) {
 }
 
 static void PranaServe(void) {
+    KitMemoryLimit(30);
     KitLog(@"Prana %@ (pid %d)", KIT_NSVERSION, getpid());
     for (int i = 0; i < 3; i++) {
         int number = (int[]){ SIGTERM, SIGINT, SIGHUP }[i];
@@ -174,7 +178,16 @@ static void PranaServe(void) {
         KitListen((const char *[]){ "com.apple.system.powersources.percent", "com.apple.system.powersources.source",
                                     "com.apple.system.powersources.attach", "com.apple.system.powersources.timeremaining" }[i], ^{ PranaLook(); });
     }
-    KitListen(KIT_NOTE("prefs"), ^{ KitAfter(0.7, ^{ KitPrefsReload(); PranaLook(); PranaShow(PranaWanted(), PranaRead(PranaBattery())); }); });
+    KitListen(KIT_NOTE("prefs"), ^{
+        KitAfter(0.7, ^{
+            static BOOL off;
+            KitPrefsReload();
+            PranaLook();
+            if (!PranaWanted().enabled && !off) PranaPauseCharging(NO, YES);     // switched off: nothing stays behind
+            off = !PranaWanted().enabled;
+            PranaShow(PranaWanted(), PranaRead(PranaBattery()));
+        });
+    });
     KitListen(KIT_NOTE("look"), ^{ PranaLook(); PranaShow(PranaWanted(), PranaRead(PranaBattery())); });
     KitListen(KIT_NOTE("full"), ^{
         gState.full = PranaRead(PranaBattery()).plugged;
@@ -187,10 +200,13 @@ static void PranaServe(void) {
     PranaReading r = PranaRead(b);
     KitLog(@"%d %%, %.1f °C, %@", r.level, r.temp, r.plugged ? @"plugged in" : @"on battery");
     PranaLook();
-    if (gState.reason == PranaFree && r.plugged) PranaPauseCharging(NO, NO);   // a pause left over from a run that was killed
+    if (gState.reason == PranaFree && gStronger) PranaPauseCharging(NO, YES);  // not done yet: on battery, or switched off
     PranaShow(PranaWanted(), r);
     CFRunLoopRun();
 }
+
+static volatile sig_atomic_t gStop;
+static void PranaStop(__unused int number) { gStop = 1; }
 
 int main(int argc, char *argv[]) {
     @autoreleasepool {
@@ -206,20 +222,21 @@ int main(int argc, char *argv[]) {
             return 0;
         }
         if ([what isEqualToString:@"try"]) {
-            int seconds = argc > 2 ? MAX(10, MIN(600, atoi(argv[2]))) : 120;
+            int seconds = argc > 2 ? MAX(10, MIN(150, atoi(argv[2]))) : 120;
+            for (int i = 0; i < 4; i++) signal((int[]){ SIGINT, SIGTERM, SIGHUP, SIGPIPE }[i], PranaStop);     // let go before it ends
             printf("before: charging %d, %d mA\n", [b[@"IsCharging"] boolValue], PranaAmps(b));
             PranaPauseCharging(YES, NO);
-            for (int t = 10; t <= seconds; t += 10) {
+            for (int t = 10; t <= seconds && !gStop; t += 10) {
                 sleep(10);
                 b = PranaBattery();
                 printf("%3d s: charging %d, %d mA, plugged %d\n", t, [b[@"IsCharging"] boolValue], PranaAmps(b), [b[@"ExternalConnected"] boolValue]);
                 fflush(stdout);
             }
             PranaPauseCharging(NO, NO);
+            KitLogFlush();
             sleep(5);
             b = PranaBattery();
             printf("let go: charging %d, %d mA\n", [b[@"IsCharging"] boolValue], PranaAmps(b));
-            KitLogFlush();
             return 0;
         }
         fprintf(stderr, "pranad [release | read | try <seconds>]\n");

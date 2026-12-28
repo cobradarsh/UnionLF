@@ -1,0 +1,3 @@
+#!/bin/sh
+case "$1" in remove|purge) rm -rf /var/mobile/Library/Mudra ;; esac      # the history of your notifications
+exit 0

@@ -25,7 +25,9 @@ void MudraGiveToIOS(MudraCode *code, NSString *from);          // MudraIOS.m: th
 @end
 
 @interface SmritiStore : NSObject
-- (nullable instancetype)initForWriting:(BOOL)write;           // <data>/history.db
+// <data>/history.db. nil: it cannot be opened just now. A damaged file is put aside (history.db.broken) and a new one begun.
+- (nullable instancetype)initForWriting:(BOOL)write;
+@property (nonatomic, copy, nullable) NSSet<NSString *> *hidden;     // apps that search: and apps leave out
 - (BOOL)add:(NSArray<SmritiEntry *> *)entries most:(NSInteger)most days:(NSInteger)days;     // one transaction, then the limits
 - (NSArray<SmritiEntry *> *)search:(nullable NSString *)words app:(nullable NSString *)app before:(long long)row limit:(NSInteger)limit;
 - (NSArray<NSArray *> *)apps;                                  // [bundle id, how many], the most first

@@ -8,9 +8,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSData *image;
 @end
 
-// SetuPaste.m. `changed` runs on the main queue when someone else copied something. Items marked "this device only"
-// (codes from Mudra, passwords from a password manager) are not reported.
-void SetuPasteStart(void (^changed)(SetuItem *item));
+typedef NS_ENUM(int, SetuWish) { SetuWishNothing, SetuWishText, SetuWishAll };                 // what may be read
+
+// SetuPaste.m. `changed` runs on the main queue when something was copied on the phone: with it, or with nil when it is not
+// for the PC. That is what is marked "this device only" (codes from Mudra), what is there for a short time only (a password
+// manager), what was copied on another Apple device, and what `wish`, asked before anything is read, does not want.
+void SetuPasteStart(SetuWish (^wish)(void), void (^changed)(SetuItem *_Nullable item));
 void SetuPastePut(SetuItem *item);
 
 // SetuShots.m. `taken` runs on the main queue for every new screenshot in the photo library's folders.

@@ -3,6 +3,7 @@
 #import "Kit.h"
 #import <TargetConditionals.h>
 #import <dlfcn.h>
+#import <errno.h>
 #import <fcntl.h>
 #import <limits.h>
 #import <notify.h>
@@ -118,6 +119,29 @@ NSString *KitClock(double when) {
     @synchronized (df) { return [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:when]]; }
 }
 
+BOOL KitNoteIsNew(double when, double started, double now) { return when >= started || (now - started >= 5 && now - when <= 120); }
+
+// Seen before: the same text with about the same date. An app that says the same thing every day has a new date each time.
+BOOL KitNoteSeen(NSMutableDictionary<NSString *, NSNumber *> *seen, NSString *key, double when) {
+    NSNumber *was = seen[key];
+    if (was && fabs(when - was.doubleValue) < 600) return YES;
+    seen[key] = @(when);
+    if (seen.count > 1500) {
+        for (NSString *k in seen.allKeys) if (when - seen[k].doubleValue > 86400) [seen removeObjectForKey:k];
+        if (seen.count > 1500) { [seen removeAllObjects]; seen[key] = @(when); }
+    }
+    return NO;
+}
+
+void KitMemoryLimit(int megabytes) {
+#if KIT_TESTS
+    (void)megabytes;
+#else
+    int (*control)(uint32_t, int32_t, uint32_t, void *, size_t) = dlsym(RTLD_DEFAULT, "memorystatus_control");
+    if (!control || control(6 /* MEMORYSTATUS_CMD_SET_JETSAM_TASK_LIMIT */, getpid(), (uint32_t)megabytes, NULL, 0) != 0) KitLog(@"the memory limit stays as it is (%s)", strerror(errno));
+#endif
+}
+
 #pragma mark - the log
 
 static dispatch_queue_t KitLogQueue(void) {
@@ -207,6 +231,37 @@ BOOL KitBool(NSString *key, BOOL fallback) {
 double KitNumber(NSString *key, double fallback) {
     id v = KitPref(key);
     return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : fallback;
+}
+
+NSSet<NSString *> *KitHiddenApps(void) {
+    static NSSet<NSString *> *held;
+    static double read;
+    @synchronized (KIT_DOMAIN) {
+        if (held && KitNow() - read < 60) return held;
+        NSMutableSet<NSString *> *hidden = [NSMutableSet set];
+        CFStringRef dom = CFSTR("com.adarsh.sporex");
+        CFPreferencesAppSynchronize(dom);
+        id on = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("Enabled"), dom));
+        id list = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("HiddenApps"), dom));
+        if (!list) {
+            NSDictionary *file = [NSDictionary dictionaryWithContentsOfFile:KitTestDir() ? [KitTestDir() stringByAppendingPathComponent:@"com.adarsh.sporex.plist"]
+                                                                                         : KitPath(@"/var/mobile/Library/Preferences/com.adarsh.sporex.plist")];
+            on = file[@"Enabled"];
+            list = file[@"HiddenApps"];
+        }
+        if (!([on respondsToSelector:@selector(boolValue)] && ![on boolValue])) {
+            if ([list isKindOfClass:NSArray.class]) {
+                for (id bid in (NSArray *)list) if ([bid isKindOfClass:NSString.class]) [hidden addObject:bid];
+            } else if ([list isKindOfClass:NSDictionary.class]) {
+                [(NSDictionary *)list enumerateKeysAndObjectsUsingBlock:^(id key, id value, __unused BOOL *stop) {
+                    if ([key isKindOfClass:NSString.class] && (![value respondsToSelector:@selector(boolValue)] || [value boolValue])) [hidden addObject:key];
+                }];
+            }
+        }
+        held = hidden;
+        read = KitNow();
+        return held;
+    }
 }
 
 #pragma mark - the status the Settings page shows

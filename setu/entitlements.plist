@@ -12,6 +12,10 @@
 	<true/>
 	<key>com.apple.Pasteboard.paste-unchecked</key>
 	<true/>
+	<key>com.apple.Pasteboard.originating-bundle-id-query</key>
+	<true/>
+	<key>com.apple.private.memorystatus</key>
+	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
 	<key>com.apple.security.network.server</key>

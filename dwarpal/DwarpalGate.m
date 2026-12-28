@@ -50,13 +50,19 @@ static NSString *DwarpalNumber(NSString *number) {             // the last ten d
     return digits.length > 10 ? [digits substringFromIndex:digits.length - 10] : digits;
 }
 
+BOOL DwarpalIsHelp(NSString *number) {
+    return [@[ @"112", @"100", @"101", @"102", @"108", @"181", @"1033", @"1073", @"1077", @"1078", @"1091", @"1098", @"1906", @"911", @"999" ] containsObject:DwarpalNumber(number ?: @"")];
+}
+
 @implementation DwarpalGate {
     NSMutableDictionary<NSString *, NSNumber *> *_calls;       // number -> when it was silenced; in memory only
+    NSMutableDictionary<NSString *, NSNumber *> *_talked;
 }
 
 - (instancetype)init {
     if (!(self = [super init])) return nil;
     _calls = [NSMutableDictionary dictionary];
+    _talked = [NSMutableDictionary dictionary];
     _enabled = _twice = YES;
     _minutes = 60;
     _openFor = @"";
@@ -70,6 +76,25 @@ static NSString *DwarpalNumber(NSString *number) {             // the last ten d
 }
 
 - (void)close { _openUntil = 0; _openFor = @""; }
+
+- (NSDictionary<NSString *, NSNumber *> *)talked { return [_talked copy]; }
+
+- (void)setTalked:(NSDictionary<NSString *, NSNumber *> *)talked {             // from a file: nothing in it is taken for granted
+    [_talked removeAllObjects];
+    if ([talked isKindOfClass:NSDictionary.class]) [talked enumerateKeysAndObjectsUsingBlock:^(id number, id when, __unused BOOL *stop) {
+        if ([number isKindOfClass:NSString.class] && [when isKindOfClass:NSNumber.class]) self->_talked[number] = when;
+    }];
+}
+
+- (void)talkedTo:(NSString *)number when:(double)when {
+    NSString *digits = DwarpalNumber(number ?: @"");
+    if (digits.length < 5) return;
+    _talked[digits] = @(when);
+    for (NSString *old in _talked.allKeys) if (when - _talked[old].doubleValue > 90 * 86400.0) [_talked removeObjectForKey:old];
+    if (_talked.count <= 300) return;
+    NSArray<NSString *> *oldest = [_talked keysSortedByValueUsingSelector:@selector(compare:)];
+    [_talked removeObjectsForKeys:[oldest subarrayWithRange:NSMakeRange(0, _talked.count - 300)]];
+}
 
 - (BOOL)notification:(NSString *)app text:(NSString *)text name:(NSString *)name when:(double)when {
     int kind = DwarpalKind(app, text);
@@ -94,6 +119,8 @@ static NSString *DwarpalNumber(NSString *number) {             // the last ten d
         *why = @"a hidden number";
         return _hiddenRings;
     }
+    NSNumber *spoke = _talked[number];
+    if (spoke && call.when - spoke.doubleValue <= 90 * 86400.0) { *why = @"you talked to this number before"; return YES; }
     NSNumber *before = _calls[number];
     if (_twice && before && call.when - before.doubleValue <= 180 && call.when >= before.doubleValue) { *why = @"the second call in three minutes"; return YES; }
     for (NSString *old in _calls.allKeys) if (fabs(call.when - _calls[old].doubleValue) > 600) [_calls removeObjectForKey:old];

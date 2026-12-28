@@ -2,8 +2,9 @@
     -[NCNotificationDispatcher postNotificationWithRequest:]. The original runs first; only then is a copy of the
     text handed on, so nothing here can hold up or change a notification.
 
-    What is left out: notifications older than two minutes (after a respring iOS hands out everything that is still
-    in Notification Centre again), ones seen before, and all of the first five seconds.                             */
+    After a respring iOS hands out everything that is still in Notification Centre again. So what is dated before this
+    start counts only when it is less than two minutes old and comes after the first five seconds. A late message or mail
+    is dated earlier than it arrives and is new all the same. What was seen before is left out.                        */
 
 #import "Kit.h"
 #import <UIKit/UIKit.h>
@@ -74,7 +75,7 @@ void KitWhenUnlocked(dispatch_block_t block) {
 #pragma mark - notifications
 
 static void (^gEach)(KIT_CLASS(Note) *);
-static NSMutableOrderedSet<NSString *> *gSeen;                 // main queue
+static NSMutableDictionary<NSString *, NSNumber *> *gSeen;     // main queue: app, identifier and text -> its date
 static double gStarted;
 
 static NSString *KitClip(NSString *s, NSUInteger most) {
@@ -82,14 +83,9 @@ static NSString *KitClip(NSString *s, NSUInteger most) {
     return [s substringToIndex:[s rangeOfComposedCharacterSequenceAtIndex:most].location];
 }
 
-static void KitNoteTake(KIT_CLASS(Note) *note, BOOL test) {
-    if (!gSeen) gSeen = [NSMutableOrderedSet orderedSet];
-    double now = KitNow();
-    if (!test && (now - gStarted < 5 || now - note.when > 120)) return;
-    NSString *key = [NSString stringWithFormat:@"%@|%@|%lu", note.app, note.ident, (unsigned long)[note.body hash]];
-    if ([gSeen containsObject:key]) return;
-    [gSeen addObject:key];
-    if (gSeen.count > 400) [gSeen removeObjectsInRange:NSMakeRange(0, 200)];
+static void KitNoteTake(KIT_CLASS(Note) *note) {
+    if (!gSeen) gSeen = [NSMutableDictionary dictionary];
+    if (KitNoteSeen(gSeen, [NSString stringWithFormat:@"%@|%@|%lu", note.app, note.ident, (unsigned long)[note.body hash]], note.when)) return;
     if (gEach) @try { gEach(note); } @catch (NSException *e) { KitLog(@"notification handling threw %@", e.reason); }
 }
 
@@ -113,9 +109,9 @@ static void hook_post(id self, SEL _cmd, id request) {
     if (!request) return;
     @try {
         id date = KitMsg(request, @"timestamp");               // hundreds of old ones come after a respring: not even read
-        if ([date isKindOfClass:NSDate.class] && -[(NSDate *)date timeIntervalSinceNow] > 120) return;
+        if ([date isKindOfClass:NSDate.class] && !KitNoteIsNew([(NSDate *)date timeIntervalSince1970], gStarted, KitNow())) return;
         KIT_CLASS(Note) *note = KitNoteFrom(request);
-        if (note) dispatch_async(dispatch_get_main_queue(), ^{ KitNoteTake(note, NO); });
+        if (note) dispatch_async(dispatch_get_main_queue(), ^{ KitNoteTake(note); });
     } @catch (NSException *e) {
         KitLog(@"notification hook threw %@", e.reason);
     }
@@ -129,7 +125,7 @@ BOOL KitNotesStart(void (^each)(KIT_CLASS(Note) *)) {
     return hooked;
 }
 
-void KitNotesTest(KIT_CLASS(Note) *note) { KitNoteTake(note, YES); }
+void KitNotesTest(KIT_CLASS(Note) *note) { KitNoteTake(note); }
 
 NSString *KitAppName(NSString *bundleID) {
     static NSCache<NSString *, NSString *> *names;
@@ -142,29 +138,4 @@ NSString *KitAppName(NSString *bundleID) {
     if (name.length == 0) name = bundleID;
     [names setObject:name forKey:bundleID];
     return name;
-}
-
-NSSet<NSString *> *KitHiddenApps(void) {
-    static NSSet<NSString *> *held;
-    static double read;
-    @synchronized (KIT_DOMAIN) {
-        if (held && KitNow() - read < 60) return held;
-        NSMutableSet<NSString *> *hidden = [NSMutableSet set];
-        CFStringRef dom = CFSTR("com.adarsh.sporex");
-        CFPreferencesAppSynchronize(dom);
-        id on = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("Enabled"), dom));
-        id list = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("HiddenApps"), dom));
-        if (!([on respondsToSelector:@selector(boolValue)] && ![on boolValue])) {
-            if ([list isKindOfClass:NSArray.class]) {
-                for (id bid in (NSArray *)list) if ([bid isKindOfClass:NSString.class]) [hidden addObject:bid];
-            } else if ([list isKindOfClass:NSDictionary.class]) {
-                [(NSDictionary *)list enumerateKeysAndObjectsUsingBlock:^(id key, id value, __unused BOOL *stop) {
-                    if ([key isKindOfClass:NSString.class] && (![value respondsToSelector:@selector(boolValue)] || [value boolValue])) [hidden addObject:key];
-                }];
-            }
-        }
-        held = hidden;
-        read = KitNow();
-        return held;
-    }
 }

@@ -8,6 +8,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using System.Xml;
 
 enum Kind : byte { Hello = 1, Text = 2, Image = 3, Shot = 4, Code = 5, Ping = 6, Pong = 7 }
@@ -80,9 +81,11 @@ static class Wire {
 sealed class Line : IDisposable {
     readonly Stream stream;
     readonly byte[] encOut, macOut, encIn, macIn;
-    readonly object sending = new object();
+    readonly object sending = new object(), queueing = new object();
+    Task last = Task.FromResult(0);
     ulong sent, got;
     public readonly string How;
+    public volatile bool Ready;                                // the phone said hello
 
     Line(Stream s, byte[] key, byte[] p, byte[] h, string how) {
         stream = s;
@@ -108,10 +111,12 @@ sealed class Line : IDisposable {
         if (!Wire.Same(proof, Wire.Mac(key, Wire.Word("phone"), p, h))) throw new UnauthorizedAccessException("the phone has another key");
         byte[] mine = Wire.Mac(key, Wire.Word("pc"), p, h);
         s.Write(mine, 0, mine.Length);
-        s.ReadTimeout = 90000;                                 // a ping every 45 s is answered
+        s.ReadTimeout = how == "cable" ? 90000 : 660000;       // a ping every 45 s is answered, on Wi-Fi one every five minutes
         s.WriteTimeout = 30000;
         return new Line(s, key, p, h, how);
     }
+
+    public void Later(Action what) { lock (queueing) last = last.ContinueWith(delegate { what(); }); }          // one after the other, in this order
 
     public void Send(Kind kind, byte[] data) {
         if (data.Length + 1 > Wire.Most) throw new IOException("too long");

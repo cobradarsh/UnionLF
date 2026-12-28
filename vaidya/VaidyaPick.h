@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithRoot:(NSString *)root;                 // the jailbreak's folder
 - (NSArray<VaidyaTweak *> *)tweaks;                            // those that load into SpringBoard, the newest change first
 - (BOOL)turnOff:(VaidyaTweak *)tweak;                          // its files get another ending; NO if nothing changed
+- (void)tidy;                                                  // deletes what was put aside of a tweak that was removed or installed again since
 - (BOOL)turnOn:(NSArray<NSString *> *)libraries;
 - (NSArray<NSString *> *)turnedOff;                            // libraries that wait with the other ending
 @end

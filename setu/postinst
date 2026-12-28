@@ -1,5 +1,5 @@
 #!/bin/sh
-[ "$1" = configure ] || [ "$1" = triggered ] || exit 0
+case "$1" in configure|triggered|abort-*) ;; *) exit 0 ;; esac      # abort-…: an update or a removal did not go through
 launchctl unload /Library/LaunchDaemons/com.adarsh.setu.plist 2>/dev/null
 launchctl load /Library/LaunchDaemons/com.adarsh.setu.plist
 exit 0

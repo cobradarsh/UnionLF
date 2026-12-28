@@ -75,6 +75,32 @@ int main(void) {
         check(@"out for delivery at ten at night: an hour", fabs(night.openUntil - late - 3600) < 1);
         [day close];
         check(@"closed by hand", ![day mayRing:call(@"+917012345678", NO, noon.timeIntervalSince1970 + 60) why:&why]);
+        // callers the user talked to
+        DwarpalGate *h = [DwarpalGate new];
+        [h talkedTo:@"+91 90123 45678" when:t];
+        check(@"talked to before: rings, however the number is written", [h mayRing:call(@"09012345678", NO, t + 86400) why:&why] && [why containsString:@"talked"]);
+        check(@"another one does not", ![h mayRing:call(@"+919012345679", NO, t + 86400) why:&why]);
+        check(@"after 90 days no more", ![h mayRing:call(@"+919012345678", NO, t + 91 * 86400.0) why:&why]);
+        [h talkedTo:nil when:t]; [h talkedTo:@"" when:t]; [h talkedTo:@"1909" when:t];
+        check(@"hidden and short numbers are not remembered", h.talked.count == 1);
+        for (int i = 0; i < 400; i++) [h talkedTo:[NSString stringWithFormat:@"+9180000%05d", i] when:t + 1 + i];
+        check(@"300 at most, the oldest go", h.talked.count == 300 && ![h mayRing:call(@"+919012345678", NO, t + 500) why:&why] && [h mayRing:call(@"+918000000399", NO, t + 500) why:&why]);
+        [h talkedTo:@"+918111111111" when:t + 100 * 86400.0];
+        check(@"and the ones of more than 90 days ago", h.talked.count == 1);
+        DwarpalGate *again = [DwarpalGate new];
+        again.talked = h.talked;
+        check(@"they outlast a respring", [again mayRing:call(@"+918111111111", NO, t + 101 * 86400.0) why:&why]);
+        again.talked = (id)@{ @5: @6, @"x": @"y", @"8111111111": @(t) };
+        check(@"a damaged file does no harm", again.talked.count == 1);
+        again.talked = (id)@"what";
+        check(@"nor does one with something else in it", again.talked.count == 0);
+        check(@"numbers for help", DwarpalIsHelp(@"112") && DwarpalIsHelp(@"108") && DwarpalIsHelp(@"100") && !DwarpalIsHelp(@"1002") && !DwarpalIsHelp(@"+919812345100") && !DwarpalIsHelp(nil) && !DwarpalIsHelp(@""));
+        [again openFor:@"an emergency call" until:t + 86400];
+        check(@"after a call for help even a hidden number rings", [again mayRing:call(nil, NO, t + 80000) why:&why] && ![again mayRing:call(nil, NO, t + 90000) why:&why]);
+        DwarpalGate *late = [DwarpalGate new];
+        [late notification:zomato text:@"Your order is on the way" name:@"Zomato" when:t - 2400];
+        check(@"a notification that is 40 minutes late opens it for the other 20", [late mayRing:call(@"+917012345678", NO, t + 1100) why:&why] && ![late mayRing:call(@"+917012345679", NO, t + 1300) why:&why]);
+
         g.enabled = NO;
         check(@"switched off: everything rings", [g mayRing:call(@"+916012345678", NO, t + 99999) why:&why]);
         printf(failed ? "%d of %d checks failed\n" : "all %2$d checks passed\n", failed, passed + failed);

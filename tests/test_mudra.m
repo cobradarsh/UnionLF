@@ -1,6 +1,7 @@
 /*  Mudra's code finder on messages the way Indian banks, shops and the usual services write them (all numbers made up),
     and Smriti's history file.                                                                                        */
 #import "../mudra/Mudra.h"
+#import <sqlite3.h>
 #import <sys/stat.h>
 
 static int failed, passed;
@@ -129,6 +130,55 @@ int main(void) {
         unlink(KitDataFile(@"history.db-wal").fileSystemRepresentation);
         SmritiStore *again = [[SmritiStore alloc] initForWriting:YES];
         check(@"a broken file is replaced", again && [again add:@[ entry(now, @"a", @"b", @"c") ] most:10 days:30] && again.count == 1);
+        check(@"and kept beside it", access(KitDataFile(@"history.db.broken").fileSystemRepresentation, F_OK) == 0);
+        check(@"until everything is deleted", [again removeAll] && access(KitDataFile(@"history.db.broken").fileSystemRepresentation, F_OK) != 0);
+
+        // half a character, as a cut-off emoji leaves it
+        unichar half[] = { 'c', 'u', 't', ' ', 0xD83D };
+        check(@"half a character is no obstacle", [again add:@[ entry(now, @"a", [NSString stringWithCharacters:half length:5], [NSString stringWithCharacters:half length:5]), entry(now, @"a", @"b", @"whole") ] most:10 days:30]
+              && again.count == 2 && [again search:@"cut" app:nil before:0 limit:5].count == 1);
+
+        // apps that SporeX hides, also when they were hidden after their notifications had been saved
+        [again add:@[ entry(now, @"com.example.hidden", @"H", @"whole secret") ] most:10 days:30];
+        again.hidden = [NSSet setWithObject:@"com.example.hidden"];
+        check(@"hidden apps are not found", [again search:@"whole" app:nil before:0 limit:5].count == 1 && [again search:nil app:nil before:0 limit:5].count == 2 && [again search:nil app:@"com.example.hidden" before:0 limit:5].count == 0);
+        check(@"nor listed", again.apps.count == 1 && [again.apps[0][0] isEqualToString:@"a"]);
+
+        // one that SQLite refuses does not cost the others; when it gives up the whole batch, nothing is half saved
+        sqlite3 *db = NULL;
+        sqlite3_open(KitDataFile(@"history.db").fileSystemRepresentation, &db);
+        sqlite3_exec(db, "CREATE TRIGGER no1 BEFORE INSERT ON note WHEN new.body = 'refuse' BEGIN SELECT RAISE(ABORT, 'test: refused'); END;"
+                         "CREATE TRIGGER no2 BEFORE INSERT ON note WHEN new.body = 'give up' BEGIN SELECT RAISE(ROLLBACK, 'test: given up'); END;", NULL, NULL, NULL);
+        check(@"one bad entry is left out", [again add:@[ entry(now, @"a", @"b", @"left"), entry(now, @"a", @"b", @"refuse"), entry(now, @"a", @"b", @"right") ] most:10 days:30] && again.count == 5);
+        check(@"none can be saved: said so", ![again add:@[ entry(now, @"a", @"b", @"refuse") ] most:10 days:30] && again.count == 5);
+        check(@"given up in the middle: said so, nothing of it saved", ![again add:@[ entry(now, @"a", @"b", @"left"), entry(now, @"a", @"b", @"give up"), entry(now, @"a", @"b", @"right") ] most:10 days:30] && again.count == 5);
+        check(@"and it goes on", [again add:@[ entry(now, @"a", @"b", @"later") ] most:10 days:30] && again.count == 6);
+
+        // busy, or not to be opened: that is not a damaged file
+        sqlite3_exec(db, "BEGIN IMMEDIATE", NULL, NULL, NULL);
+        check(@"another one is writing: not saved, not thrown away", ![again add:@[ entry(now, @"a", @"b", @"busy") ] most:10 days:30]);
+        sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
+        check(@"saved the next time", [again add:@[ entry(now, @"a", @"b", @"busy") ] most:10 days:30] && again.count == 7);
+        sqlite3_close(db);
+        [again close];
+        chmod(KitDataFile(@"history.db").fileSystemRepresentation, 0);
+        check(@"it cannot be opened", [[SmritiStore alloc] initForWriting:YES] == nil && access(KitDataFile(@"history.db.broken").fileSystemRepresentation, F_OK) != 0);
+        chmod(KitDataFile(@"history.db").fileSystemRepresentation, 0600);
+        again = [[SmritiStore alloc] initForWriting:YES];
+        check(@"later it can, with everything in it", again.count == 7);
+
+        // damaged behind its first page: that shows only when something is written
+        some = [NSMutableArray array];
+        for (int i = 0; i < 500; i++) [some addObject:entry(now, @"a", @"b", [NSString stringWithFormat:@"a longer text to fill some pages, number %d", i])];
+        [again add:some most:1000 days:30];
+        [again close];
+        NSFileHandle *f = [NSFileHandle fileHandleForUpdatingAtPath:KitDataFile(@"history.db")];
+        unsigned long long size = [f seekToEndOfFile];
+        [f seekToFileOffset:4096];
+        [f writeData:[[@"" stringByPaddingToLength:(NSUInteger)(size - 4096) withString:@"x" startingAtIndex:0] dataUsingEncoding:NSASCIIStringEncoding]];
+        [f closeFile];
+        again = [[SmritiStore alloc] initForWriting:YES];
+        check(@"a damaged file: begun anew, and saved there", again && [again add:@[ entry(now, @"a", @"b", @"after") ] most:10 days:30] && again.count == 1 && access(KitDataFile(@"history.db.broken").fileSystemRepresentation, F_OK) == 0);
         [again close];
         printf(failed ? "%d of %d checks failed\n" : "all %2$d checks passed\n", failed, passed + failed);
     }

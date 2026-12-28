@@ -69,6 +69,18 @@ double KitNow(void);                                          // seconds since 1
 NSString *KitClock(double when);                              // "14:05"
 BOOL KitWriteFile(NSString *path, NSData *_Nullable data, mode_t mode);   // replaces it in one step; nil: an empty file
 
+// For KitNotes.m, here because the Mac tests can run them: is a notification dated `when` new, in a SpringBoard that began
+// at `started`? Was it handed out before (it is remembered by asking)?
+BOOL KitNoteIsNew(double when, double started, double now);
+BOOL KitNoteSeen(NSMutableDictionary<NSString *, NSNumber *> *seen, NSString *key, double when);
+
+// For the services: launchd gives one that has no entry of its own 6 MB (three times that under RootHide), and iOS ends it
+// beyond. root may raise its own limit, others need the entitlement com.apple.private.memorystatus.
+void KitMemoryLimit(int megabytes);
+
+// Bundle ids that the user's SporeX tweak hides: they are not named or listed anywhere.
+NSSet<NSString *> *KitHiddenApps(void);
+
 // The start-up guard. After three starts in a row that did not last 25 s the tweak stands by. Once SpringBoard has been up
 // for two minutes without it, something else was the reason and it starts after all (KitBootTry). Three of these tries that
 // ended early too, and it waits for a changed setting. The count is in <log folder>/<Name>.boot, where Chakra, Shani, Clear
@@ -112,7 +124,7 @@ BOOL KitPillTap(void);                                         // what a finger 
 @property (nonatomic, copy) NSString *app;                     // bundle id
 @property (nonatomic, copy) NSString *ident;
 @property (nonatomic, copy) NSString *title, *subtitle, *body;
-@property (nonatomic) double when;
+@property (nonatomic) double when;                             // its own date: of a late message that is before it arrived
 @end
 
 // For the library's constructor. In SpringBoard only: once it is fully up, and unless the last three starts went wrong,
@@ -123,12 +135,10 @@ BOOL KitLocked(void);                                          // the Lock Scree
 void KitWhenUnlocked(dispatch_block_t block);                  // called every time the phone has been unlocked
 
 // Calls `each` on the main queue for every new notification. The ones that iOS hands out again after a respring and
-// the ones seen before are left out. Notifications that another tweak holds back do not come here.
+// the ones seen before are left out. Notifications that Shani holds back come here when they arrive, not once more when it
+// lets them go.
 BOOL KitNotesStart(void (^each)(KIT_CLASS(Note) *note));
 void KitNotesTest(KIT_CLASS(Note) *note);                      // as if it had come through the hook
 NSString *KitAppName(NSString *bundleID);
-
-// Bundle ids that the user's SporeX tweak hides: they are not named or listed anywhere.
-NSSet<NSString *> *KitHiddenApps(void);
 
 NS_ASSUME_NONNULL_END

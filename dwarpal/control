@@ -7,7 +7,8 @@ Maintainer: Adarsh
 Author: Adarsh
 Depends: firmware (>= 16.0), ellekit, preferenceloader
 Description: Unknown numbers stay silent, except around a delivery or a cab.
- A call from a number that is not in your contacts and never called before does
- not ring; the call screen still shows it. For an hour after a delivery or cab
- notification such calls ring, and so does a second call within three minutes.
+ A call from a number that is not in your contacts and that you never called or
+ talked to does not ring; the call screen still shows it. For an hour after a
+ delivery or cab notification such calls ring, so does a second call within three
+ minutes, and everything rings for a day after an emergency call.
  Works beside CallHider.

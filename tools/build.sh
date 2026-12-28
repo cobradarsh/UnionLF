@@ -87,7 +87,7 @@ fi
 
 if have setu; then
     program setud $(kit Setu setu) kit/Kit.m setu/main.m setu/SetuWire.m setu/SetuPaste.m setu/SetuShots.m -framework Foundation -framework UIKit \
-        -framework MobileCoreServices -framework Security
+        -framework ImageIO -framework CoreGraphics -framework Security
     sign setud setu/entitlements.plist
     page Setu setu; sign SetuSettings
 fi

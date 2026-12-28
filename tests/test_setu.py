@@ -10,6 +10,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import zlib
 from pathlib import Path
@@ -42,6 +43,44 @@ def note(name):
     subprocess.run(['notifyutil', '-p', name], check=True)
 
 
+def comes(line, seconds=8, confirm=True):
+    """the next message; the phone asks after each copy whether it got here, and `confirm` answers"""
+    try:
+        while True:
+            kind, data = line.receive(seconds)
+            if kind != PING:
+                return kind, data
+            if confirm:
+                line.send(PONG, data)
+    except socket.timeout:
+        return None
+
+
+def hello(line, **more):
+    """what the PC says first; returns the phone's hello"""
+    line.send(HELLO, json.dumps(dict(name='Test PC', **more)).encode())
+    kind, data = line.receive()
+    assert kind == HELLO, kind
+    return json.loads(data)
+
+
+def user_copies(text):
+    (home / 'copy.tmp').write_text(text)
+    (home / 'copy.tmp').rename(home / 'copy.txt')
+    time.sleep(0.4)
+
+
+def drip(sock, until):
+    """a stranger who keeps the line busy without ever finishing the greeting"""
+    try:
+        for b in b'SETU1\n' + bytes(15):
+            sock.sendall(bytes([b]))
+            time.sleep(1.5)
+        until.append(None)
+    except OSError:
+        until.append(time.time())
+
+
 def wait(path, seconds=5):
     for _ in range(int(seconds * 20)):
         if path.exists():
@@ -60,26 +99,30 @@ daemon = subprocess.Popen([str(setud)], env=env)
 time.sleep(1.5)
 try:
     line = Line.call(('127.0.0.1', PORT), key)
-    line.send(HELLO, json.dumps({'name': 'Test PC'}).encode())
-    line.send(PING)
-    check('it greets and answers', line.receive() == (PONG, b''))
+    check('it answers the hello; nothing was copied yet', hello(line) == {})
+    line.send(PING, b'1234')
+    check('and a ping, with the same content', line.receive() == (PONG, b'1234'))
+    began, ended = time.time(), []
+    threading.Thread(target=drip, args=(socket.create_connection(('127.0.0.1', PORT), 5), ended), daemon=True).start()
 
     line.send(TEXT, 'नमस्ते from the PC ✓'.encode())
     check('text from the PC is on the phone', wait(home / 'put.txt') == 'नमस्ते from the PC ✓'.encode())
     big = os.urandom(3_000_000)
     line.send(IMAGE, b'\x89PNG' + big)
     check('a picture of 3 MB from the PC', wait(home / 'put.png') == b'\x89PNG' + big)
-    (home / 'copy.tmp').write_text('copied on the phone €')
-    (home / 'copy.tmp').rename(home / 'copy.txt')
+    user_copies('copied on the phone €')
     check('text from the phone', line.receive() == (TEXT, 'copied on the phone €'.encode()))
+    kind, number = line.receive()
+    check('and it asks whether that got here', kind == PING and len(number) == 4)
+    line.send(PONG, number)
     (home / 'copy.tmp').write_bytes(b'\x89PNG' + big)
     (home / 'copy.tmp').rename(home / 'copy.png')
-    check('a picture from the phone', line.receive() == (IMAGE, b'\x89PNG' + big))
+    check('a picture from the phone', comes(line) == (IMAGE, b'\x89PNG' + big))
 
     shot = png(1290, 2796)
     with open(dcim / '100APPLE/IMG_0002.PNG', 'wb') as f:       # written in two goes, like a slow disk
         f.write(shot[:5000]); f.flush(); time.sleep(0.3); f.write(shot[5000:])
-    kind, data = line.receive(10)
+    kind, data = comes(line, 10)
     n = struct.unpack('>H', data[:2])[0]
     check('a new screenshot, whole', kind == SHOT and data[2 + n:] == shot and data[2:2 + n].startswith(b'iPhone ') and data[2:2 + n].endswith(b'.png'))
     (dcim / '100APPLE/IMG_0003.PNG').write_bytes(png(400, 300))
@@ -88,13 +131,13 @@ try:
     (dcim / '101APPLE').mkdir()
     time.sleep(0.5)
     (dcim / '101APPLE/IMG_0005.PNG').write_bytes(cut)
-    kind, data = line.receive(10)
+    kind, data = comes(line, 10)
     n = struct.unpack('>H', data[:2])[0]
     check('other pictures are left out, a new folder is noticed', kind == SHOT and data[2 + n:] == cut)
 
     (home / 'Mudra/code.plist').write_bytes(plistlib.dumps({'code': '482913', 'from': 'WhatsApp', 'at': time.time()}, fmt=plistlib.FMT_BINARY))
     note('com.adarsh.mudra/code')
-    kind, data = line.receive()
+    kind, data = comes(line)
     check('a code from Mudra', kind == CODE and json.loads(data) == {'code': '482913', 'from': 'WhatsApp'})
     check('and its file is gone', not (home / 'Mudra/code.plist').exists())
 
@@ -136,18 +179,35 @@ try:
     check('the same bytes again end the line', gone and wait(home / 'put.txt', 1) is None)
 
     time.sleep(0.5)
-    (home / 'copy.txt').write_text('copied while the PC was away')
+    user_copies('copied while the PC was away')
+    third = Line.call(('127.0.0.1', PORT), key)
+    check('nothing is sent before the PC said hello', comes(third, 1) is None)
+    said = hello(third)
+    check('the phone says how long ago something was copied', 1 < said.get('copied', 0) < 8)
+    check('what was copied in the meantime comes at once', comes(third, confirm=False) == (TEXT, b'copied while the PC was away'))
+    check('it is asked about, but this PC goes away without an answer', third.receive()[0] == PING)
+    third.close()
     time.sleep(0.5)
     third = Line.call(('127.0.0.1', PORT), key)
-    check('what was copied in the meantime comes at once', third.receive() == (TEXT, b'copied while the PC was away'))
+    hello(third, copied=60)
+    check('so the next one gets it again', comes(third) == (TEXT, b'copied while the PC was away'))
+    check('and only once', comes(third, 1) is None)
     fourth = Line.call(('127.0.0.1', PORT), key)
-    fourth.send(PING)
-    check('a new connection takes over', fourth.receive() == (PONG, b''))
+    check('a new connection takes over', hello(fourth)['copied'] > 1)
+    check('it does not get what the last one confirmed', comes(fourth, 1) is None)
     try:
         gone = third.sock.recv(10) == b''
     except ConnectionError:
         gone = True
     check('and the old one is closed', gone)
+
+    fourth.close()
+    time.sleep(0.5)
+    user_copies('older than what the PC has')
+    time.sleep(1)
+    fourth = Line.call(('127.0.0.1', PORT), key)
+    hello(fourth, copied=0.2)
+    check('something newer was copied on the PC: the phone keeps its own', comes(fourth, 1) is None)
 
     u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     u.settimeout(1.5)
@@ -168,11 +228,18 @@ try:
     for s in crowd:
         s.close()
 
+    for _ in range(300):
+        if ended:
+            break
+        time.sleep(0.1)
+    check('someone who greets too slowly is cut off after ten seconds', ended and ended[0] and 9 < ended[0] - began < 16)
     (home / 'com.adarsh.setu.plist').write_bytes(plistlib.dumps({'enabled': True, 'clipboard': False}))
     note('com.adarsh.setu/prefs')
     time.sleep(1.2)
     fourth.send(TEXT, b'not wanted')
     check('clipboard switched off in Settings', wait(home / 'put.txt', 1) is None)
+    user_copies('not for the PC any more')
+    check('and nothing goes out', comes(fourth, 1) is None)
     (home / 'com.adarsh.setu.plist').write_bytes(plistlib.dumps({'enabled': False}))
     note('com.adarsh.setu/prefs')
     time.sleep(1.5)
@@ -188,5 +255,5 @@ finally:
     time.sleep(0.2)
     log = (home / 'Setu.log').read_text() if (home / 'Setu.log').exists() else ''
     print(log)
-    check('no text and no code in the log', not any(w in log for w in ('482913', 'copied on', 'नमस्ते', 'once')))
+    check('no text and no code in the log', not any(w in log for w in ('482913', 'copied on the phone', 'copied while', 'older than', 'नमस्ते', 'once')))
 sys.exit(failed != 0)

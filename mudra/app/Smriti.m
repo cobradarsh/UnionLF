@@ -128,6 +128,7 @@ static UIImage *AppIcon(NSString *bid) {
 
 - (void)refresh {
     if (!_store) _store = [[SmritiStore alloc] initForWriting:NO];
+    _store.hidden = KitHiddenApps();
     [_rows removeAllObjects];
     [self load];
     [self.tableView reloadData];
@@ -295,7 +296,8 @@ static UIImage *AppIcon(NSString *bid) {
 @implementation SmritiDelegate {
     SmritiList *_list;
     UIView *_cover;
-    BOOL _open, _asking;
+    UILabel *_hint;
+    BOOL _open, _asking, _refused;                             // _refused: Face ID was called off, so it asks again only after a tap
 }
 
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
@@ -318,7 +320,16 @@ static UIImage *AppIcon(NSString *bid) {
     _cover = [[UIView alloc] initWithFrame:self.window.bounds];
     _cover.backgroundColor = UIColor.blackColor;
     _cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [_cover addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(unlock)]];
+    [_cover addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)]];
+    _hint = [[UILabel alloc] initWithFrame:_cover.bounds];
+    _hint.autoresizingMask = _cover.autoresizingMask;
+    _hint.text = @"Locked\nTap to open";
+    _hint.numberOfLines = 0;
+    _hint.textAlignment = NSTextAlignmentCenter;
+    _hint.textColor = GOLD;
+    _hint.font = [UIFont systemFontOfSize:17];
+    _hint.hidden = YES;
+    [_cover addSubview:_hint];
     [self.window makeKeyAndVisible];
     [self cover:YES];
     KitListen(KIT_NOTE("flushed"), ^{ if (self->_open) [self->_list refresh]; });
@@ -331,14 +342,22 @@ static UIImage *AppIcon(NSString *bid) {
     [self.window addSubview:_cover];
 }
 
+- (void)tapped { _refused = NO; [self unlock]; }
+
 - (void)unlock {
     if (_open || _asking) return;
+    _hint.hidden = YES;
     if (![NSUserDefaults.standardUserDefaults boolForKey:@"lock"]) { [self opened]; return; }
     LAContext *face = [LAContext new];
     if (![face canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:nil]) { [self opened]; return; }     // no passcode on this phone
     _asking = YES;
     [face evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:@"Open your notification history" reply:^(BOOL ok, __unused NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{ self->_asking = NO; if (ok) [self opened]; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_asking = NO;
+            self->_refused = !ok;
+            self->_hint.hidden = ok;
+            if (ok) [self opened];
+        });
     }];
 }
 
@@ -349,7 +368,11 @@ static UIImage *AppIcon(NSString *bid) {
     notify_post(KIT_NOTE("flush"));                            // SpringBoard writes what it still holds and answers
 }
 
-- (void)applicationDidBecomeActive:(UIApplication *)app { [self unlock]; }
+- (void)applicationWillEnterForeground:(UIApplication *)app { _refused = NO; }
+- (void)applicationDidBecomeActive:(UIApplication *)app {
+    if (_open) [self cover:NO];                                // Control Centre or a call was in front of it
+    else if (!_refused) [self unlock];
+}
 - (void)applicationWillResignActive:(UIApplication *)app { if (!_asking && [NSUserDefaults.standardUserDefaults boolForKey:@"lock"]) [self cover:YES]; }
 - (void)applicationDidEnterBackground:(UIApplication *)app {
     _open = NO;
