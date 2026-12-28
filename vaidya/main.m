@@ -205,21 +205,29 @@ static BOOL VaidyaFresh(NSString *path, double since) {
     return stat(path.fileSystemRepresentation, &st) == 0 && (double)MAX(st.st_mtimespec.tv_sec, st.st_birthtimespec.tv_sec) >= since - 1;
 }
 
+// Is it about that process, not about the SpringBoard that came after it? (One without any process number is taken as it is.)
+static BOOL VaidyaAbout(NSString *text, pid_t pid) {
+    return [text rangeOfString:[NSString stringWithFormat:@"\"pid\"\\s*:\\s*%d\\b", pid] options:NSRegularExpressionSearch].location != NSNotFound
+        || [text rangeOfString:@"\"pid\""].location == NSNotFound;
+}
+
 // A report about this run: a crash or a hang, or a memory report that names SpringBoard as the one that was killed.
-static NSString *VaidyaReport(double since) {
+static NSString *VaidyaReport(double since, pid_t pid) {
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:VaidyaReports() error:nil]) {
+        BOOL crash = [name hasPrefix:@"SpringBoard-"];
         NSString *path = [VaidyaReports() stringByAppendingPathComponent:name];
-        if ([name hasPrefix:@"SpringBoard-"] && VaidyaFresh(path, since)) return @"a crash report";
-        if (![name hasPrefix:@"JetsamEvent-"] || !VaidyaFresh(path, since)) continue;
+        if ((!crash && ![name hasPrefix:@"JetsamEvent-"]) || !VaidyaFresh(path, since)) continue;
         @autoreleasepool {
             NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
-            if (!text) continue;
+            if (crash && (!text || VaidyaAbout(text, pid))) return @"a crash report";
+            if (crash || !text) continue;
             NSRange line = [text rangeOfString:@"\n"];
             if (line.location == NSNotFound) continue;
             NSDictionary *d = [NSJSONSerialization JSONObjectWithData:[[text substringFromIndex:line.location] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
             NSArray *all = [d isKindOfClass:NSDictionary.class] ? d[@"processes"] : nil;
             for (NSDictionary *p in [all isKindOfClass:NSArray.class] ? all : @[]) {
-                if ([p isKindOfClass:NSDictionary.class] && [p[@"name"] isEqual:@"SpringBoard"] && p[@"reason"]) return [NSString stringWithFormat:@"a memory report (%@)", p[@"reason"]];
+                if (![p isKindOfClass:NSDictionary.class] || ![p[@"name"] isEqual:@"SpringBoard"] || !p[@"reason"]) continue;
+                if (!p[@"pid"] || [p[@"pid"] isEqual:@(pid)]) return [NSString stringWithFormat:@"a memory report (%@)", p[@"reason"]];
             }
         }
     }
@@ -240,6 +248,18 @@ static void VaidyaJudge(VaidyaRun run, NSString *how) {
     else if (order == VaidyaSafeMode) VaidyaDidNotHelp();
 }
 
+// The watchdog kills a SpringBoard that hangs, and leaves a report; someone who resprings by hand does not. A busy phone takes
+// its time to write one: it is looked for four times in twenty seconds.
+static void VaidyaAwaitReport(VaidyaRun run, pid_t pid, int looks) {
+    KitAfter(5, ^{
+        NSString *report = VaidyaReport(run.started, pid);
+        if (!report && looks < 4) { VaidyaAwaitReport(run, pid, looks + 1); return; }
+        VaidyaRun r = run;
+        r.end = report ? VaidyaEndCrash : VaidyaEndUnknown;
+        VaidyaJudge(r, report ? [@"it was killed, there is " stringByAppendingString:report] : @"it was stopped, no report");
+    });
+}
+
 static void VaidyaEnded(uint32_t data) {
     gOver = YES;
     if (gStarted < gActed) VaidyaOneMoreStart();                // the next one is the first without the tweak
@@ -254,13 +274,8 @@ static void VaidyaEnded(uint32_t data) {
         case SIGKILL: {
             if (memory) { run.end = VaidyaEndCrash; VaidyaJudge(run, @"it was killed for its memory"); return; }
             if (KitTestMode()) { run.end = VaidyaEndCrash; VaidyaJudge(run, @"it was killed (counts because of the test marker)"); return; }
-            // the watchdog kills like that too, but leaves a report; someone who resprings by hand does not
-            KitAfter(5, ^{
-                NSString *report = VaidyaReport(run.started);
-                VaidyaRun r = run;
-                r.end = report ? VaidyaEndCrash : VaidyaEndUnknown;
-                VaidyaJudge(r, report ? [@"it was killed, there is " stringByAppendingString:report] : @"it was stopped, no report");
-            });
+            // after a good start it does not matter how it ended; judged late, it would wipe out what the next ones did
+            if (run.ended - run.started >= VAIDYA_QUICK) VaidyaJudge(run, @"it was stopped"); else VaidyaAwaitReport(run, gPid, 1);
             return;
         }
         default: VaidyaJudge(run, sig ? [NSString stringWithFormat:@"it was stopped (signal %d)", sig] : [NSString stringWithFormat:@"it ended (%d)", WEXITSTATUS(status)]);

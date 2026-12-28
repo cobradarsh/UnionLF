@@ -2,9 +2,9 @@
     its own starts the way Chakra and others do: it counts them in $SAPTA_DIR/Guarded.boot, stands by from 3 on, and clears
     the count when SpringBoard lasts. What it did goes to guarded.txt, and to loaded.txt whether it had loaded Bad. In safe
     mode it loads nothing.
-    fakeboard <tweak folder> <how> [seconds]      how: abort, kill, report (killed, and iOS wrote a report), live, or
-                                                  thrice (aborts three times, then lives on with Bad or without);
-                                                  it lives so long (2)                                             */
+    fakeboard <tweak folder> <how> [seconds]      how: abort, kill, report (killed, and iOS wrote a report), late (it wrote it
+                                                  eight seconds after), live, or thrice (aborts three times, then lives
+                                                  on with Bad or without); it lives so long (2)                    */
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,12 +47,17 @@ int main(int argc, char *argv[]) {
     put(said, "a", starts < 3 ? "runs\n" : "stands by\n");
     sleep(argc > 3 ? (unsigned)atoi(argv[3]) : 2);
     if (loaded && (!strcmp(how, "abort") || (!strcmp(how, "thrice") && run <= 3))) { signal(SIGABRT, SIG_DFL); abort(); }
-    if (loaded && !strcmp(how, "report")) {
-        char report[1024];
-        snprintf(report, sizeof report, "%s/root/reports/SpringBoard-%d.ips", dir, getpid());
-        put(report, "w", "{}\n");
+    char report[1024], text[128], later[1400];
+    int me = getpid(), late = !strcmp(how, "late");
+    snprintf(report, sizeof report, "%s/root/reports/SpringBoard-%d.ips", dir, me);
+    snprintf(text, sizeof text, "{\"app_name\":\"SpringBoard\"}\n{\n  \"pid\" : %d,\n  \"parentPid\" : 1\n}\n", me);
+    if (loaded && !strcmp(how, "report")) put(report, "w", text);
+    if (loaded && late && fork() == 0) {                       // under another name, or it would be taken for SpringBoard
+        snprintf(later, sizeof later, "sleep 8; printf '%s' > '%s'", text, report);
+        execl("/bin/sh", "sh", "-c", later, (char *)NULL);
+        _exit(1);
     }
-    if (loaded && (!strcmp(how, "kill") || !strcmp(how, "report"))) kill(getpid(), SIGKILL);
+    if (loaded && (late || !strcmp(how, "kill") || !strcmp(how, "report"))) kill(me, SIGKILL);
     if (starts < 3) unlink(count);
     for (;;) pause();
 }

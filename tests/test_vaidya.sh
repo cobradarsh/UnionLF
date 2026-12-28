@@ -28,7 +28,7 @@ make_root() {                                              # five packages; of t
 board() { (while [ -e "$SAPTA_DIR/go" ]; do "$T/FakeBoard" "$TI" "$@"; sleep "${PAUSE:-0.3}"; done) 2>/dev/null & }     # how it ends, and after how many seconds
 stop_all() { rm -f "$SAPTA_DIR/go"; sudo pkill -x FakeBoard; sudo pkill -x vaidyad; wait 2>/dev/null; sleep 0.5; }
 
-for how in abort kill report; do                           # report: judged five seconds later, while the next ones run and die
+for how in abort kill report late; do                      # report: judged five seconds later, late: ten, while the next ones run and die
     export SAPTA_DIR=$T/$how SAPTA_PROCESS=FakeBoard
     make_root; touch "$SAPTA_DIR/go"
     echo 1 > "$SAPTA_DIR/Quiet.boot"; echo 3 > "$SAPTA_DIR/three.txt"
@@ -39,7 +39,7 @@ for how in abort kill report; do                           # report: judged five
     check "$how: one with a filter for classes is" "'$T/vaidyad' list | grep -q 'Cls Tweak'"
     sudo --preserve-env=SAPTA_DIR,SAPTA_PROCESS "$T/vaidyad" & sleep 1
     board $how
-    for _ in $(seq 40); do [ -e "$TI/Bad.dylib.vaidya" ] && break; sleep 0.5; done
+    for _ in $(seq 70); do [ -e "$TI/Bad.dylib.vaidya" ] && break; sleep 0.5; done
     sleep 4
     check "$how: Bad was turned off" "[ -e '$TI/Bad.dylib.vaidya' ] && [ -e '$TI/Bad.plist.vaidya' ] && [ ! -e '$TI/Bad.dylib' ]"
     check "$how: the others were left alone" "[ -e '$TI/Old.dylib' ] && [ -e '$TI/App.dylib' ] && [ -e '$TI/ElleKitPart.dylib' ]"
@@ -120,9 +120,12 @@ make_root; touch "$SAPTA_DIR/go"
 sudo --preserve-env=SAPTA_DIR,SAPTA_PROCESS "$T/vaidyad" & sleep 1
 board live 2>/dev/null
 sleep 1; printf '{"a": 1}\n\377\376 this is no text' > "$R/reports/JetsamEvent-2026-12-28-000000.ips"
-for _ in 1 2 3 4 5; do sleep 1.2; pkill -9 -x FakeBoard; done
-sleep 7
+for n in 1 2 3 4 5; do                                     # each time there is a new report, but about another SpringBoard
+    sleep 1.2; printf '{}\n{ "pid" : 1, "parentPid" : 7 }\n' > "$R/reports/SpringBoard-$n.ips"; pkill -9 -x FakeBoard
+done
+for _ in $(seq 80); do [ "$(sudo grep -c 'it was stopped, no report' "$SAPTA_DIR/Vaidya.log")" = 5 ] && break; sleep 0.5; done
 check "a report that cannot be read does no harm" "pgrep -x vaidyad > /dev/null && sudo grep -q 'it was stopped, no report' '$SAPTA_DIR/Vaidya.log'"
+check "each of them was looked at" "[ \"\$(sudo grep -c 'it was stopped, no report' '$SAPTA_DIR/Vaidya.log')\" = 5 ]"
 check "five resprings by hand: nothing is turned off" "[ -e '$TI/Bad.dylib' ] && [ ! -e '$R/var/mobile/.eksafemode' ]"
 stop_all
 sudo cat "$SAPTA_DIR/Vaidya.log" | tee "test-logs/vaidya-hand.log"
