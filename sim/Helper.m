@@ -121,7 +121,7 @@ static void HelperWalk(thread_act_t thread, HelperStack *s) {  // asks for no me
     thread_resume(thread);
 }
 
-static void HelperNote(NSDictionary *what) {                   // a line in stacks.txt
+static void HelperWrite(NSDictionary *what) {                   // a line in stacks.txt
     NSData *d = [NSJSONSerialization dataWithJSONObject:what options:0 error:nil];
     FILE *f = fopen([KitLogDir() stringByAppendingPathComponent:@"stacks.txt"].fileSystemRepresentation, "a");
     if (!f) return;
@@ -149,7 +149,7 @@ static void HelperLook(double waited) {
     HelperWalk(gMain, &s);
     BOOL tweak = NO;
     NSArray *frames = HelperFrames(&s, &tweak);
-    HelperNote(@{ @"pid": @(getpid()), @"at": @(KitNow()), @"waited": @(waited), @"load": @(load[0]), @"thread": @"main", @"tweak": @(tweak), @"frames": frames });
+    HelperWrite(@{ @"pid": @(getpid()), @"at": @(KitNow()), @"waited": @(waited), @"load": @(load[0]), @"thread": @"main", @"tweak": @(tweak), @"frames": frames });
     thread_act_array_t list;
     mach_msg_type_number_t count = 0;
     if (task_threads(mach_task_self(), &list, &count) != KERN_SUCCESS) return;
@@ -159,7 +159,7 @@ static void HelperLook(double waited) {
             BOOL ours = NO;
             HelperWalk(list[i], &s);
             frames = HelperFrames(&s, &ours);
-            if (ours) HelperNote(@{ @"pid": @(getpid()), @"at": @(KitNow()), @"waited": @(waited), @"load": @(load[0]), @"thread": @"another", @"tweak": @YES, @"frames": frames });
+            if (ours) HelperWrite(@{ @"pid": @(getpid()), @"at": @(KitNow()), @"waited": @(waited), @"load": @(load[0]), @"thread": @"another", @"tweak": @YES, @"frames": frames });
         }
         mach_port_deallocate(mach_task_self(), list[i]);
     }
@@ -183,7 +183,7 @@ static void HelperKnock(void) {
             double now = KitNow(), silent = now - gAnswered;
             gAnswered = now;
             gLongest = MAX(gLongest, now - knocked);
-            if (silent > 2) HelperNote(@{ @"pid": @(getpid()), @"at": @(now), @"lasted": @(silent) });
+            if (silent > 2) HelperWrite(@{ @"pid": @(getpid()), @"at": @(now), @"lasted": @(silent) });
         });
     });
     dispatch_resume(timer);
