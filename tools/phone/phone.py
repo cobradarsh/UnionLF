@@ -220,6 +220,12 @@ def test_vaidya():
     print(phone("/usr/libexec/vaidyad list | head -3 | sed -E 's/^(.{44}).*/\\1/'"))
     check('the service runs', int(tell('pid', 'vaidyad').split()[0]))
     check('it watches SpringBoard', 'SpringBoard is %d' % board()[0] in log('vaidya'), log('vaidya')[-300:])
+    # it tells the reports of iOS apart by the process number: is that in a real one?
+    real = phone("find %s -maxdepth 1 -name 'SpringBoard-*.ips' | sort | tail -1" % REPORTS, ok=True)
+    if real:
+        check('a real report of a crash has the process number', phone("grep -cE '\"pid\" *: *[0-9]+' '%s'" % real, ok=True) not in ('', '0'))
+    else:
+        print('no real report of a crash is there to look at')
     print('now the made-up loop: the phone resprings up to five times, about a minute')
     lib = '/usr/lib/TweakInject/LoopTest'
     if phone('ls -d /usr/lib/TweakInject 2>/dev/null', ok=True) == '':
