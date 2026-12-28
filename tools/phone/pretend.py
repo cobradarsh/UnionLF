@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A pretend iPhone for phone.py, to play all its steps through before the real one is connected (Windows, with Git's dash).
 
-    pretend.py [normal | full | high | low | unplugged | locked | noanswer | blind | aside | odd | cable | noreport]
+    pretend.py [normal | full | held | high | low | unplugged | locked | noanswer | blind | aside | odd | cable | noreport]
 
 File commands run for real in a folder of their own; the services, SpringBoard and the PC's clipboard are played, and time is
 made up. Nothing here reaches the phone or the network. What counts is the end: how the phone is left, and "problems".
@@ -9,7 +9,7 @@ made up. Nothing here reaches the phone or the network. What counts is the end: 
 full, high, low, unplugged, locked: the battery or the phone is like that      noanswer: nobody answers Vaidya's alert
 blind: Vaidya does nothing about the loop      aside: other tweaks stay out of the way after it
 odd: Prana's service does not come back when it is killed      cable: the cable is pulled in the middle of Prana's test
-noreport: no crash report is on the phone                                                                            """
+noreport: no crash report is on the phone      held: iOS itself does not charge, 85 mA flow all the same          """
 import base64
 import importlib.util
 import os
@@ -81,7 +81,7 @@ def log(name, text):
 
 
 class Phone:
-    level = {'full': 98, 'high': 88, 'low': 40}.get(SCENARIO, 67)
+    level = {'full': 98, 'held': 96, 'high': 88, 'low': 40}.get(SCENARIO, 67)
     plugged = SCENARIO != 'unplugged'
     locked = SCENARIO == 'locked'
     inhibit, since = False, 0.0
@@ -99,6 +99,8 @@ class Phone:
     def amps(self):
         if not self.plugged:
             return -350
+        if SCENARIO == 'held':
+            return 85
         if self.inhibit:
             return -5 if clock.now - self.since > 35 else 1400            # iOS reacts late
         return 1400 if clock.now - self.since > 20 else -5
@@ -108,9 +110,11 @@ class Phone:
             self.inhibit, self.since = on, clock.now
         log('Prana', 'told the battery to %s (0)' % ('rest' if on else 'charge'))
 
+    def charging(self):
+        return self.amps() > 100
+
     def read(self):
-        a = self.amps()
-        return 'level %d %%  temperature 31.20 C  plugged %d  charging %d  current %d mA  voltage 4012 mV' % (self.level, self.plugged, a > 0, a)
+        return 'level %d %%  temperature 31.20 C  plugged %d  charging %d  current %d mA  voltage 4012 mV' % (self.level, self.plugged, self.charging(), self.amps())
 
     def prana_look(self):
         if 'pranad' not in self.services:
@@ -375,14 +379,14 @@ def ssh(args, data):
         return answer(0, p.read() + '\n')
     m = re.fullmatch(r'/usr/libexec/pranad try (\d+)', command)
     if m:
-        out = ['before: charging %d, %d mA' % (p.amps() > 0, p.amps())]
+        out = ['before: charging %d, %d mA' % (p.charging(), p.amps())]
         p.pause(True)
         for t in range(10, min(150, int(m.group(1))) + 1, 10):
             clock.sleep(10)
-            out.append('%3d s: charging %d, %d mA, plugged 1' % (t, p.amps() > 0, p.amps()))
+            out.append('%3d s: charging %d, %d mA, plugged 1' % (t, p.charging(), p.amps()))
         p.pause(False)
         clock.sleep(5)
-        out.append('let go: charging %d, %d mA' % (p.amps() > 0, p.amps()))
+        out.append('let go: charging %d, %d mA' % (p.charging(), p.amps()))
         return answer(0, '\n'.join(out) + '\n')
     if 'pranad try 60' in command:                      # started and killed after 25 seconds: nobody lets go
         p.pause(True)
