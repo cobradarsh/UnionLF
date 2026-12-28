@@ -3,3 +3,4 @@ packages/
 test-logs/
 __pycache__/
 *.exe
+a.out
