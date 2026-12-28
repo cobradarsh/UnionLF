@@ -339,7 +339,7 @@ def tell(words, who):
         if len(words) == 4:
             return answer(0, ('1' if SCENARIO == 'aside' and words[3] == 'allowContactsOnly' else p.prefs.get(key, '(not set)')) + '\n')
         if words[4] == 'null':
-            p.prefs.pop(key, None)
+            clock.at(10, lambda: p.prefs.pop(key, None))    # that long it stays in the file
         else:
             p.prefs[key] = words[4]
         return answer(0, words[4] + '\n')

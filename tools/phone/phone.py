@@ -115,6 +115,16 @@ def pref(domain, key, value):
     tell('post', 'com.adarsh.%s/prefs' % domain)
 
 
+def put_back(domain, key, was):
+    """A setting as it was before the test. iOS takes about ten seconds to remove one from the file, and a service that finds no
+    setting at all looks there: so it is told once more."""
+    if was != '(not set)':
+        return pref(domain, key, was)
+    pref(domain, key, 'null')
+    time.sleep(15)
+    tell('post', 'com.adarsh.%s/prefs' % domain)
+
+
 # ---------------------------------------------------------------- steps
 def before():
     print(phone('uname -m; date; sysctl -n kern.boottime | sed "s/.*} //"; df -h /var/mobile | tail -1 | awk \'{print $4 " free"}\''))
@@ -172,6 +182,7 @@ def test_prana():
     if 'plugged 1' not in read():
         print('not plugged in: nothing to test')
         return
+    was = tell('pref', 'com.adarsh.prana', 'limit', who='iphone')
     try:
         pref('prana', 'limit', '100')                       # the service keeps out of it
         time.sleep(3)
@@ -209,11 +220,14 @@ def test_prana():
         raise
     finally:
         try:
-            pref('prana', 'limit', 'null')                  # back to what Settings says: 80 %
+            start = len(log('prana'))
+            put_back('prana', 'limit', was)                 # back to what Settings says: 80 %, if nothing else was chosen
         except SystemExit:
             print('IMPORTANT: the phone went away in the middle of the test. Its charging limit may be a wrong one now: look at Settings > Prana, '
                   'or connect it and run this test again.', flush=True)
             raise
+    if level >= (80 if was == '(not set)' else int(was)):
+        check('the limit of Settings holds again: it rests', wait_log('prana', 'limit reached, rest', start, 20), log('prana', start))
     if failed:
         phone('/usr/libexec/pranad release', ok=True)
         print('not everything was as expected, so the battery was told to charge')
@@ -233,6 +247,7 @@ def test_creep():
     if not now('plugged') or level < 53:
         print('not plugged in, or below 53 %: nothing to test')
         return
+    was = tell('pref', 'com.adarsh.prana', 'limit', who='iphone')
     cut, back, start = 'power from outside: off (0)', 'power from outside: on', len(log('prana'))
     restart('prana', True)
     try:
@@ -256,7 +271,8 @@ def test_creep():
             phone('kill -9 %s' % tell('pid', 'pranad').split()[0])
             check('Prana is killed meanwhile: iOS gives the power back by itself', until(lambda: now('plugged'), 20, 2), read())
     finally:
-        pref('prana', 'limit', 'null')
+        if level <= 80:
+            put_back('prana', 'limit', was)
         restart('prana', False)
     time.sleep(3)
     print(read())
