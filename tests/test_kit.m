@@ -40,6 +40,12 @@ int main(void) {
         for (int i = 0; i < 5000; i++) KitNoteSeen(seen, [NSString stringWithFormat:@"%d", i], now + i * 100);
         CHECK("it does not grow for ever", seen.count <= 1500 && KitNoteSeen(seen, @"4999", now + 499900) && KitNoteSeen(seen, @"4500", now + 450000));
 
+        unichar odd[] = { 0xDE00, 'o', 'd', 'd', 0xD83D, 0xDE00, 0xD83D, 0xD83D, 0xDE00, 'x', 0xD83D };      // half, whole, half, whole, half
+        NSString *whole = KitWhole([NSString stringWithCharacters:odd length:11]);
+        CHECK("half characters are replaced, whole ones stay", [whole isEqualToString:@"\uFFFDodd\U0001F600\uFFFD\U0001F600x\uFFFD"] && whole.UTF8String);
+        NSString *fine = @"a\u0928\U0001F600";
+        CHECK("a text without them is given back as it is", KitWhole(fine) == fine && KitWhole(@"").length == 0);
+
         [@{ @"Enabled": @YES, @"HiddenApps": @[ @"com.example.hidden", @7 ] } writeToFile:[KitTestDir() stringByAppendingPathComponent:@"com.adarsh.sporex.plist"] atomically:YES];
         CHECK("apps that SporeX hides", [KitHiddenApps() isEqualToSet:[NSSet setWithObject:@"com.example.hidden"]]);
         printf(failed ? "%d FAILED\n" : "all checks passed\n", failed);

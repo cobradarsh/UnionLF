@@ -68,6 +68,7 @@ void KitListen(const char *darwinName, dispatch_block_t block);  // on the main 
 double KitNow(void);                                          // seconds since 1970
 NSString *KitClock(double when);                              // "14:05"
 BOOL KitWriteFile(NSString *path, NSData *_Nullable data, mode_t mode);   // replaces it in one step; nil: an empty file
+NSString *KitWhole(NSString *text);                           // U+FFFD for half characters: with one, Foundation makes no UTF-8 of the text at all
 
 // For KitNotes.m, here because the Mac tests can run them: is a notification dated `when` new, in a SpringBoard that began
 // at `started`? Was it handed out before (it is remembered by asking)?

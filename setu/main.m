@@ -83,7 +83,7 @@ static void SetuSendHeld(void) {
     if (KitNow() - gHeldAt > 600) gHeld = nil;                 // the timer below stands still while the phone sleeps
     if (!gHeld || !gLines.firstObject.ready) return;
     NSData *number = [NSData dataWithBytes:&gHeldNumber length:sizeof gHeldNumber];
-    if (gHeld.text) SetuSend(SetuText, @[ [gHeld.text dataUsingEncoding:NSUTF8StringEncoding allowLossyConversion:YES] ], number, @"text");
+    if (gHeld.text) SetuSend(SetuText, @[ [KitWhole(gHeld.text) dataUsingEncoding:NSUTF8StringEncoding] ?: NSData.data ], number, @"text");
     else SetuSend(SetuImage, @[ gHeld.image ], number, @"picture");
 }
 
@@ -91,7 +91,7 @@ static void SetuCopied(SetuItem *item) {
     gHeld = nil;                                               // this one is newer
     gCopiedAt = KitNow();
     if (item.text.length > 2000000 || item.image.length > 30000000) { KitLog(@"clipboard: too big, not sent"); return; }
-    if (!item) return;
+    if (item.text.length == 0 && item.image.length == 0) return;
     gHeld = item;
     gHeldAt = gCopiedAt;
     gHeldNumber++;

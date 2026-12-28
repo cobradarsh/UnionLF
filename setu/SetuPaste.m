@@ -2,8 +2,8 @@
     com.apple.Pasteboard.background-access and .paste-unchecked make iOS allow that without a question; with
     .originating-bundle-id-query it also says whether something came from another device.
 
-    On the Mac (tests) the clipboard is a file: copy.txt or copy.png is what "the user" copied, put.txt and put.png
-    are what came from the PC.                                                                                       */
+    On the Mac (tests) the clipboard is a file: copy.txt or copy.png is what "the user" copied (UTF-8, or UTF-16 with its
+    mark in front), put.txt and put.png are what came from the PC.                                                   */
 #import "Setu.h"
 #import <TargetConditionals.h>
 #import <unistd.h>
@@ -23,7 +23,8 @@ static void SetuTick(void) {
         if (!d) continue;
         unlink(file.fileSystemRepresentation);
         SetuItem *item = [SetuItem new];
-        if ([name hasSuffix:@"txt"]) item.text = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding]; else item.image = d;
+        BOOL wide = d.length > 1 && ((const uint8_t *)d.bytes)[0] == 0xFF && ((const uint8_t *)d.bytes)[1] == 0xFE;
+        if ([name hasSuffix:@"txt"]) item.text = [[NSString alloc] initWithData:d encoding:wide ? NSUTF16StringEncoding : NSUTF8StringEncoding]; else item.image = d;
         gChanged(gWish() >= (item.text ? SetuWishText : SetuWishAll) ? item : nil);
     }
     KitAfter(0.1, ^{ SetuTick(); });

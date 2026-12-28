@@ -133,10 +133,12 @@ int main(void) {
         check(@"and kept beside it", access(KitDataFile(@"history.db.broken").fileSystemRepresentation, F_OK) == 0);
         check(@"until everything is deleted", [again removeAll] && access(KitDataFile(@"history.db.broken").fileSystemRepresentation, F_OK) != 0);
 
-        // half a character, as a cut-off emoji leaves it
-        unichar half[] = { 'c', 'u', 't', ' ', 0xD83D };
-        check(@"half a character is no obstacle", [again add:@[ entry(now, @"a", [NSString stringWithCharacters:half length:5], [NSString stringWithCharacters:half length:5]), entry(now, @"a", @"b", @"whole") ] most:10 days:30]
-              && again.count == 2 && [again search:@"cut" app:nil before:0 limit:5].count == 1);
+        // half a character, as a cut-off emoji leaves it; whole ones stay as they are
+        unichar half[] = { 'c', 'u', 't', ' ', 0xD83D }, odd[] = { 0xDE00, 'o', 'd', 'd', 0xD83D, 0xDE00, 0xD83D, 'x' };
+        check(@"half a character is no obstacle", [again add:@[ entry(now, @"a", [NSString stringWithCharacters:odd length:8], [NSString stringWithCharacters:half length:5]), entry(now, @"a", @"b", @"whole") ] most:10 days:30] && again.count == 2);
+        SmritiEntry *cut = [again search:@"cut" app:nil before:0 limit:5].firstObject;
+        check(@"the rest of its text is kept", [cut.body isEqualToString:@"cut \uFFFD"]);
+        check(@"and so are whole characters beside it", [cut.title isEqualToString:@"\uFFFDodd\U0001F600\uFFFDx"]);
 
         // apps that SporeX hides, also when they were hidden after their notifications had been saved
         [again add:@[ entry(now, @"com.example.hidden", @"H", @"whole secret") ] most:10 days:30];

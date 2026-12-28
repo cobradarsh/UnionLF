@@ -65,7 +65,7 @@ def hello(line, **more):
 
 
 def user_copies(text):
-    (home / 'copy.tmp').write_text(text)
+    (home / 'copy.tmp').write_bytes(text if isinstance(text, bytes) else text.encode())
     (home / 'copy.tmp').rename(home / 'copy.txt')
     time.sleep(0.4)
 
@@ -118,6 +118,8 @@ try:
     (home / 'copy.tmp').write_bytes(b'\x89PNG' + big)
     (home / 'copy.tmp').rename(home / 'copy.png')
     check('a picture from the phone', comes(line) == (IMAGE, b'\x89PNG' + big))
+    user_copies(b'\xff\xfe' + 'cut \ud83d'.encode('utf-16-le', 'surrogatepass'))
+    check('a text that ends in half an emoji', comes(line) == (TEXT, 'cut \ufffd'.encode()))
 
     shot = png(1290, 2796)
     with open(dcim / '100APPLE/IMG_0002.PNG', 'wb') as f:       # written in two goes, like a slow disk

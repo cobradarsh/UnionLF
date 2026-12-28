@@ -110,6 +110,18 @@ void KitListen(const char *name, dispatch_block_t block) {
     });
 }
 
+NSString *KitWhole(NSString *text) {                           // apps cut emoji in half
+    NSMutableString *fixed = nil;
+    for (NSUInteger i = 0, n = text.length; i < n; i++) {
+        unichar c = [text characterAtIndex:i];
+        if (c < 0xD800 || c > 0xDFFF) continue;
+        if (c < 0xDC00 && i + 1 < n && ([text characterAtIndex:i + 1] & 0xFC00) == 0xDC00) { i++; continue; }      // both halves
+        if (!fixed) fixed = [text mutableCopy];
+        [fixed replaceCharactersInRange:NSMakeRange(i, 1) withString:@"\uFFFD"];
+    }
+    return fixed ?: text;
+}
+
 double KitNow(void) { return [NSDate date].timeIntervalSince1970; }
 
 NSString *KitClock(double when) {
@@ -157,7 +169,7 @@ static BOOL gArmed;
 static void KitLogWriteLocked(void) {
     gArmed = NO;
     if (gPending.length == 0) return;
-    NSData *bytes = [gPending dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *bytes = [KitWhole(gPending) dataUsingEncoding:NSUTF8StringEncoding];
     [gPending setString:@""];
     const char *path = KitLogFile().fileSystemRepresentation;
     struct stat st;

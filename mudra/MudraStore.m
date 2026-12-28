@@ -70,14 +70,6 @@ static NSString *SmritiFile(NSString *end) { return [KitDataFile(@"history.db") 
 
 - (void)dealloc { [self close]; }
 
-// A text of an app can hold half a character, for which there is no UTF-8: a "?" stands for it then.
-static int SmritiBind(sqlite3_stmt *st, int at, NSString *s) {
-    const char *bytes = s.UTF8String;
-    if (bytes) return sqlite3_bind_text(st, at, bytes, -1, SQLITE_TRANSIENT);
-    NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding allowLossyConversion:YES];
-    return sqlite3_bind_text(st, at, d.length ? d.bytes : "", (int)d.length, SQLITE_TRANSIENT);
-}
-
 // Runs one statement; `each` is called for every row it gives.
 - (BOOL)ask:(NSString *)sql with:(NSArray *)values each:(void (^)(sqlite3_stmt *st))each {
     sqlite3_stmt *st = NULL;
@@ -89,7 +81,7 @@ static int SmritiBind(sqlite3_stmt *st, int at, NSString *s) {
     int at = 0;
     for (id v in values) {
         at++;
-        if ([v isKindOfClass:NSString.class]) SmritiBind(st, at, v);
+        if ([v isKindOfClass:NSString.class]) sqlite3_bind_text(st, at, KitWhole(v).UTF8String ?: "", -1, SQLITE_TRANSIENT);
         else if (CFNumberIsFloatType((__bridge CFNumberRef)v)) sqlite3_bind_double(st, at, [v doubleValue]);
         else sqlite3_bind_int64(st, at, [v longLongValue]);
     }

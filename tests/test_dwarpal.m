@@ -97,9 +97,9 @@ int main(void) {
         check(@"numbers for help", DwarpalIsHelp(@"112") && DwarpalIsHelp(@"108") && DwarpalIsHelp(@"100") && !DwarpalIsHelp(@"1002") && !DwarpalIsHelp(@"+919812345100") && !DwarpalIsHelp(nil) && !DwarpalIsHelp(@""));
         [again openFor:@"an emergency call" until:t + 86400];
         check(@"after a call for help even a hidden number rings", [again mayRing:call(nil, NO, t + 80000) why:&why] && ![again mayRing:call(nil, NO, t + 90000) why:&why]);
-        DwarpalGate *late = [DwarpalGate new];
-        [late notification:zomato text:@"Your order is on the way" name:@"Zomato" when:t - 2400];
-        check(@"a notification that is 40 minutes late opens it for the other 20", [late mayRing:call(@"+917012345678", NO, t + 1100) why:&why] && ![late mayRing:call(@"+917012345679", NO, t + 1300) why:&why]);
+        DwarpalGate *held = [DwarpalGate new];
+        [held notification:zomato text:@"Your order is on the way" name:@"Zomato" when:t - 2400];
+        check(@"a notification that is 40 minutes late opens it for the other 20", [held mayRing:call(@"+917012345678", NO, t + 1100) why:&why] && ![held mayRing:call(@"+917012345679", NO, t + 1300) why:&why]);
 
         g.enabled = NO;
         check(@"switched off: everything rings", [g mayRing:call(@"+916012345678", NO, t + 99999) why:&why]);
