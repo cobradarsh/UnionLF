@@ -4,6 +4,7 @@
 #define EFFECT_SECONDS 150      // iOS takes up to two minutes to act on it
 #define MOST_TRIES 4
 #define AGAIN_SECONDS 600
+#define CREEP 3                 // percent
 #define LOW_LEVEL 20            // a nearly empty battery is only spared real heat
 #define LOW_HOT 43
 #define LOW_COOL 41
@@ -56,8 +57,18 @@ static bool say_again(PranaSettings s, PranaState *st, PranaReading r) {
     return true;
 }
 
-PranaOrder prana_step(PranaSettings s, PranaState *st, PranaReading r) {
-    s = prana_sane(s);
+// A pause still lets a little in: 85 mA on an iPhone 14 Pro Max, 2 % an hour, so a night at 80 % would end at 95 %. Once the
+// level has crept up by CREEP, the phone runs on its battery until it is back where the rest began. When the power returns,
+// iOS plays its charging sound and lights up, so on a locked phone that waits until `gap` below. Not on a wireless charger:
+// it may take a phone that draws nothing for a new one, again and again.
+static bool drains(PranaSettings s, const PranaState *st, PranaReading r) {
+    if (!s.hold || st->reason != PranaAtLimit || st->deaf) return false;
+    if (!known_level(r)) return st->drain;
+    if (!st->drain) return r.wired && r.level >= st->rest + CREEP;
+    return r.level > (r.locked ? st->rest - s.gap : st->rest);
+}
+
+static PranaOrder step(PranaSettings s, PranaState *st, PranaReading r) {
     bool came = r.plugged && !st->plugged;
     if (r.plugged != st->plugged) {                                      // a plug pulled or put in starts afresh
         st->plugged = r.plugged;
@@ -68,6 +79,7 @@ PranaOrder prana_step(PranaSettings s, PranaState *st, PranaReading r) {
     PranaReason was = st->reason, next = wanted(s, st, r);
     st->reason = next;
     if (next == PranaAtLimit && known_level(r)) st->limit = s.limit;
+    if (next == PranaAtLimit && was != PranaAtLimit) st->rest = r.level;
     if (next == PranaFree) {
         st->tries = 0;
         if (was == PranaFree && !(came && s.enabled)) return say_again(s, st, r) ? PranaResume : PranaNothing;
@@ -91,6 +103,13 @@ PranaOrder prana_step(PranaSettings s, PranaState *st, PranaReading r) {
     st->tries++;
     st->asked = r.now;
     return PranaPause;
+}
+
+PranaOrder prana_step(PranaSettings s, PranaState *st, PranaReading r) {
+    s = prana_sane(s);
+    PranaOrder order = step(s, st, r);
+    st->drain = drains(s, st, r);
+    return order;
 }
 
 bool prana_watch_closely(PranaSettings s, const PranaState *st, PranaReading r) {

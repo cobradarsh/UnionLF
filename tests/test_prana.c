@@ -10,16 +10,20 @@ static int failed;
 
 // A battery: +0.6 % a minute while charging, the phone uses 0.2 % a minute, a pause takes 90 s to have an effect.
 // `lost`: so many times "charge" does not arrive. `weak`: the charger gives too little, nothing goes in.
+// `creep`: what gets into a paused battery, `idle`: what the phone uses when it runs on it, both in % an hour.
 typedef struct {
     double t, level, temp, room;
     bool plugged, told, inhibited, deaf, weak;
     double told_at;
     int pauses, resumes, lost;
     double top;
+    double creep, idle, low;
+    bool wireless, locked, cut;                                          // cut: the inflow is off
+    int cuts, returns;                                                   // each return makes iOS play its charging sound
 } Battery;
 
 static PranaReading look(const Battery *b) {
-    PranaReading r = { b->t, (int)(b->level + 0.5), b->temp, b->plugged, b->plugged && !b->inhibited && !b->weak && b->level < 100 };
+    PranaReading r = { b->t, (int)(b->level + 0.5), b->temp, b->plugged, b->plugged && !b->inhibited && !b->weak && !b->cut && b->level < 100, b->plugged && !b->wireless, b->locked };
     return r;
 }
 
@@ -29,10 +33,14 @@ static void minutes(Battery *b, PranaSettings s, PranaState *st, double n) {
         if (o == PranaPause) { b->told = true; b->told_at = b->t; b->pauses++; }
         if (o == PranaResume) { b->resumes++; if (b->lost > 0) b->lost--; else { b->told = false; b->told_at = b->t; } }
         if (!b->deaf && b->t - b->told_at >= 90) b->inhibited = b->told;
+        if (st->drain != b->cut) { b->cut = st->drain; if (b->cut) b->cuts++; else if (b->plugged) b->returns++; }
         bool on = look(b).charging;
         if (on) b->level += 0.3; else if (!b->plugged) b->level -= 0.1;
+        else if (b->cut) b->level -= b->idle / 120;
+        else if (b->inhibited) b->level += b->creep / 120;
         if (b->level > 100) b->level = 100;
         if (b->level > b->top) b->top = b->level;
+        if (b->cut && (b->low == 0 || b->level < b->low)) b->low = b->level;
         b->temp += ((on ? b->room + 9 : b->room + 2) - b->temp) * 0.03;
     }
 }
@@ -53,6 +61,63 @@ int main(void) {
         b.plugged = true;
         minutes(&b, s, &st, 60);
         CHECK("plugged in again at about 74 %: charges to the limit and rests", b.top <= 82 && st.reason == PranaAtLimit);
+    }
+    {   // the level creeps up while it rests: 2 % an hour, as measured
+        PranaSettings hold = s;
+        hold.hold = true;
+        Battery night = { .level = 60, .temp = 27, .room = 24, .plugged = true, .told_at = -1000, .creep = 2, .idle = 1, .locked = true }, b = night;
+        PranaState st = { 0 };
+        minutes(&b, s, &st, 480);
+        CHECK("creeping, not undone: a night at 80 % ends above 90 %", b.level > 90 && b.cuts == 0);
+        b = night; st = (PranaState){ 0 };
+        minutes(&b, hold, &st, 480);
+        CHECK("undone: never above 83 %, never below 75 %", b.top < 83.6 && b.level < 83 && b.level > 75 && b.cuts == 1);
+        CHECK("and no charging sound in the night", b.returns == 0);
+        CHECK("it is still the limit that it rests at", st.reason == PranaAtLimit && st.rest == 80);
+        b.locked = false;                                                // in the morning the phone is taken in the hand
+        minutes(&b, hold, &st, 2);
+        CHECK("in use and back at its level: the power returns", !b.cut && b.returns == 1);
+        b = night; st = (PranaState){ 0 }; b.level = 80; b.locked = false; b.idle = 8;
+        minutes(&b, hold, &st, 600);
+        // an hour from 80.5 to 82.5 %, a quarter of an hour back
+        CHECK("in use for ten hours: between 80 and 83 %, cut every 75 minutes", b.top < 83.6 && b.low > 79.3 && b.cuts >= 7 && b.cuts <= 9);
+        b = night; st = (PranaState){ 0 }; b.level = 96;
+        minutes(&b, hold, &st, 480);
+        CHECK("plugged in at 96 %: not taken down to 80 %", st.rest == 96 && b.cuts == 1 && b.low > 90.4 && b.top < 99.6);
+        b = night; st = (PranaState){ 0 }; b.level = 80; b.wireless = true;
+        minutes(&b, hold, &st, 300);
+        CHECK("on a wireless charger it is left as it is", b.cuts == 0 && b.level > 89);
+        b = night; st = (PranaState){ 0 }; b.level = 80;
+        minutes(&b, hold, &st, 120);
+        CHECK("(it is cut now)", b.cut);
+        PranaReading none = look(&b);
+        none.level = -1;
+        CHECK("no reading while it is cut: goes on", prana_step(hold, &st, none) == PranaNothing && st.drain);
+        PranaState copy = st;
+        Battery c = b;
+        c.plugged = false;
+        minutes(&c, hold, &copy, 1);
+        CHECK("the cable is pulled meanwhile: let go at once", !c.cut && !c.told && copy.reason == PranaFree && c.returns == 0);
+        c = b; copy = st; copy.full = true;
+        minutes(&c, hold, &copy, 60);
+        CHECK("\"100 % this once\" meanwhile: charges", !c.cut && c.level > 99);
+        c = b; copy = st;
+        PranaSettings more = hold, off = hold, let = hold;
+        more.limit = 95; off.enabled = false; let.hold = false;
+        minutes(&c, more, &copy, 60);
+        CHECK("a higher limit meanwhile: charges", !c.cut && c.top > 94);
+        c = b; copy = st;
+        minutes(&c, off, &copy, 1);
+        CHECK("Prana is switched off meanwhile: let go", !c.cut && !c.told);
+        c = b; copy = st;
+        minutes(&c, let, &copy, 1);
+        CHECK("only the undoing is switched off: rests on", !c.cut && c.told && copy.reason == PranaAtLimit);
+        c = b; copy = st;
+        minutes(&c, hold, &copy, 60 * 8);
+        CHECK("locked for long: charges again at 75 %, up to the limit", c.returns >= 1 && c.low < 75.6 && c.low > 74.3 && c.top < 83.6);
+        PranaState deaf = { .plugged = true, .reason = PranaAtLimit, .rest = 80, .deaf = true };
+        prana_step(hold, &deaf, (PranaReading){ 0, 90, 30, true, true, true, true });
+        CHECK("a battery that does not listen: left alone here, too", !deaf.drain);
     }
     {   // resting on the charger while the phone uses the battery a little: starts again only at limit - gap
         Battery b = { .level = 80, .temp = 27, .room = 24, .plugged = true, .told_at = -1000 };

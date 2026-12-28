@@ -100,14 +100,20 @@ static void VaidyaRespring(NSString *why) {
     if (gPid > 0 && !gOver) kill(gPid, SIGTERM); else gRedo = YES;
 }
 
+static void VaidyaWhenUp(double seconds, dispatch_block_t block);
+
 // The kind of alert that system services show. iOS has the functions, but its SDK marks them as not for apps: looked up by name.
-static void VaidyaAlert(NSString *header, NSString *text, NSString *other, dispatch_block_t otherChosen) {
-    if (KitTestDir()) { KitLog(@"alert: %@: %@ [%@]", header, text, other); return; }
+// Without that option iOS closes it when the phone is unlocked, which is just what happens after a respring. If iOS takes it
+// away all the same (answer 3: nobody pressed a button), it is shown again, a few times at most.
+static void VaidyaAsk(NSString *header, NSString *text, NSString *other, dispatch_block_t otherChosen, int again) {
     CFTypeRef (*create)(CFAllocatorRef, CFTimeInterval, CFOptionFlags, SInt32 *, CFDictionaryRef) = (CFTypeRef (*)(CFAllocatorRef, CFTimeInterval, CFOptionFlags, SInt32 *, CFDictionaryRef))dlsym(RTLD_DEFAULT, "CFUserNotificationCreate");
     SInt32 (*answerOf)(CFTypeRef, CFTimeInterval, CFOptionFlags *) = (SInt32 (*)(CFTypeRef, CFTimeInterval, CFOptionFlags *))dlsym(RTLD_DEFAULT, "CFUserNotificationReceiveResponse");
     if (!create || !answerOf) { KitLog(@"no alerts here"); return; }
+    double acted = gActed;
+    KitLog(@"alert shown: %@", header);
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSMutableDictionary *d = [@{ @"AlertHeader": header, @"AlertMessage": text, @"DefaultButtonTitle": other ? @"Keep it off" : @"OK" } mutableCopy];
+        NSMutableDictionary *d = [@{ @"AlertHeader": header, @"AlertMessage": text, @"DefaultButtonTitle": other ? @"Keep it off" : @"OK",
+                                     @"SBUserNotificationDontDismissOnUnlock": @YES } mutableCopy];
         if (other) d[@"AlternateButtonTitle"] = other;
         SInt32 error = 0;
         CFTypeRef alert = create(NULL, 0, 0, &error, (__bridge CFDictionaryRef)d);
@@ -116,8 +122,17 @@ static void VaidyaAlert(NSString *header, NSString *text, NSString *other, dispa
         SInt32 got = answerOf(alert, 0, &answer);
         CFRelease(alert);
         KitLog(@"alert answered: %d, %lu", (int)got, (unsigned long)answer);
-        if (got == 0 && (answer & 3) == 1 && otherChosen) dispatch_async(dispatch_get_main_queue(), otherChosen);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (got == 0 && (answer & 3) == 1 && otherChosen) otherChosen();
+            if (got != 0 || (answer & 3) != 3 || again <= 0) return;
+            KitAfter(3, ^{ VaidyaWhenUp(12, ^{ if (gActed == acted) VaidyaAsk(header, text, other, otherChosen, again - 1); }); });
+        });
     });
+}
+
+static void VaidyaAlert(NSString *header, NSString *text, NSString *other, dispatch_block_t otherChosen) {
+    if (KitTestDir()) { KitLog(@"alert: %@: %@ [%@]", header, text, other); return; }
+    VaidyaAsk(header, text, other, otherChosen, 5);
 }
 
 // Once SpringBoard has been up for a while: an alert in one that goes down again would be lost.

@@ -4,9 +4,10 @@
     It pauses charging the way iOS's own Optimized Battery Charging does (PowerUIAgent): the property
     PredictiveChargingInhibit of the battery's IOPMPowerSource service. The phone then runs from the charger and the
     battery rests. If the battery ignores that, IsCharging is tried as well; if it ignores both, Prana says so and
-    leaves it alone.
+    leaves it alone. A little gets in all the same; when the level has crept up, the phone runs on its battery for a while
+    (iOS's own switch DisableInflow, which ends with this process).
 
-    On battery there is no timer at all. At the end (stopped, removed, SIGTERM) charging is always let go again. So that no
+    Without a charger there is no timer at all. At the end (stopped, removed, SIGTERM) charging is always let go again. So that no
     pause stays behind when it was killed, it also lets go when it starts, when a plug is put in, when it is switched off,
     and again when nothing goes into a battery that is free to charge. A restart of the phone clears the pause too.
 
@@ -35,6 +36,8 @@ extern kern_return_t IOPMAssertionRelease(uint32_t assertion);
 static PranaState gState;
 static BOOL gStronger = YES;                                             // the second way may be in use (not known at the start): undo it too
 static uint32_t gAwake;
+static uint32_t gNoInflow;                                               // iOS's switch DisableInflow, while Prana holds it
+static double gInflowBack = -100;                                        // when it was let go
 static dispatch_source_t gTimer;
 static double gTimerSeconds;
 
@@ -59,15 +62,30 @@ static double PranaNumber(NSDictionary *d, NSString *key, double fallback) {
 
 static int PranaAmps(NSDictionary *b) { return (int)(int32_t)[(NSNumber *)(b[@"InstantAmperage"] ?: b[@"Amperage"] ?: @0) longLongValue]; }
 
+static double PranaClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }     // goes on while the phone sleeps
+
+static BOOL PranaLocked(void) {
+    static int token = -1;
+    uint64_t locked = 0;
+    if (token < 0 && notify_register_check("com.apple.springboard.lockstate", &token) != NOTIFY_STATUS_OK) { token = -1; return NO; }
+    return notify_get_state(token, &locked) == NOTIFY_STATUS_OK && locked != 0;
+}
+
 static PranaReading PranaRead(NSDictionary *b) {
     PranaReading r = { .level = -1, .temp = -100 };
-    r.now = clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9;                // goes on while the phone sleeps
+    r.now = PranaClock();
     if (!b) return r;
     double most = PranaNumber(b, @"MaxCapacity", 100), now = PranaNumber(b, @"CurrentCapacity", -1);
     if (now >= 0 && most > 0) r.level = (int)(now * 100 / most + 0.5);
     double t = PranaNumber(b, @"Temperature", 0);
     if (t > 0) r.temp = t / 100;
-    r.plugged = [b[@"ExternalConnected"] boolValue];
+    // While the inflow is off, iOS takes the phone for unplugged, and for a moment longer. What it knows about the charger
+    // stays until the cable is really pulled.
+    NSDictionary *charger = [b[@"AdapterDetails"] isKindOfClass:NSDictionary.class] ? b[@"AdapterDetails"] : nil;
+    BOOL there = PranaNumber(charger, @"FamilyCode", 0) != 0;
+    r.plugged = [b[@"ExternalConnected"] boolValue] || (there && (gNoInflow || r.now < gInflowBack + 10));
+    r.wired = there && ![charger[@"IsWireless"] boolValue];
+    r.locked = PranaLocked();
     r.charging = [b[@"IsCharging"] boolValue] && PranaAmps(b) > 30;
     return r;
 }
@@ -88,6 +106,23 @@ static void PranaPauseCharging(BOOL pause, BOOL stronger) {
     KitLog(@"told the battery to %@ (%#x%@)", pause ? @"rest" : @"charge", a, both ? [NSString stringWithFormat:@", second way %#x", b] : @"");
 }
 
+// Off: the phone runs on its battery although a charger is there. powerd ties this switch to the process that asked for it:
+// however Prana ends, the power is back by itself. If Prana hangs, the alarm ends it after half an hour.
+static void PranaInflow(BOOL off) {
+    static BOOL refused;
+    if (off && !gNoInflow && !refused) {
+        kern_return_t kr = IOPMAssertionCreateWithName(CFSTR("DisableInflow"), 255, CFSTR("com.adarsh.prana"), &gNoInflow);
+        if (kr != KERN_SUCCESS) { gNoInflow = 0; refused = YES; }
+        KitLog(@"power from outside: off (%#x)", kr);
+    } else if (!off && gNoInflow) {
+        IOPMAssertionRelease(gNoInflow);
+        gNoInflow = 0;
+        gInflowBack = PranaClock();
+        KitLog(@"power from outside: on");
+    }
+    alarm(gNoInflow ? 1800 : 0);
+}
+
 #pragma mark - the service
 
 static PranaSettings PranaWanted(void) {
@@ -98,6 +133,7 @@ static PranaSettings PranaWanted(void) {
     s.heat = KitBool(@"heat", YES);
     s.hot = KitNumber(@"hot", 38);
     s.cool = s.hot - 2;
+    s.hold = KitBool(@"hold", YES);
     return prana_sane(s);
 }
 
@@ -128,7 +164,8 @@ static void PranaShow(PranaSettings s, PranaReading r) {
     if (!s.enabled) state = @"Off";
     else if (!r.plugged) state = @"On battery";
     else if (gState.deaf) state = @"The battery ignores it";
-    else if (gState.reason == PranaAtLimit) state = [NSString stringWithFormat:@"Resting at %d %%", s.limit];
+    else if (gNoInflow) state = [NSString stringWithFormat:@"On battery, back to %d %%", gState.rest];
+    else if (gState.reason == PranaAtLimit) state = [NSString stringWithFormat:@"Resting, limit %d %%", s.limit];
     else if (gState.reason == PranaTooHot) state = @"Paused, too warm";
     else if (gState.full) state = @"Charging to 100 % once";
     else state = r.charging ? @"Charging" : @"Plugged in";
@@ -140,7 +177,7 @@ static void PranaLook(void) {
         PranaSettings s = PranaWanted();
         PranaReading r = PranaRead(PranaBattery());
         PranaReason was = gState.reason;
-        BOOL full = gState.full, deaf = gState.deaf;
+        BOOL full = gState.full, deaf = gState.deaf, drain = gState.drain;
         PranaOrder order = prana_step(s, &gState, r);
         if (order != PranaNothing) {
             KitLog(@"%d %%, %.1f °C, %@, %@: %@", r.level, r.temp, r.plugged ? @"plugged in" : @"on battery", r.charging ? @"charging" : @"not charging",
@@ -148,7 +185,9 @@ static void PranaLook(void) {
                    gState.reason == PranaTooHot ? @"too warm, rest" : @"limit reached, rest");
             PranaPauseCharging(order == PranaPause, order == PranaPause && gState.tries >= 3);
         }
-        if (order != PranaNothing || was != gState.reason || full != gState.full || deaf != gState.deaf) PranaShow(s, r);
+        if (drain != gState.drain) KitLog(@"%d %%, the rest began at %d %%: %@", r.level, gState.rest, gState.drain ? @"on battery until it is back" : @"enough");
+        PranaInflow(gState.drain);
+        if (order != PranaNothing || was != gState.reason || full != gState.full || deaf != gState.deaf || drain != gState.drain) PranaShow(s, r);
         BOOL close = prana_watch_closely(s, &gState, r);
         PranaKeepAwake(close);
         PranaTimer(!s.enabled || !r.plugged ? 0 : close ? 45 : 90);
@@ -156,6 +195,7 @@ static void PranaLook(void) {
 }
 
 static void PranaEnd(int code) {
+    PranaInflow(NO);
     PranaPauseCharging(NO, NO);
     PranaKeepAwake(NO);
     KitLog(@"stopped: charging is left to iOS");
@@ -189,6 +229,12 @@ static void PranaServe(void) {
         });
     });
     KitListen(KIT_NOTE("look"), ^{ PranaLook(); PranaShow(PranaWanted(), PranaRead(PranaBattery())); });
+    KitListen(KIT_NOTE("creep"), ^{                                      // tests: as if it had crept up, and the next time as if it was back
+        int level = PranaRead(PranaBattery()).level;
+        if (!KitTestMode() || gState.reason != PranaAtLimit || level < 0) return;
+        gState.rest = gState.drain ? level + 30 : level - 3;
+        PranaLook();
+    });
     KitListen(KIT_NOTE("full"), ^{
         gState.full = PranaRead(PranaBattery()).plugged;
         KitLog(@"asked for 100 %% once%@", gState.full ? @"" : @": not plugged in, nothing changes");
