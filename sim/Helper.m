@@ -87,9 +87,9 @@ static double HelperCommand(NSArray<NSString *> *w) {
     return 0;
 }
 
-// The test's watchman looks at how old this file is.
-static void HelperBeat(void) {
-    int fd = open([KitLogDir() stringByAppendingPathComponent:@"heartbeat"].fileSystemRepresentation, O_WRONLY | O_CREAT, 0644);
+// The test's watchman looks at how old these files are: one is touched by the main thread, the other by a thread behind it.
+static void HelperBeat(NSString *name) {
+    int fd = open([KitLogDir() stringByAppendingPathComponent:name].fileSystemRepresentation, O_WRONLY | O_CREAT, 0644);
     if (fd < 0) return;
     futimes(fd, NULL);
     close(fd);
@@ -101,11 +101,13 @@ static void HelperKnock(void) {
     timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
     dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 10, NSEC_PER_MSEC);
     dispatch_source_set_event_handler(timer, ^{
+        static int ticks;
+        if (ticks++ % 10 == 0) HelperBeat(@"heartbeat-behind");
         double knocked = KitNow();
         dispatch_async(dispatch_get_main_queue(), ^{
             static int knocks;
             gLongest = MAX(gLongest, KitNow() - knocked);
-            if (knocks++ % 10 == 0) HelperBeat();
+            if (knocks++ % 10 == 0) HelperBeat(@"heartbeat");
         });
     });
     dispatch_resume(timer);

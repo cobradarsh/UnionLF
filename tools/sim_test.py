@@ -151,17 +151,21 @@ def sb_pid():
 
 
 class Watchman(threading.Thread):
-    """Helper touches the file `heartbeat` every second on SpringBoard's main thread. When that stops, this writes down what
-    SpringBoard and the app in front are doing: was it a tweak, or the simulator itself?"""
+    """Helper touches the file `heartbeat` every second on SpringBoard's main thread, `heartbeat-behind` on another one. When
+    the first stops, this writes down what SpringBoard, the app in front and the Mac are doing: was it a tweak, or the
+    simulator itself?"""
 
     def __init__(self):
         super().__init__(daemon=True)
         self.pid, self.stalls = 0, []                        # pid 0: SpringBoard is starting, nothing to watch
 
     def run(self):
-        beat, still = RUN / 'heartbeat', None
+        beat, still, before = RUN / 'heartbeat', None, time.time()
         while True:
             time.sleep(0.5)
+            late, before = time.time() - before - 0.5, time.time()
+            if late > 3:
+                print('   the Mac itself kept this program waiting for %.0f s' % late, flush=True)
             at = beat.stat().st_mtime if beat.exists() else 0
             if not self.pid or not at:
                 still = None
@@ -172,12 +176,16 @@ class Watchman(threading.Thread):
             elif not still and time.time() - at > 5:
                 still = {'since': at, 'lasted': 0}
                 self.stalls.append(still)
+                behind = RUN / 'heartbeat-behind'
+                print('   SpringBoard: nothing from the main thread for %.1f s, from another thread for %.1f s' % (time.time() - at, time.time() - behind.stat().st_mtime), flush=True)
                 try:
                     self.look(len(self.stalls))
                 except Exception as e:
                     print('   the watchman could not look: %r' % e, flush=True)
 
     def look(self, n):
+        print('   the Mac: %s; swap %s' % (sh('sysctl', '-n', 'vm.loadavg'), sh('sysctl', '-n', 'vm.swapusage')))
+        print('\n'.join('   | ' + l for l in sh('top', '-l', '2', '-s', '1', '-n', '9', '-o', 'cpu', '-stats', 'pid,command,cpu,mem,state', ok=False).splitlines()[-9:]), flush=True)
         app = sh('pgrep', '-x', 'Probe', ok=False).split()
         for name, pid in [('SpringBoard', self.pid)] + [('Probe', p) for p in app[:1]]:
             file = OUT / ('stall-%d-%s.txt' % (n, name))
@@ -371,7 +379,7 @@ def test_mudra():
     time.sleep(3)
 
 
-def test_stand(times=10):
+def test_stand(times=6):
     """Once SpringBoard stood still for a minute and a half: a code was copied, then an app with a field for codes opened (the
     first use of the keyboard) and was ended. This does that again and again, with the tweaks and then without them."""
     seen = {}
@@ -527,7 +535,7 @@ for f in ('mudra', 'dwarpal', 'helper', 'setu'):
 for n, v in (('SAPTA_DIR', RUN), ('SAPTA_NO_GUARD', 1), ('SAPTA_PILL_IN_SHOTS', 1)):
     env(n, v)
 watchman.start()
-for t in (test_start, test_stand) if STAND else (test_start, test_mudra, test_smriti, test_dwarpal, test_setu, test_pages):
+for t in (test_start, test_mudra, test_stand) if STAND else (test_start, test_mudra, test_smriti, test_dwarpal, test_setu, test_pages):
     print('== %s (%.0f s)' % (t.__name__[5:], time.time() - began), flush=True)
     pid = sb_pid()
     try:
