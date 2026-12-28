@@ -320,6 +320,8 @@ def tell(words, who):
         if who != 'iphone':
             problems.append('a setting was written as root: ' + ' '.join(words))
         key = words[2] + '/' + words[3]
+        if len(words) == 4:
+            return answer(0, ('1' if SCENARIO == 'aside' and words[3] == 'allowContactsOnly' else p.prefs.get(key, '(not set)')) + '\n')
         if words[4] == 'null':
             p.prefs.pop(key, None)
         else:

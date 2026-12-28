@@ -1,6 +1,6 @@
 # Dwarpal
 
-Unknown numbers stay silent, except around a delivery or a cab.
+Unknown numbers stay silent, except around a delivery or a cab. iOS's own Silence Unknown Callers (Settings > Phone) has to be off: it sends every unknown caller away before Dwarpal hears of the call.
 
 - iOS decides whether it knows a caller (contacts, numbers that were dialled on this phone) and says so with every call; Dwarpal asks the contacts once more, and lets the call ring if they cannot be read.
 - Callers you talked to for half a minute may ring for 90 days.

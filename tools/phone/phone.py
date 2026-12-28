@@ -302,6 +302,9 @@ def test_dwarpal():
     wait_log('dwarpal', 'contacts: ', 0, 25)                     # asked 15 seconds after a respring
     read = re.findall(r'contacts: .*', log('dwarpal'))
     check('it can read the contacts', read and 'can be read' in read[-1], read)
+    if tell('pref', 'com.apple.TelephonyUtilities', 'allowContactsOnly', who='iphone') == '1':
+        print("IMPORTANT: iOS's own Silence Unknown Callers is on (Settings > Phone). It comes before Dwarpal: nobody unknown ever rings, "
+              'not even around a delivery. Dwarpal needs it to be off.')
     was = re.search(r', for (\S.*)', commands('dwarpal', 'state'))
     try:
         said = commands('dwarpal', 'close', 'call +911140000001 unknown', 'call +911140000002 known', 'call +911140000001 unknown', 'call hidden unknown')
