@@ -25,6 +25,7 @@ failed = []
 
 
 def phone(command, data=None, seconds=60, ok=False, who='iphone-root'):
+    """No * outside of quotes in a command: the shell over there is zsh, which gives up on the whole line if one finds nothing."""
     r = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', who, command], input=data, capture_output=True, timeout=seconds)
     out = r.stdout.decode('utf-8', 'replace').strip()
     if r.returncode and not ok:
@@ -253,7 +254,7 @@ def test_vaidya():
         phone('rm -f %s.dylib %s.plist %s.dylib.vaidya %s.plist.vaidya %s/looptest_left %s/vaidya_test' % (lib, lib, lib, lib, LOGS, LOGS), ok=True)
         # its memory of the test goes too, or Settings would name LoopTest as the last trouble
         phone('launchctl unload /Library/LaunchDaemons/com.adarsh.vaidya.plist; cd /var/mobile/Library/Vaidya && rm -f loop suspect.plist status.plist; launchctl load /Library/LaunchDaemons/com.adarsh.vaidya.plist', ok=True)
-    print('left behind:', phone('ls %s* 2>/dev/null' % lib, ok=True) or 'nothing')
+    print('left behind:', phone("find %s -maxdepth 1 -name 'LoopTest*'" % lib.rsplit('/', 1)[0], ok=True) or 'nothing')
     if aside():
         print('one more respring, so that these start again:', ', '.join(aside()))
         phone("find %s -maxdepth 1 -name '*.boot' -exec rm -f {} \\;" % LOGS)
@@ -347,8 +348,10 @@ def after():
     for name in ('pranad', 'vaidyad', 'setud'):
         print(name, tell('pid', name))
     print('crash reports of the last hour:', crashes(60) or 'none')
-    phone('rm -f /tmp/tell /tmp/LoopTest.dylib %s/*_cmd.txt %s/*_cmd.tmp' % (LOGS, LOGS), ok=True)
-    print('test files left:', phone('ls /tmp/tell /tmp/LoopTest.dylib %s/*_test %s/looptest_left 2>/dev/null' % (LOGS, LOGS), ok=True) or 'none')
+    ours = '/tmp/tell /tmp/LoopTest.dylib ' + ' '.join('%s/%s_cmd.%s' % (LOGS, name, end) for name in BOARD for end in ('txt', 'tmp'))
+    phone('rm -f ' + ours)
+    ours += ' ' + ' '.join('%s/%s' % (LOGS, f) for f in ('mudra_test', 'dwarpal_test', 'vaidya_test', 'looptest_left'))
+    print('test files left:', phone('ls %s 2>/dev/null' % ours, ok=True) or 'none')
 
 
 if __name__ == '__main__':
