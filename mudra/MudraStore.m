@@ -36,8 +36,10 @@ static NSString *SmritiFile(NSString *end) { return [KitDataFile(@"history.db") 
     sqlite3_busy_timeout(_db, 2000);
     if (!_write) return [self number:@"SELECT count(*) FROM sqlite_master WHERE name = 'note'"] == 1;
     BOOL ok = [self run:@"PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 128; PRAGMA journal_size_limit = 1048576;"]
-        && [self run:@"CREATE TABLE IF NOT EXISTS note (id INTEGER PRIMARY KEY, at REAL NOT NULL, app TEXT NOT NULL, title TEXT NOT NULL, sub TEXT NOT NULL, body TEXT NOT NULL);"
+        && [self run:@"CREATE TABLE IF NOT EXISTS note (id INTEGER PRIMARY KEY, at REAL NOT NULL, app TEXT NOT NULL, title TEXT NOT NULL, sub TEXT NOT NULL, body TEXT NOT NULL,"
+                      " key INTEGER NOT NULL, sent REAL NOT NULL);"
                       "CREATE INDEX IF NOT EXISTS note_app ON note (app, id);"
+                      "CREATE INDEX IF NOT EXISTS note_key ON note (key);"
                       "CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (title, sub, body, content = 'note', content_rowid = 'id', tokenize = \"unicode61 remove_diacritics 2\", prefix = '2 3');"
                       "CREATE TRIGGER IF NOT EXISTS note_in AFTER INSERT ON note BEGIN INSERT INTO words (rowid, title, sub, body) VALUES (new.id, new.title, new.sub, new.body); END;"
                       "CREATE TRIGGER IF NOT EXISTS note_out AFTER DELETE ON note BEGIN INSERT INTO words (words, rowid, title, sub, body) VALUES ('delete', old.id, old.title, old.sub, old.body); END;"];
@@ -105,12 +107,25 @@ static NSString *SmritiFile(NSString *end) { return [KitDataFile(@"history.db") 
     return _damaged && _write && [self beginAnew] && [self addAll:entries most:most days:days];
 }
 
+// After a respring iOS hands out again what is still in Notification Centre, and late enough to be taken for new when the phone
+// is busy. A number made of the app, iOS's name for the notification and its text (codes as dots) tells; the name is not saved.
+static long long SmritiKey(SmritiEntry *e) {
+    if (!e.ident) return 0;
+    uint64_t h = 14695981039346656037ULL;                      // FNV-1a
+    for (NSString *part in @[ e.app ?: @"", e.ident, e.title ?: @"", e.subtitle ?: @"", e.body ?: @"" ]) {
+        for (const char *c = KitWhole(part).UTF8String ?: ""; *c; c++) h = (h ^ (uint8_t)*c) * 1099511628211ULL;
+        h = (h ^ 0xff) * 1099511628211ULL;                     // between two parts: no letter has this byte
+    }
+    return (long long)(h >> 1) | 1;                            // 0 means: not known
+}
+
 - (BOOL)addAll:(NSArray<SmritiEntry *> *)entries most:(NSInteger)most days:(NSInteger)days {
     if (![self run:@"BEGIN IMMEDIATE"]) return NO;
     NSUInteger lost = 0;                                       // one that cannot be saved does not cost the others
     for (SmritiEntry *e in entries) {
-        if ([self ask:@"INSERT INTO note (at, app, title, sub, body) VALUES (?, ?, ?, ?, ?)"
-                 with:@[ @(e.when), e.app ?: @"", e.title ?: @"", e.subtitle ?: @"", e.body ?: @"" ] each:nil]) continue;
+        if ([self ask:@"INSERT INTO note (at, app, title, sub, body, key, sent) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7"
+                       " WHERE ?6 = 0 OR NOT EXISTS (SELECT 1 FROM note WHERE key = ?6 AND abs(sent - ?7) < 600)"
+                 with:@[ @(e.when), e.app ?: @"", e.title ?: @"", e.subtitle ?: @"", e.body ?: @"", @(SmritiKey(e)), @(e.sent) ] each:nil]) continue;
         lost++;
         if (_damaged || sqlite3_get_autocommit(_db)) break;    // SQLite has given up the whole transaction
     }

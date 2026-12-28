@@ -170,7 +170,7 @@ def test_prana():
             print(phone('/usr/libexec/pranad try 150', seconds=200))
             # a pause that nobody ends: the test program and then the service are killed while the battery rests
             start = len(log('prana'))
-            phone("sh -c '/usr/libexec/pranad try 60 >/dev/null 2>&1 & p=$!; sleep 25; kill -9 $p'", seconds=60)
+            phone("sh -c '/usr/libexec/pranad try 60 >/dev/null 2>&1 & p=$!; sleep 25; kill -9 $p'", seconds=60, ok=True)
             if service():
                 phone('kill -9 %d' % service(), ok=True)
             check('killed in the middle of a pause: the next start lets it charge again', wait_log('prana', 'told the battery to charge', start, 40), log('prana', start))
@@ -191,8 +191,19 @@ def test_prana():
         pref('prana', 'limit', '100')
         check('no limit: it charges again', wait_log('prana', 'charge', start, 20), log('prana', start))
         until(lambda: 'charging 1' in read(), 60, 5)
+    except BaseException:
+        phone('/usr/libexec/pranad release', ok=True)       # whatever happened: it may charge
+        raise
     finally:
-        pref('prana', 'limit', 'null')                      # back to what Settings says: 80 %
+        try:
+            pref('prana', 'limit', 'null')                  # back to what Settings says: 80 %
+        except SystemExit:
+            print('IMPORTANT: the phone went away in the middle of the test. Its charging limit may be a wrong one now: look at Settings > Prana, '
+                  'or connect it and run this test again.', flush=True)
+            raise
+    if failed:
+        phone('/usr/libexec/pranad release', ok=True)
+        print('not everything was as expected, so the battery was told to charge')
     print(read())
     time.sleep(3)
     print(phone('cat /var/mobile/Library/Prana/status.plist | grep -A1 key', ok=True))

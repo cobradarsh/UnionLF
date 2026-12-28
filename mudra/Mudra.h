@@ -20,8 +20,9 @@ void MudraGiveToIOS(MudraCode *code, NSString *from);          // MudraIOS.m: th
 
 @interface SmritiEntry : NSObject
 @property (nonatomic) long long row;
-@property (nonatomic) double when;
+@property (nonatomic) double when, sent;                        // when it came, and its own date
 @property (nonatomic, copy) NSString *app, *title, *subtitle, *body;
+@property (nonatomic, copy, nullable) NSString *ident;         // iOS's name for it: one that is saved already is not saved again
 @end
 
 @interface SmritiStore : NSObject

@@ -116,6 +116,8 @@ static void SmritiTake(MudraNote *n) {
     if (!KitBool(@"history", YES)) return;
     SmritiEntry *e = [SmritiEntry new];
     e.when = KitNow();                                         // when it came: a mail's own date can be hours before
+    e.sent = n.when;
+    e.ident = n.ident;
     e.app = n.app;
     // a code stands in one of the three, sometimes the word for it in another
     MudraCode *c = MudraFindCode([@[ n.title, n.subtitle, n.body ] componentsJoinedByString:@"\n"]);

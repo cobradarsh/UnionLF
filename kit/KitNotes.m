@@ -103,13 +103,24 @@ static KIT_CLASS(Note) *KitNoteFrom(id request) {
     return n.title.length || n.subtitle.length || n.body.length ? n : nil;
 }
 
+// The test of Smriti: all that iOS hands out again counts as new, as if the phone had been too busy to do it at once.
+static BOOL KitTakeOld(void) {
+#if TARGET_OS_SIMULATOR
+    return getenv("SAPTA_AGAIN") != NULL;
+#else
+    return NO;
+#endif
+}
+
 static void (*orig_post)(id, SEL, id);
 static void hook_post(id self, SEL _cmd, id request) {
     orig_post(self, _cmd, request);
     if (!request) return;
     @try {
         id date = KitMsg(request, @"timestamp");               // hundreds of old ones come after a respring: not even read
-        if ([date isKindOfClass:NSDate.class] && !KitNoteIsNew([(NSDate *)date timeIntervalSince1970], gStarted, KitNow())) return;
+        double when = [date isKindOfClass:NSDate.class] ? [(NSDate *)date timeIntervalSince1970] : KitNow();
+        if (when < gStarted && KitTakeOld()) KitLog(@"handed out again");
+        else if (!KitNoteIsNew(when, gStarted, KitNow())) return;
         KIT_CLASS(Note) *note = KitNoteFrom(request);
         if (note) dispatch_async(dispatch_get_main_queue(), ^{ KitNoteTake(note); });
     } @catch (NSException *e) {

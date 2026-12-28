@@ -342,13 +342,16 @@ def test_mudra():
     (RUN / 'Mudra.boot').write_text('3\n')                     # as if SpringBoard had stopped right after its last three starts
     env('SAPTA_NO_GUARD', None)
     env('SAPTA_LATE', 10)
+    env('SAPTA_AGAIN', 1)                                      # what iOS hands out again counts as new: the history has to know it
     start = len(log('Mudra'))
     check('SpringBoard starts again with them', load_springboard())
     said = log('Mudra')[start:]
     check('after three bad starts Mudra stands by, then starts after all', -1 < said.find('standing by') < said.find('stays up: starting') < said.find('test commands on'), said)
     check('starts that last are not counted any more', until(lambda: not list(RUN.glob('*.boot')), 40, 1), [p.name for p in RUN.glob('*.boot')])
+    env('SAPTA_AGAIN', None)
     time.sleep(6)
     tell('Mudra', 'flush')
+    print('    iOS handed out again: %d (on a fast Mac that is over before Mudra listens)' % log('Mudra')[start:].count('handed out again'))
     check('notifications that iOS hands out again are not saved twice', len(rows()) == before, rows())
     tell('Mudra', 'note com.adarsh.mudra.test | Test | a made-up one', 'flush')
     had = len(rows())

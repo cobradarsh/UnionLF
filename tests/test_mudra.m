@@ -120,6 +120,19 @@ int main(void) {
         check(@"new ones show up there", [s add:@[ entry(now, @"com.example.new", @"New", @"fresh") ] most:1000 days:30] && [reader search:@"fresh" app:nil before:0 limit:5].count == 1);
         check(@"an app's are removed", [s removeApp:@"net.whatsapp.WhatsApp"] && [s search:nil app:@"net.whatsapp.WhatsApp" before:0 limit:5].count == 0);
         check(@"all are removed", [s removeAll] && s.count == 0 && [s search:@"hello" app:nil before:0 limit:5].count == 0);
+
+        // iOS hands out again what is still in Notification Centre after a respring
+        BOOL (^save)(double, NSString *, NSString *) = ^(double sent, NSString *ident, NSString *body) {
+            SmritiEntry *e = entry(now, @"com.example.bank", @"Bank", body);
+            e.sent = sent;
+            e.ident = ident;
+            return [s add:@[ e, e ] most:1000 days:30];
+        };
+        check(@"handed out again: not saved twice", save(now - 60, @"A1", @"paid") && save(now - 60, @"A1", @"paid") && s.count == 1);
+        check(@"another one with the same text is saved", save(now - 50, @"A2", @"paid") && s.count == 2);
+        check(@"so is the same one with another text", save(now - 60, @"A1", @"paid back") && s.count == 3);
+        check(@"and the same one on another day", save(now - 60 + 86400, @"A1", @"paid") && s.count == 4);
+        check(@"what was deleted can come again", [s removeAll] && save(now - 60, @"A1", @"paid") && s.count == 1);
         struct stat st;
         check(@"only its owner may read the file", stat(KitDataFile(@"history.db").fileSystemRepresentation, &st) == 0 && (st.st_mode & 0077) == 0);
         [reader close];
