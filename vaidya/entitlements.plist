@@ -8,5 +8,7 @@
 	<true/>
 	<key>com.apple.private.security.storage.AppBundles</key>
 	<true/>
+	<key>com.apple.springboard.CFUserNotification</key>
+	<true/>
 </dict>
 </plist>

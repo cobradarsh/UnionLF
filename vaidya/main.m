@@ -103,8 +103,9 @@ static void VaidyaRespring(NSString *why) {
 static void VaidyaWhenUp(double seconds, dispatch_block_t block);
 
 // The kind of alert that system services show. iOS has the functions, but its SDK marks them as not for apps: looked up by name.
-// Without that option iOS closes it when the phone is unlocked, which is just what happens after a respring. If iOS takes it
-// away all the same (answer 3: nobody pressed a button), it is shown again, a few times at most.
+// SpringBoard shows it only for programs with the entitlement com.apple.springboard.CFUserNotification and turns it down at
+// once for others (answer 3: nobody pressed a button). Without the option below iOS closes it when the phone is unlocked, which
+// is just what happens after a respring. If iOS takes it away all the same, it is shown again, a few times at most.
 static void VaidyaAsk(NSString *header, NSString *text, NSString *other, dispatch_block_t otherChosen, int again) {
     CFTypeRef (*create)(CFAllocatorRef, CFTimeInterval, CFOptionFlags, SInt32 *, CFDictionaryRef) = (CFTypeRef (*)(CFAllocatorRef, CFTimeInterval, CFOptionFlags, SInt32 *, CFDictionaryRef))dlsym(RTLD_DEFAULT, "CFUserNotificationCreate");
     SInt32 (*answerOf)(CFTypeRef, CFTimeInterval, CFOptionFlags *) = (SInt32 (*)(CFTypeRef, CFTimeInterval, CFOptionFlags *))dlsym(RTLD_DEFAULT, "CFUserNotificationReceiveResponse");

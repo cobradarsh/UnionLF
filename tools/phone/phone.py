@@ -305,12 +305,13 @@ def test_vaidya():
         print(log('vaidya', start))
         check('it turned off the tweak that changed last', ok)
         left = phone('cat %s/looptest_left' % LOGS, ok=True)
-        check('after three bad starts, not later', left == '1', left)
+        # the next SpringBoard may have started while the tweak was being turned off: then Vaidya itself stops that one
+        check('after three bad starts, not later', left == '1' or left == '0' and 'it had started just before' in log('vaidya', start), left)
         pid = until(lambda: (lambda b: b[0] if b[1] > 20 else 0)(board()), 60, 3)
         check('SpringBoard stays up', pid)
-        print('LOOK: unlock the phone, an alert "LoopTest is off" is on it. Press "Keep it off" (this waits 90 seconds).', flush=True)
+        print('LOOK: unlock the phone, an alert "LoopTest is off" is on it. Press "Keep it off" (this waits five minutes).', flush=True)
         # 0 and 1 are its two buttons; 3 says that iOS took it away, then it comes again
-        check('the alert was answered by a finger', until(lambda: re.search(r'alert answered: 0, [01]$', log('vaidya', start), re.M), 90), log('vaidya', start)[-200:])
+        check('the alert was answered by a finger', until(lambda: re.search(r'alert answered: 0, [01]$', log('vaidya', start), re.M), 300, 3), log('vaidya', start)[-200:])
         check('the other tweaks did not stay out of the way', until(lambda: not aside(), 60, 3), aside())
         if 'Mudra' in log('mudra'):
             check('Mudra runs', '(pid %d)' % board()[0] in log('mudra'), log('mudra')[-300:])
