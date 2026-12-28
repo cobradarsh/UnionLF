@@ -153,26 +153,28 @@ def test_prana():
     if 'plugged 1' not in read():
         print('not plugged in: nothing to test')
         return
-    if level < 97:
-        try:
-            pref('prana', 'limit', '100')                   # the service keeps out of it
-            time.sleep(3)
+    try:
+        pref('prana', 'limit', '100')                       # the service keeps out of it
+        time.sleep(3)
+        if level < 97:
             print(phone('/usr/libexec/pranad try 150', seconds=200))
             level = int(re.search(r'level (\d+)', read()).group(1))
-            if level < 53:                                  # a limit cannot be lower than 50 %
-                print('the level is too low to test a limit now: run this again from 53 % on')
-                return
-            start = len(log('prana'))
-            pref('prana', 'limit', str(max(50, level - 5)))
-            check('a limit below %d %%: it pauses' % level, wait_log('prana', 'limit reached, rest', start, 20), log('prana', start))
-            rest = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) < 60, 150, 8)
-            check('and the battery rests', rest, read())
-            start = len(log('prana'))
-            pref('prana', 'limit', '100')
-            check('no limit: it charges again', wait_log('prana', 'charge', start, 20), log('prana', start))
-            until(lambda: 'charging 1' in read(), 60, 5)
-        finally:
-            pref('prana', 'limit', 'null')                  # back to what Settings says: 80 %
+        else:
+            print('the battery is nearly full, so the switch is only tested together with the limit')
+        if level < 53:                                      # a limit cannot be lower than 50 %
+            print('the level is too low to test a limit now: run this again from 53 % on')
+            return
+        start = len(log('prana'))
+        pref('prana', 'limit', str(max(50, level - 5)))
+        check('a limit below %d %%: it pauses' % level, wait_log('prana', 'limit reached, rest', start, 20), log('prana', start))
+        rest = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) < 60, 150, 8)
+        check('and the battery rests', rest, read())
+        start = len(log('prana'))
+        pref('prana', 'limit', '100')
+        check('no limit: it charges again', wait_log('prana', 'charge', start, 20), log('prana', start))
+        until(lambda: 'charging 1' in read(), 60, 5)
+    finally:
+        pref('prana', 'limit', 'null')                      # back to what Settings says: 80 %
     print(read())
     time.sleep(3)
     print(phone('cat /var/mobile/Library/Prana/status.plist | grep -A1 key', ok=True))
