@@ -125,6 +125,13 @@ def before():
         print(phone("dpkg-query -W -f='${Package} ${Version}' %s" % f, ok=True) or f + ' not found under that name')
 
 
+def damaged(package):
+    """RootHide writes 8 bytes of its own into the header of every program file, and its folder's name into service files. So
+    these always differ from the package; any other difference, or a file that is not there, would be a fault."""
+    lines = phone('dpkg --verify ' + package, ok=True).splitlines()
+    return [l for l in lines if 'missing' in l or not re.search(r'\.dylib$|/usr/libexec/|/LaunchDaemons/|/(\w+)\.bundle/\1$|/(\w+)\.app/\2$', l)]
+
+
 def install(name):
     helpers()
     deb = sorted(DEBS.glob('com.adarsh.%s_*.deb' % name))[-1]
@@ -133,8 +140,7 @@ def install(name):
     phone('cat > /tmp/%s.deb' % name, deb.read_bytes())
     print(phone('dpkg -i /tmp/%s.deb 2>&1; rc=$?; rm -f /tmp/%s.deb; exit $rc' % (name, name), seconds=120))
     check('installed: ' + deb.name, 'install ok installed' in phone('dpkg -s com.adarsh.%s | grep Status' % name))
-    odd = phone('dpkg --verify com.adarsh.%s' % name, ok=True)
-    check('its files are whole', not odd, odd)
+    check('its files are whole', not damaged('com.adarsh.' + name), damaged('com.adarsh.' + name))
     if name in BOARD:
         start = len(log(name))
         respring()
