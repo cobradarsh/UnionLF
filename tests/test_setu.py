@@ -122,8 +122,8 @@ try:
     check('a text that ends in half an emoji', comes(line) == (TEXT, 'cut \ufffd'.encode()))
 
     shot = png(1290, 2796)
-    with open(dcim / '100APPLE/IMG_0002.PNG', 'wb') as f:       # written in two goes, like a slow disk
-        f.write(shot[:5000]); f.flush(); time.sleep(0.3); f.write(shot[5000:])
+    with open(dcim / '100APPLE/IMG_0002.PNG', 'wb') as f:       # written in two goes, with a rest of 1.5 s: a slow moment
+        f.write(shot[:5000]); f.flush(); time.sleep(1.5); f.write(shot[5000:])
     kind, data = comes(line, 10)
     n = struct.unpack('>H', data[:2])[0]
     check('a new screenshot, whole', kind == SHOT and data[2 + n:] == shot and data[2:2 + n].startswith(b'iPhone ') and data[2:2 + n].endswith(b'.png'))

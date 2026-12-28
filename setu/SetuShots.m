@@ -43,10 +43,20 @@ static NSString *SetuNewest(void) {
     return best ? [SetuDcim() stringByAppendingPathComponent:best] : nil;
 }
 
-static void SetuTake(NSString *path, int looks, off_t was) {   // waits until the file has its full size
+static BOOL SetuWhole(NSString *path, off_t size) {            // every PNG ends with the same twelve bytes
+    static const uint8_t end[12] = { 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xAE, 0x42, 0x60, 0x82 };
+    uint8_t last[12];
+    int fd = open(path.fileSystemRepresentation, O_RDONLY);
+    if (fd < 0) return NO;
+    BOOL whole = size > 12 && pread(fd, last, 12, size - 12) == 12 && memcmp(last, end, 12) == 0;
+    close(fd);
+    return whole;
+}
+
+static void SetuTake(NSString *path, int looks, off_t was) {   // waits until all of it is written: a size that stands still can be a slow moment
     struct stat st;
     if (stat(path.fileSystemRepresentation, &st) != 0) return;
-    if (st.st_size == 0 || st.st_size != was) { if (looks < 20) KitAfter(0.4, ^{ SetuTake(path, looks + 1, st.st_size); }); return; }
+    if (st.st_size != was || !SetuWhole(path, st.st_size)) { if (looks < 40) KitAfter(0.4, ^{ SetuTake(path, looks + 1, st.st_size); }); return; }
     NSFileHandle *f = [NSFileHandle fileHandleForReadingAtPath:path];
     NSData *start = [f readDataUpToLength:64 * 1024 error:nil];
     [f closeFile];
