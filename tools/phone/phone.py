@@ -156,6 +156,7 @@ def test_prana():
     read = lambda: phone('/usr/libexec/pranad read')
     print(read())
     level = int(re.search(r'level (\d+)', read()).group(1))
+    amps = lambda: int(re.search(r'current (-?\d+)', read()).group(1))
     service = lambda: int(tell('pid', 'pranad').split()[0])
     if not check('the service runs', service()):
         print(log('prana')[-900:])
@@ -167,6 +168,8 @@ def test_prana():
         pref('prana', 'limit', '100')                       # the service keeps out of it
         time.sleep(3)
         if level < 97:
+            if not until(lambda: amps() > 60, 150, 8):      # above 80 % it was resting already, and iOS takes its time
+                print('NOTE: only %d mA go into the battery here, even without a limit. The figures below say little; a stronger charger would.' % amps())
             print(phone('/usr/libexec/pranad try 150', seconds=200))
             # a pause that nobody ends: the test program and then the service are killed while the battery rests
             start = len(log('prana'))
@@ -174,7 +177,7 @@ def test_prana():
             if service():
                 phone('kill -9 %d' % service(), ok=True)
             check('killed in the middle of a pause: the next start lets it charge again', wait_log('prana', 'told the battery to charge', start, 40), log('prana', start))
-            going = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) > 60, 200, 8)
+            going = until(lambda: amps() > 60, 200, 8)
             check('and it does', going, read())
             level = int(re.search(r'level (\d+)', read()).group(1))
         else:
@@ -185,7 +188,7 @@ def test_prana():
         start = len(log('prana'))
         pref('prana', 'limit', str(max(50, level - 5)))
         check('a limit below %d %%: it pauses' % level, wait_log('prana', 'limit reached, rest', start, 20), log('prana', start))
-        rest = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) < 60, 150, 8)
+        rest = until(lambda: amps() < 60, 150, 8)
         check('and the battery rests', rest, read())
         start = len(log('prana'))
         pref('prana', 'limit', '100')

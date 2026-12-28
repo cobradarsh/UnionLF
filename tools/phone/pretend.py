@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """A pretend iPhone for phone.py, to play all its steps through before the real one is connected (Windows, with Git's dash).
 
-    pretend.py [normal | full | low | unplugged | locked | noanswer | blind | aside | odd | cable | noreport]
+    pretend.py [normal | full | high | low | unplugged | locked | noanswer | blind | aside | odd | cable | noreport]
 
 File commands run for real in a folder of their own; the services, SpringBoard and the PC's clipboard are played, and time is
 made up. Nothing here reaches the phone or the network. What counts is the end: how the phone is left, and "problems".
 
-full, low, unplugged, locked: the battery or the phone is like that      noanswer: nobody answers Vaidya's alert
+full, high, low, unplugged, locked: the battery or the phone is like that      noanswer: nobody answers Vaidya's alert
 blind: Vaidya does nothing about the loop      aside: other tweaks stay out of the way after it
 odd: Prana's service does not come back when it is killed      cable: the cable is pulled in the middle of Prana's test
 noreport: no crash report is on the phone                                                                            """
@@ -81,7 +81,7 @@ def log(name, text):
 
 
 class Phone:
-    level = {'full': 98, 'low': 40}.get(SCENARIO, 67)
+    level = {'full': 98, 'high': 88, 'low': 40}.get(SCENARIO, 67)
     plugged = SCENARIO != 'unplugged'
     locked = SCENARIO == 'locked'
     inhibit, since = False, 0.0
