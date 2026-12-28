@@ -110,7 +110,10 @@ def pref(domain, key, value):
 
 # ---------------------------------------------------------------- steps
 def before():
-    print(phone('uname -m; date; sysctl -n kern.boottime | sed "s/.*} //"; df -h /rootfs/var | tail -1 | awk \'{print $4 " free"}\''))
+    print(phone('uname -m; date; sysctl -n kern.boottime | sed "s/.*} //"; df -h /var/mobile | tail -1 | awk \'{print $4 " free"}\''))
+    # another session may be trying something out on the phone: two that restart SpringBoard get in each other's way
+    print('changed in the last half hour, not by this:', phone("find /usr/lib/TweakInject /Library/LaunchDaemons /var/lib/dpkg/info -mindepth 1 -maxdepth 1 -mmin -30 ! -name 'com.adarsh.prana*' ! -name 'com.adarsh.mudra*' "
+          "! -name 'com.adarsh.vaidya*' ! -name 'com.adarsh.argala*' ! -name 'com.adarsh.dwarpal*' ! -name 'com.adarsh.setu*' | sed 's#.*/##' | sort | head -8 | tr '\\n' ' '", ok=True) or 'nothing')
     helpers()
     pid, up = board()
     print('SpringBoard %d has been up for %.1f h' % (pid, up / 3600))
