@@ -7,7 +7,7 @@
   phone.py remove <name>           takes a package off again
   phone.py after                   test files away, the last look
 
-names: prana mudra vaidya argala dwarpal setu. The packages are looked for in deb_out/sapta next to this project.
+names: prana mudra vaidya argala dwarpal setu, and "test creep" for what Prana does about a level that creeps up. The packages are looked for in deb_out/sapta next to this project.
 Nothing here prints the phone's list of apps, the content of notifications or the clipboard.
 """
 import re
@@ -102,6 +102,12 @@ def commands(name, *lines, seconds=40):
     if not wait_log(name, 'mark: ' + word, start, seconds):
         check('%s carries out: %s' % (name, ', '.join(lines)), False)
     return log(name, start)
+
+
+def restart(name, test):
+    """the service anew, with or without its test marker"""
+    marker, job = '%s/%s_test' % (LOGS, name), '/Library/LaunchDaemons/com.adarsh.%s.plist' % name
+    phone('%s; launchctl unload %s; launchctl load %s' % ('touch %s && chown mobile:mobile %s' % (marker, marker) if test else 'rm -f ' + marker, job, job), ok=True)
 
 
 def pref(domain, key, value):
@@ -218,6 +224,45 @@ def test_prana():
     print('LOOK: Settings > Prana shows the state, the level and the temperature.')
 
 
+def test_creep():
+    """A resting battery takes in a little. Here Prana is told that 3 % have crept in that way."""
+    read = lambda: phone('/usr/libexec/pranad read')
+    now = lambda what: int(re.search(what + r' (-?\d+)', read()).group(1))
+    print(read())
+    level = now('level')
+    if not now('plugged') or level < 53:
+        print('not plugged in, or below 53 %: nothing to test')
+        return
+    cut, back, start = 'power from outside: off (0)', 'power from outside: on', len(log('prana'))
+    restart('prana', True)
+    try:
+        if level <= 80:
+            pref('prana', 'limit', str(max(50, level - 1)))
+        if not check('it rests', wait_log('prana', 'limit reached, rest', start, 20), log('prana', start)):
+            return
+        time.sleep(3)
+        here = len(log('prana'))
+        tell('post', 'com.adarsh.prana/creep')
+        check('the level has crept up: no power from outside any more', wait_log('prana', cut, here, 15), log('prana', here))
+        check('the battery feeds the phone', until(lambda: now('current') < -20, 100, 6), read())
+        check('Prana knows that the cable is still there', 'told the battery to charge' not in log('prana', here), log('prana', here))
+        here = len(log('prana'))
+        tell('post', 'com.adarsh.prana/creep')
+        check('back at its level: the power is back', wait_log('prana', back, here, 15) and until(lambda: now('plugged'), 20, 2), read())
+        check('and the battery rests again', until(lambda: not now('charging') and now('current') > -20, 100, 6), read())
+        here = len(log('prana'))
+        tell('post', 'com.adarsh.prana/creep')
+        if check('the same once more', wait_log('prana', cut, here, 15), log('prana', here)):
+            phone('kill -9 %s' % tell('pid', 'pranad').split()[0])
+            check('Prana is killed meanwhile: iOS gives the power back by itself', until(lambda: now('plugged'), 20, 2), read())
+    finally:
+        pref('prana', 'limit', 'null')
+        restart('prana', False)
+    time.sleep(3)
+    print(read())
+    print(log('prana', start))
+
+
 def test_mudra():
     said = commands('mudra', 'locked', 'note com.adarsh.mudra.test | Bank | 482913 is your OTP for login', 'wait 1.5')
     if 'locked: 1' in said:
@@ -263,8 +308,9 @@ def test_vaidya():
         check('after three bad starts, not later', left == '1', left)
         pid = until(lambda: (lambda b: b[0] if b[1] > 20 else 0)(board()), 60, 3)
         check('SpringBoard stays up', pid)
-        print('LOOK: an alert "LoopTest is off" is on the phone. Press "Keep it off" (it waits 90 seconds).', flush=True)
-        check('the alert was answered', wait_log('vaidya', 'alert answered: 0, ', start, 90), log('vaidya', start)[-200:])
+        print('LOOK: unlock the phone, an alert "LoopTest is off" is on it. Press "Keep it off" (this waits 90 seconds).', flush=True)
+        # 0 and 1 are its two buttons; 3 says that iOS took it away, then it comes again
+        check('the alert was answered by a finger', until(lambda: re.search(r'alert answered: 0, [01]$', log('vaidya', start), re.M), 90), log('vaidya', start)[-200:])
         check('the other tweaks did not stay out of the way', until(lambda: not aside(), 60, 3), aside())
         if 'Mudra' in log('mudra'):
             check('Mudra runs', '(pid %d)' % board()[0] in log('mudra'), log('mudra')[-300:])
@@ -371,7 +417,7 @@ def after():
     print('crash reports of the last hour:', crashes(60) or 'none')
     ours = '/tmp/tell /tmp/LoopTest.dylib ' + ' '.join('%s/%s_cmd.%s' % (LOGS, name, end) for name in BOARD for end in ('txt', 'tmp'))
     phone('rm -f ' + ours)
-    ours += ' ' + ' '.join('%s/%s' % (LOGS, f) for f in ('mudra_test', 'dwarpal_test', 'vaidya_test', 'looptest_left'))
+    ours += ' ' + ' '.join('%s/%s' % (LOGS, f) for f in ('mudra_test', 'dwarpal_test', 'vaidya_test', 'prana_test', 'looptest_left'))
     print('test files left:', phone('ls %s 2>/dev/null' % ours, ok=True) or 'none')
 
 
@@ -379,7 +425,7 @@ if __name__ == '__main__':
     what = sys.argv[1:]
     if what in (['before'], ['after']):
         globals()[what[0]]()
-    elif len(what) == 2 and what[0] in ('install', 'remove', 'test') and what[1] in ('prana', 'mudra', 'vaidya', 'argala', 'dwarpal', 'setu'):
+    elif what == ['test', 'creep'] or len(what) == 2 and what[0] in ('install', 'remove', 'test') and what[1] in ('prana', 'mudra', 'vaidya', 'argala', 'dwarpal', 'setu'):
         (globals()['test_' + what[1]] if what[0] == 'test' else lambda: globals()[what[0]](what[1]))()
     else:
         sys.exit(__doc__)

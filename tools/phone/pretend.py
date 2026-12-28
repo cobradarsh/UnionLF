@@ -85,6 +85,7 @@ class Phone:
     plugged = SCENARIO != 'unplugged'
     locked = SCENARIO == 'locked'
     inhibit, since = False, 0.0
+    cut, cut_since = False, 0.0                        # Prana holds the inflow off
     next_pid = 900
     prefs, installed, services, clip, pcclip = {}, {}, {}, '', ''
     board = (512, clock.now - 7200)
@@ -99,6 +100,8 @@ class Phone:
     def amps(self):
         if not self.plugged:
             return -350
+        if self.cut and clock.now - self.cut_since > 20:
+            return -260
         if SCENARIO == 'held':
             return 85
         if self.inhibit:
@@ -114,7 +117,14 @@ class Phone:
         return self.amps() > 100
 
     def read(self):
-        return 'level %d %%  temperature 31.20 C  plugged %d  charging %d  current %d mA  voltage 4012 mV' % (self.level, self.plugged, self.charging(), self.amps())
+        return 'level %d %%  temperature 31.20 C  plugged %d  charging %d  current %d mA  voltage 4012 mV' % (self.level, self.plugged and not self.cut, self.charging(), self.amps())
+
+    def creep(self):
+        if 'pranad' not in self.services or not self.resting or not (LOGS / 'prana_test').exists():
+            return
+        self.cut, self.cut_since = not self.cut, clock.now
+        log('Prana', '%d %%, the rest began at %d %%: %s' % (self.level, self.level - 3 if self.cut else self.level + 30, 'on battery until it is back' if self.cut else 'enough'))
+        log('Prana', 'power from outside: ' + ('off (0)' if self.cut else 'on'))
 
     def prana_look(self):
         if 'pranad' not in self.services:
@@ -154,6 +164,8 @@ class Phone:
 
     def stop(self, name, again=None):
         self.services.pop(name, None)
+        if name == 'pranad':
+            self.cut = False                            # powerd gives the power back when the process is gone
         if again is not None:
             clock.at(again, lambda: self.start(name))
 
@@ -334,6 +346,8 @@ def tell(words, who):
     if what == 'post':
         if words[2] == 'com.adarsh.prana/prefs':
             clock.at(0.7, p.prana_look)
+        elif words[2] == 'com.adarsh.prana/creep':
+            clock.at(0.2, p.creep)
         elif words[2] == 'com.adarsh.argala/look':
             pass
         elif words[2] == 'com.adarsh.dwarpal/open':
@@ -493,6 +507,8 @@ for n in ('prana', 'vaidya', 'mudra', 'dwarpal', 'argala', 'setu'):
         log('Setu', 'connected')
     if n != 'vaidya':
         step('test ' + n, getattr(script, 'test_' + n))
+    if n == 'prana':
+        step('test creep', script.test_creep)
 step('test vaidya', script.test_vaidya)
 step('after', script.after)
 print('\n================ how the phone is left')
