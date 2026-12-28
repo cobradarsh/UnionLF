@@ -155,7 +155,10 @@ def test_prana():
     read = lambda: phone('/usr/libexec/pranad read')
     print(read())
     level = int(re.search(r'level (\d+)', read()).group(1))
-    check('the service runs', int(tell('pid', 'pranad').split()[0]))
+    service = lambda: int(tell('pid', 'pranad').split()[0])
+    if not check('the service runs', service()):
+        print(log('prana')[-900:])
+        return
     if 'plugged 1' not in read():
         print('not plugged in: nothing to test')
         return
@@ -167,7 +170,8 @@ def test_prana():
             # a pause that nobody ends: the test program and then the service are killed while the battery rests
             start = len(log('prana'))
             phone("sh -c '/usr/libexec/pranad try 60 >/dev/null 2>&1 & p=$!; sleep 25; kill -9 $p'", seconds=60)
-            phone('kill -9 ' + tell('pid', 'pranad').split()[0])
+            if service():
+                phone('kill -9 %d' % service(), ok=True)
             check('killed in the middle of a pause: the next start lets it charge again', wait_log('prana', 'told the battery to charge', start, 40), log('prana', start))
             going = until(lambda: int(re.search(r'current (-?\d+)', read()).group(1)) > 60, 200, 8)
             check('and it does', going, read())
