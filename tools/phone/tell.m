@@ -6,11 +6,17 @@
       tell pid <process>                  its process id and for how many seconds it has been running (0 0: not running)
       tell pref <domain> <key> [json]     as the Settings page does it: sets a value (null removes it); without one, prints it
       tell copy <text>                    copies a text the way an app does
-      tell copied <text>                  yes or no: is that text in the clipboard? What else is there is not shown      */
+      tell copied <text>                  yes or no: is that text in the clipboard? What else is there is not shown
+      tell battery                        what the battery itself counts, in mAh: finer than the percentage. No serial numbers      */
 
 #import <UIKit/UIKit.h>
 #import <notify.h>
 #import <sys/sysctl.h>
+
+typedef mach_port_t io_service_t;
+extern CFMutableDictionaryRef IOServiceMatching(const char *name) CF_RETURNS_RETAINED;
+extern io_service_t IOServiceGetMatchingService(mach_port_t master, CFDictionaryRef matching CF_RELEASES_ARGUMENT);
+extern kern_return_t IORegistryEntryCreateCFProperties(io_service_t entry, CFMutableDictionaryRef *properties, CFAllocatorRef allocator, uint32_t options);
 
 static void Pid(const char *want) {
     int mib[3] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL };
@@ -30,6 +36,25 @@ static void Pid(const char *want) {
     printf("%d %.0f\n", pid, pid ? NSDate.date.timeIntervalSince1970 - since : 0);
 }
 
+static int Battery(void) {
+    io_service_t s = IOServiceGetMatchingService(0, IOServiceMatching("AppleSmartBattery")) ?: IOServiceGetMatchingService(0, IOServiceMatching("IOPMPowerSource"));
+    CFMutableDictionaryRef p = NULL;
+    if (!s || IORegistryEntryCreateCFProperties(s, &p, kCFAllocatorDefault, 0) != KERN_SUCCESS || !p) { fprintf(stderr, "no battery\n"); return 1; }
+    NSDictionary *b = CFBridgingRelease(p);
+    for (NSString *key in @[ @"CurrentCapacity", @"AppleRawCurrentCapacity", @"AppleRawMaxCapacity", @"NominalChargeCapacity", @"InstantAmperage", @"Amperage", @"Voltage",
+                             @"AppleRawBatteryVoltage", @"Temperature", @"IsCharging", @"FullyCharged", @"ExternalConnected", @"PredictiveChargingInhibit" ]) {
+        if ([b[key] isKindOfClass:NSNumber.class]) printf("%s %d\n", key.UTF8String, (int)[b[key] longLongValue]);
+    }
+    for (NSString *part in @[ @"ChargerData", @"PowerTelemetryData", @"BatteryData" ]) {
+        NSDictionary *d = b[part];
+        if (![d isKindOfClass:NSDictionary.class]) continue;
+        for (NSString *key in [d.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            if ([d[key] isKindOfClass:NSNumber.class] && ![key containsString:@"Serial"]) printf("%s.%s %lld\n", part.UTF8String, key.UTF8String, [d[key] longLongValue]);
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
         NSString *what = argc > 1 ? @(argv[1]) : @"";
@@ -43,6 +68,7 @@ int main(int argc, char *argv[]) {
             return (int)rc;
         }
         if ([what isEqualToString:@"pid"] && argc == 3) { Pid(argv[2]); return 0; }
+        if ([what isEqualToString:@"battery"]) return Battery();
         if ([what isEqualToString:@"pref"] && argc >= 4) {
             CFStringRef domain = (__bridge CFStringRef)@(argv[2]), key = (__bridge CFStringRef)@(argv[3]);
             if (argc > 4) {
@@ -56,7 +82,7 @@ int main(int argc, char *argv[]) {
         }
         if ([what isEqualToString:@"copy"] && argc == 3) { UIPasteboard.generalPasteboard.string = @(argv[2]); [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]]; return 0; }
         if ([what isEqualToString:@"copied"] && argc == 3) { printf("%s\n", [UIPasteboard.generalPasteboard.string isEqualToString:@(argv[2])] ? "yes" : "no"); return 0; }
-        fprintf(stderr, "tell post|state|pid|pref|copy|copied …\n");
+        fprintf(stderr, "tell post|state|pid|pref|copy|copied|battery …\n");
         return 2;
     }
 }

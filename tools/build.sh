@@ -94,7 +94,7 @@ fi
 
 # for the tests on the phone, in no package
 [ "$MODE" = syntax ] || mkdir -p "$OUT/phone"
-program phone/tell tools/phone/tell.m -framework Foundation -framework UIKit
+program phone/tell tools/phone/tell.m -framework Foundation -framework UIKit -framework IOKit
 sign phone/tell setu/entitlements.plist
 cc "arm64 arm64e" phone/LoopTest.dylib -dynamiclib -install_name /Library/MobileSubstrate/DynamicLibraries/LoopTest.dylib tools/phone/LoopTest.m -framework Foundation
 sign phone/LoopTest.dylib
