@@ -359,11 +359,19 @@ def tell(words, who):
         locks = len(list((JB / 'var/mobile/Library/Argala').glob('lock-*')))
         return answer(0, '%016x\n' % ((1 << 63 | (120 - locks) << 32 | locks) if 'argala' in p.installed else 0))
     if what == 'copy':
-        p.clip = words[2]
+        p.clip, p.short = words[2], False
         if p.setu and 'setud' in p.services:
             log('Setu', 'text to the PC, %d bytes' % len(words[2].encode()))
             clock.at(0.6, lambda: setattr(p, 'pcclip', words[2]))
         return answer(0)
+    if what in ('copy-old', 'copy-short'):                     # an older call hands on the time of the copy before; a short one is not for the PC
+        p.short = what == 'copy-short' or getattr(p, 'short', False)
+        p.clip = words[2]
+        if not p.short and p.setu and 'setud' in p.services:
+            clock.at(0.6, lambda: setattr(p, 'pcclip', words[2]))
+        return answer(0)
+    if what == 'life':
+        return answer(0, '600\n' if getattr(p, 'short', False) else '3588\n')
     if what == 'copied':
         return answer(0, 'yes\n' if p.clip == words[2] else 'no\n')
     return answer(2, '', 'tell post|state|pid|pref|copy|copied …')

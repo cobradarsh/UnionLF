@@ -43,6 +43,14 @@ void SetuPastePut(SetuItem *item) {
 
 static NSInteger gOwn = -1;                                    // the clipboard's number after we wrote something there
 static NSString *gSeen;                                        // the entry that was looked at last
+static NSDate *gWhole;                                         // when the last entry goes that was given the usual time
+
+// Did an app ask for less than the usual time, as password managers do? The older calls (-setData:forPasteboardType:,
+// -setValue:forPasteboardType:, -addItems:) hand on the time of the entry before, so the usual one once more is nobody's wish.
+static BOOL SetuShort(NSDate *born, NSDate *end, double usual) {
+    if (!end || [end timeIntervalSinceDate:born ?: NSDate.date] > usual - (born ? 10 : 100)) { gWhole = end; return NO; }
+    return !gWhole || ![end isEqualToDate:gWhole];
+}
 
 // Which entry is there, and why should the PC not have it (nil: it may)? iOS is asked for the entry on this phone and
 // gives everything but the content. UIPasteboard would fetch what was just copied on another Apple device nearby.
@@ -57,13 +65,17 @@ static void SetuAsk(void (^then)(NSString *uuid, NSString *why)) {
     SEL ask = NSSelectorFromString(@"localGeneralPasteboardCompletionBlock:");
     if (![server respondsToSelector:ask]) { then(NSUUID.UUID.UUIDString, @"this iOS does not say what kind of copy it is"); return; }
     void (^answer)(id, id) = ^(id entry, __unused id error) {
-        id u = KitMsg(entry, @"UUID"), end = KitMsg(entry, @"expirationDate");
+        id u = KitMsg(entry, @"UUID"), born = KitMsg(entry, @"creationDate"), end = KitMsg(entry, @"expirationDate");
         NSString *uuid = [u isKindOfClass:NSUUID.class] ? [u UUIDString] : @"";
         NSString *why = uuid.length == 0 ? @"nothing is there"
             : KitBoolMsg(entry, @"isLocalOnly", NO) ? @"it is for this phone only"
-            : KitBoolMsg(entry, @"isOrWasRemote", NO) || KitBoolMsg(entry, @"isRemote", NO) ? @"it comes from another device"
-            : [end isKindOfClass:NSDate.class] && [(NSDate *)end timeIntervalSinceNow] < usual - 100 ? @"it is there for a short time only" : nil;
-        dispatch_async(dispatch_get_main_queue(), ^{ then(uuid, why); });
+            : KitBoolMsg(entry, @"isOrWasRemote", NO) || KitBoolMsg(entry, @"isRemote", NO) ? @"it comes from another device" : nil;
+        if (![born isKindOfClass:NSDate.class]) born = nil;
+        if (![end isKindOfClass:NSDate.class]) end = nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BOOL hurry = SetuShort(born, end, usual);          // asked for every entry: the next one may have its time from this one
+            then(uuid, why ?: hurry ? @"it is there for a short time only" : nil);
+        });
     };
     ((void (*)(id, SEL, id))objc_msgSend)(server, ask, answer);
 }
@@ -131,7 +143,7 @@ void SetuPastePut(SetuItem *item) {
     else if (item.image) {
         const uint8_t *b = item.image.bytes;
         BOOL png = item.image.length > 4 && b[0] == 0x89 && b[1] == 'P';
-        [pb setData:item.image forPasteboardType:png ? @"public.png" : @"public.jpeg"];
+        [pb setItems:@[ @{ (png ? @"public.png" : @"public.jpeg"): item.image } ] options:@{}];        // with a time of its own, see SetuShort
     }
     gOwn = pb.changeCount;
 }

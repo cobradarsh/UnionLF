@@ -406,6 +406,13 @@ def test_setu():
     check('phone to PC', until(lambda: clip() == a, 8))
     subprocess.run(['powershell', '-NoProfile', '-Command', "Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s')))" % __import__('base64').b64encode(b.encode()).decode()])
     check('PC to phone', until(lambda: tell('copied', b, who='iphone') == 'yes', 8))
+    old = 'Setu test %d, older call' % time.time()
+    time.sleep(12)                                             # iOS gives such a copy only the time that the last one has left
+    tell('copy-old', old, who='iphone')
+    check('a copy by an older call reaches the PC (it was given %s s)' % tell('life', who='iphone'), until(lambda: clip() == old, 8))
+    tell('copy-short', 'Setu test, a password', who='iphone')
+    time.sleep(4)
+    check('what is there for %s s only stays on the phone' % tell('life', who='iphone'), clip() == old)
     if phone('ls %s/mudra_test 2>/dev/null' % LOGS, ok=True):
         commands('mudra', 'note com.adarsh.mudra.test | Bank | 739152 is your OTP for login', 'wait 1')
         check('a code that Mudra finds is in the clipboard of the PC', until(lambda: clip() == '739152', 8))

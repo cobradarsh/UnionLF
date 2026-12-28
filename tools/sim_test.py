@@ -76,6 +76,7 @@ def build():
     cc('Mudra.dylib', '-dynamiclib', *kit('Mudra', 'mudra'), 'kit/KitPill.m', 'kit/KitNotes.m', 'mudra/Tweak.m', 'mudra/MudraFind.m', 'mudra/MudraIOS.m', 'mudra/MudraStore.m', *ui, '-lsqlite3')
     cc('Dwarpal.dylib', '-dynamiclib', *kit('Dwarpal', 'dwarpal'), 'kit/KitPill.m', 'kit/KitNotes.m', 'dwarpal/Tweak.m', 'dwarpal/DwarpalGate.m', *ui, '-framework', 'Contacts')
     cc('Helper.dylib', '-dynamiclib', *kit('Helper', 'helper'), 'kit/KitNotes.m', 'sim/Helper.m', *ui)
+    cc('tell', 'tools/phone/tell.m', *ui, '-Wl,-sectcreate,__TEXT,__entitlements,setu/entitlements.plist')
     cc('setud', *kit('Setu', 'setu'), 'setu/main.m', 'setu/SetuWire.m', 'setu/SetuPaste.m', 'setu/SetuShots.m', *ui, '-framework', 'Security', '-framework', 'ImageIO',
        '-Wl,-sectcreate,__TEXT,__entitlements,setu/entitlements.plist')
     for name in pack.WHAT:
@@ -470,6 +471,21 @@ def test_setu():
         subprocess.run(['xcrun', 'simctl', 'pbcopy', UDID], input='copied on the phone €', text=True)
         got = comes()
         check('what is copied on the phone arrives, and nothing before it', got == (TEXT, 'copied on the phone €'.encode()), got)
+
+        def put(how, text):
+            simctl('spawn', UDID, BIN / 'tell', how, text)
+            return int(simctl('spawn', UDID, BIN / 'tell', 'life'))
+        life, got = put('copy', 'a usual copy'), comes()
+        check('a usual copy, there for %d s' % life, got == (TEXT, b'a usual copy'), got)
+        time.sleep(12)
+        life, got = put('copy-old', 'by an older call'), comes()
+        check('a copy by an older call arrives too, though iOS gave it only what the last one had left: %d s' % life, got == (TEXT, b'by an older call'), got)
+        life, got = put('copy-short', 'a password'), comes(3)
+        check('what an app puts there for %d s stays on the phone' % life, got in ('timeout', 'TimeoutError'), got)
+        life, got = put('copy-old', 'on top of it'), comes(3)
+        check('and so does what an older call puts on top of it (%d s)' % life, got in ('timeout', 'TimeoutError'), got)
+        life, got = put('copy', 'the next usual one'), comes()
+        check('the next usual copy arrives (%d s)' % life, got == (TEXT, b'the next usual one'), got)
         pulse()
         push(SHOP, 'ShopDemo', '604217 is your ShopDemo code')
         got = comes(30)
@@ -494,6 +510,8 @@ def test_setu():
         check('a picture from the PC, and the line still works', comes() == (PONG, b''))
         print(log('Setu'))
         check('picture written to the clipboard', new('Setu', 'picture from the PC', 0, 8))
+        life = int(simctl('spawn', UDID, BIN / 'tell', 'life'))
+        check('and it is there for the usual time, not for what the last copy had left: %d s' % life, life == -1 or life > 3590)
     finally:
         daemon.terminate()
         out.close()
