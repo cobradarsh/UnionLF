@@ -202,7 +202,7 @@ def load_springboard(names=('Mudra', 'Dwarpal', 'Helper')):
 marks = 0
 
 
-def tell(name, *lines, seconds=60):
+def tell(name, *lines, seconds=150):                        # GitHub's Macs are so busy at times that SpringBoard stands still for a minute
     """commands for one library, in order; returns what it logged meanwhile"""
     global marks
     marks += 1
@@ -360,7 +360,8 @@ def test_mudra():
 
 def test_stand(times=4):
     """Twice SpringBoard stood still for a long while on an Apple-chip Mac: around the first use of the keyboard and around
-    unlocking. This does both again and again on a Mac that is kept busy, with the tweaks and without them in turn."""
+    unlocking. This does both again and again on a Mac that is kept busy, with the tweaks and without them in turn.
+    28 December 2026: up to 14 seconds with them and up to 14 without, at a load of 70 to 225, and never in a tweak."""
     busy = [subprocess.Popen(['yes'], stdout=subprocess.DEVNULL) for _ in range(4 * os.cpu_count())]
     seen = []
     try:
