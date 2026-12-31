@@ -2,15 +2,18 @@
 #include "PranaLogic.h"
 
 #define EFFECT_SECONDS 150      // iOS takes up to two minutes to act on it
+#define HOT_SECONDS 35          // where the battery obeys it does so within 20 s, and heat is no time to wait
 #define MOST_TRIES 4
 #define AGAIN_SECONDS 600
 #define CREEP 3                 // percent
 #define LOW_LEVEL 20            // a nearly empty battery is only spared real heat
 #define LOW_HOT 43
 #define LOW_COOL 41
+#define GENTLE_FROM 40          // percent. An iPhone 14 Pro Max ignored the gentle way at 2 to 29 %, and obeyed it from 31 % on
 
 static bool known_level(PranaReading r) { return r.level >= 0 && r.level <= 100; }
 static bool known_temp(PranaReading r) { return r.temp > -40 && r.temp < 120; }
+static bool needs_both(PranaReading r) { return known_level(r) && r.level < GENTLE_FROM; }
 
 PranaSettings prana_sane(PranaSettings s) {
     if (s.limit < 50) s.limit = 50;
@@ -91,6 +94,7 @@ static PranaOrder step(PranaSettings s, PranaState *st, PranaReading r) {
     if (was == PranaFree) {
         st->asked = r.now;
         st->tries = 1;
+        st->firm = needs_both(r);
         return st->deaf ? PranaNothing : PranaPause;
     }
     // paused already: is it? iOS or a new plug-in may have let it charge again
@@ -98,9 +102,11 @@ static PranaOrder step(PranaSettings s, PranaState *st, PranaReading r) {
         st->tries = 0;
         return PranaNothing;
     }
-    if (st->deaf || r.now - st->asked < EFFECT_SECONDS) return PranaNothing;
+    bool hurry = st->reason == PranaTooHot && st->tries == 1 && !st->firm;
+    if (st->deaf || r.now - st->asked < (hurry ? HOT_SECONDS : EFFECT_SECONDS)) return PranaNothing;
     if (st->tries >= MOST_TRIES) { st->deaf = true; return PranaResume; }   // give up cleanly
     st->tries++;
+    st->firm = st->tries > 1 || needs_both(r);
     st->asked = r.now;
     return PranaPause;
 }
@@ -114,7 +120,9 @@ PranaOrder prana_step(PranaSettings s, PranaState *st, PranaReading r) {
 
 bool prana_watch_closely(PranaSettings s, const PranaState *st, PranaReading r) {
     s = prana_sane(s);
-    if (!s.enabled || !r.plugged || st->reason != PranaFree) return false;
+    if (!s.enabled || !r.plugged) return false;
+    if (st->reason == PranaTooHot) return r.charging && !st->deaf;           // told to rest and it goes on: the second way is next
+    if (st->reason != PranaFree) return false;
     if (!r.charging && r.now - st->asked >= EFFECT_SECONDS) return false;   // nothing goes in: nothing to watch
     if (!st->full && s.limit < 100 && known_level(r) && r.level >= s.limit - 10) return true;
     return s.heat && known_temp(r) && r.temp >= s.hot - 3;

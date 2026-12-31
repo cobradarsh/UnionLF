@@ -45,6 +45,30 @@ static void minutes(Battery *b, PranaSettings s, PranaState *st, double n) {
     }
 }
 
+// A nearly empty iPhone 14 Pro Max on a fast charger, second by second, with the numbers of 30 December 2026: 5 A is 0.035 % a
+// second and heats the cell by 0.045 degrees a second; the sensor sits where the current goes in and shows 10 degrees more than
+// the cell, half of it after 8 seconds; the battery is read every 20 s; below 30 % it ignores the gentle way.
+typedef struct { double peak, minutes; int pauses; } Fast;
+static Fast fast_charge(PranaSettings s, double level, double until) {
+    PranaState st = { 0 };
+    Fast f = { 0 };
+    bool rests = false;
+    double cell = 34, sensor = 34, t = 0;
+    while (level < until && t < 3 * 3600) {
+        PranaOrder o = prana_step(s, &st, (PranaReading){ t, (int)(level + 0.5), sensor, true, !rests, true });
+        if (o == PranaPause) { f.pauses++; if (st.firm || level >= 30) rests = true; }
+        if (o == PranaResume) rests = false;
+        for (int i = 0; i < 20; i++, t++) {
+            if (!rests) level += 0.035;
+            cell += (rests ? 0 : 0.045) - (cell - 27) / 600;
+            sensor += (cell + (rests ? 0 : 10) - sensor) / 12;
+            if (sensor > f.peak) f.peak = sensor;
+        }
+    }
+    f.minutes = t / 60;
+    return f;
+}
+
 int main(void) {
     PranaSettings s = { true, 80, 5, true, 38, 36 };
     {   // a night on the charger from 30 %
@@ -218,6 +242,30 @@ int main(void) {
         PranaSettings no = s; no.heat = false;
         PranaState cool = { .plugged = true };
         CHECK("switched off: heat does not count at all", prana_step(no, &cool, (PranaReading){ 0, 5, 44, true, true }) == PranaNothing);
+    }
+    {   // below about 30 % the battery ignores the gentle way: on 30 December it charged on for five minutes, up to 51.7 degrees
+        PranaState st = { .plugged = true };
+        CHECK("2 % and too warm: both ways at once", prana_step(s, &st, (PranaReading){ 0, 2, 43.5, true, true }) == PranaPause && st.firm);
+        CHECK("it obeys: nothing more is said, and the phone may sleep", prana_step(s, &st, (PranaReading){ 20, 2, 42, true, false }) == PranaNothing
+              && !prana_watch_closely(s, &st, (PranaReading){ 20, 2, 42, true, false }));
+        PranaState half = { .plugged = true };
+        PranaReading warm = { 0, 60, 39, true, true };
+        CHECK("60 % and too warm: the gentle way first", prana_step(s, &half, warm) == PranaPause && !half.firm);
+        warm.now = 20;
+        CHECK("it goes on charging: looked at again soon", prana_step(s, &half, warm) == PranaNothing && prana_watch_closely(s, &half, warm));
+        warm.now = 40;
+        CHECK("40 s later: both ways", prana_step(s, &half, warm) == PranaPause && half.firm);
+        PranaState full = { .plugged = true };
+        PranaReading there = { 0, 80, 30, true, true };
+        CHECK("at the limit: the gentle way first", prana_step(s, &full, there) == PranaPause && !full.firm);
+        there.now = 60;
+        CHECK("and no hurry", prana_step(s, &full, there) == PranaNothing);
+        there.now = 160;
+        CHECK("ignored for two and a half minutes: both ways", prana_step(s, &full, there) == PranaPause && full.firm);
+        Fast f = fast_charge(s, 1, 34);
+        printf("      a fast charger from 1 to 34 %%: %.0f minutes, %d pauses, %.1f degrees at most\n", f.minutes, f.pauses, f.peak);
+        CHECK("a fast charger from 1 %: stays below 49 degrees", f.peak < 49);
+        CHECK("and it gets on: 34 % within 50 minutes", f.minutes < 50);
     }
     {   // the limit is changed while it rests
         PranaState st = { .plugged = true };

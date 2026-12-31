@@ -30,6 +30,7 @@ typedef struct {
     bool full;                  // "charge to 100 % this once", until the plug is pulled
     double asked;               // when a pause began or ended, or when the pause was last asked for again
     int tries;                  // how often it was told without effect
+    bool firm;                  // the gentle way is not enough: the second one is used, too
     bool deaf;                  // this battery does not listen: nothing more is tried until the next plug
     bool plugged;
     int limit;                  // the limit it rests at: a higher one counts at once

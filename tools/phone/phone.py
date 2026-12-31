@@ -190,7 +190,12 @@ def test_prana():
         if own:
             full = amps()
             print('it charges with %d mA' % full)
-            print(phone('/usr/libexec/pranad try 150', seconds=200))
+            print(phone('/usr/libexec/pranad try 60', seconds=100))
+            check('and charges again', until(charging, 200, 8), read())
+            both = phone('/usr/libexec/pranad try 60 firm', seconds=100)      # the way it goes below 40 %: both at once
+            print(both)
+            check('both ways at once: it rests within 40 s', re.search(r'\b40 s: charging 0', both), both)
+            check('and charges again after both', until(charging, 200, 8), read())
             # a pause that nobody ends: the test program and then the service are killed while the battery rests
             start = len(log('prana'))
             phone("sh -c '/usr/libexec/pranad try 60 >/dev/null 2>&1 & p=$!; sleep 25; kill -9 $p'", seconds=60, ok=True)

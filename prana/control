@@ -1,6 +1,6 @@
 Package: com.adarsh.prana
 Name: Prana
-Version: 1.0.1
+Version: 1.0.2
 Architecture: iphoneos-arm64e
 Section: Tweaks
 Maintainer: Adarsh

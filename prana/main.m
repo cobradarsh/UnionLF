@@ -3,9 +3,10 @@
 
     It pauses charging the way iOS's own Optimized Battery Charging does (PowerUIAgent): the property
     PredictiveChargingInhibit of the battery's IOPMPowerSource service. The phone then runs from the charger and the
-    battery rests. If the battery ignores that, IsCharging is tried as well; if it ignores both, Prana says so and
-    leaves it alone. A little gets in all the same; when the level has crept up, the phone runs on its battery for a while
-    (iOS's own switch DisableInflow, which ends with this process).
+    battery rests. Below about 30 % the battery ignores that, so there IsCharging is switched off as well, and also
+    whenever it goes on charging; if it ignores both, Prana says so and leaves it alone. A little gets in all the same;
+    when the level has crept up, the phone runs on its battery for a while (iOS's own switch DisableInflow, which ends
+    with this process).
 
     Without a charger there is no timer at all. At the end (stopped, removed, SIGTERM) charging is always let go again. So that no
     pause stays behind when it was killed, it also lets go when it starts, when a plug is put in, when it is switched off,
@@ -14,7 +15,8 @@
       pranad                    the service
       pranad release            charge normally (used when the package is removed)
       pranad read               what the battery says now
-      pranad try <seconds>      pause, show the current every 10 s, let go again (150 s at most, also when interrupted)  */
+      pranad try <seconds> [firm]   pause, show the current every 10 s, let go again (150 s at most, also when interrupted);
+                                firm: with both ways  */
 
 #import "../kit/Kit.h"
 #import "PranaLogic.h"
@@ -183,7 +185,7 @@ static void PranaLook(void) {
             KitLog(@"%d %%, %.1f °C, %@, %@: %@", r.level, r.temp, r.plugged ? @"plugged in" : @"on battery", r.charging ? @"charging" : @"not charging",
                    order == PranaResume ? (gState.deaf ? @"it does not listen, left alone until the next plug" : @"charge") :
                    gState.reason == PranaTooHot ? @"too warm, rest" : @"limit reached, rest");
-            PranaPauseCharging(order == PranaPause, order == PranaPause && gState.tries >= 3);
+            PranaPauseCharging(order == PranaPause, order == PranaPause && gState.firm);
         }
         if (drain != gState.drain) KitLog(@"%d %%, the rest began at %d %%: %@", r.level, gState.rest, gState.drain ? @"on battery until it is back" : @"enough");
         PranaInflow(gState.drain);
@@ -271,7 +273,7 @@ int main(int argc, char *argv[]) {
             int seconds = argc > 2 ? MAX(10, MIN(150, atoi(argv[2]))) : 120;
             for (int i = 0; i < 4; i++) signal((int[]){ SIGINT, SIGTERM, SIGHUP, SIGPIPE }[i], PranaStop);     // let go before it ends
             printf("before: charging %d, %d mA\n", [b[@"IsCharging"] boolValue], PranaAmps(b));
-            PranaPauseCharging(YES, NO);
+            PranaPauseCharging(YES, argc > 3 && !strcmp(argv[3], "firm"));
             for (int t = 10; t <= seconds && !gStop; t += 10) {
                 sleep(10);
                 b = PranaBattery();
@@ -285,7 +287,7 @@ int main(int argc, char *argv[]) {
             printf("let go: charging %d, %d mA\n", [b[@"IsCharging"] boolValue], PranaAmps(b));
             return 0;
         }
-        fprintf(stderr, "pranad [release | read | try <seconds>]\n");
+        fprintf(stderr, "pranad [release | read | try <seconds> [firm]]\n");
         return 2;
     }
 }
